@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.11
 // 	protoc        v7.35.0
-// source: flux/control/v1/control.proto
+// source: l4way/control/v1/control.proto
 
 package controlv1
 
@@ -57,11 +57,11 @@ func (x ApplyStatus) String() string {
 }
 
 func (ApplyStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_flux_control_v1_control_proto_enumTypes[0].Descriptor()
+	return file_l4way_control_v1_control_proto_enumTypes[0].Descriptor()
 }
 
 func (ApplyStatus) Type() protoreflect.EnumType {
-	return &file_flux_control_v1_control_proto_enumTypes[0]
+	return &file_l4way_control_v1_control_proto_enumTypes[0]
 }
 
 func (x ApplyStatus) Number() protoreflect.EnumNumber {
@@ -70,7 +70,7 @@ func (x ApplyStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ApplyStatus.Descriptor instead.
 func (ApplyStatus) EnumDescriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{0}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{0}
 }
 
 type ApplyErrorCode int32
@@ -133,11 +133,11 @@ func (x ApplyErrorCode) String() string {
 }
 
 func (ApplyErrorCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_flux_control_v1_control_proto_enumTypes[1].Descriptor()
+	return file_l4way_control_v1_control_proto_enumTypes[1].Descriptor()
 }
 
 func (ApplyErrorCode) Type() protoreflect.EnumType {
-	return &file_flux_control_v1_control_proto_enumTypes[1]
+	return &file_l4way_control_v1_control_proto_enumTypes[1]
 }
 
 func (x ApplyErrorCode) Number() protoreflect.EnumNumber {
@@ -146,7 +146,7 @@ func (x ApplyErrorCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ApplyErrorCode.Descriptor instead.
 func (ApplyErrorCode) EnumDescriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{1}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{1}
 }
 
 type UsageDirection int32
@@ -182,11 +182,11 @@ func (x UsageDirection) String() string {
 }
 
 func (UsageDirection) Descriptor() protoreflect.EnumDescriptor {
-	return file_flux_control_v1_control_proto_enumTypes[2].Descriptor()
+	return file_l4way_control_v1_control_proto_enumTypes[2].Descriptor()
 }
 
 func (UsageDirection) Type() protoreflect.EnumType {
-	return &file_flux_control_v1_control_proto_enumTypes[2]
+	return &file_l4way_control_v1_control_proto_enumTypes[2]
 }
 
 func (x UsageDirection) Number() protoreflect.EnumNumber {
@@ -195,7 +195,7 @@ func (x UsageDirection) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use UsageDirection.Descriptor instead.
 func (UsageDirection) EnumDescriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{2}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{2}
 }
 
 type BackendHealthStatus int32
@@ -234,11 +234,11 @@ func (x BackendHealthStatus) String() string {
 }
 
 func (BackendHealthStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_flux_control_v1_control_proto_enumTypes[3].Descriptor()
+	return file_l4way_control_v1_control_proto_enumTypes[3].Descriptor()
 }
 
 func (BackendHealthStatus) Type() protoreflect.EnumType {
-	return &file_flux_control_v1_control_proto_enumTypes[3]
+	return &file_l4way_control_v1_control_proto_enumTypes[3]
 }
 
 func (x BackendHealthStatus) Number() protoreflect.EnumNumber {
@@ -247,7 +247,7 @@ func (x BackendHealthStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use BackendHealthStatus.Descriptor instead.
 func (BackendHealthStatus) EnumDescriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{3}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{3}
 }
 
 type NodeCommandKind int32
@@ -286,11 +286,11 @@ func (x NodeCommandKind) String() string {
 }
 
 func (NodeCommandKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_flux_control_v1_control_proto_enumTypes[4].Descriptor()
+	return file_l4way_control_v1_control_proto_enumTypes[4].Descriptor()
 }
 
 func (NodeCommandKind) Type() protoreflect.EnumType {
-	return &file_flux_control_v1_control_proto_enumTypes[4]
+	return &file_l4way_control_v1_control_proto_enumTypes[4]
 }
 
 func (x NodeCommandKind) Number() protoreflect.EnumNumber {
@@ -299,7 +299,7 @@ func (x NodeCommandKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NodeCommandKind.Descriptor instead.
 func (NodeCommandKind) EnumDescriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{4}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{4}
 }
 
 type Capability struct {
@@ -312,7 +312,7 @@ type Capability struct {
 
 func (x *Capability) Reset() {
 	*x = Capability{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[0]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -324,7 +324,7 @@ func (x *Capability) String() string {
 func (*Capability) ProtoMessage() {}
 
 func (x *Capability) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[0]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -337,7 +337,7 @@ func (x *Capability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Capability.ProtoReflect.Descriptor instead.
 func (*Capability) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{0}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Capability) GetName() string {
@@ -374,7 +374,7 @@ type AgentHello struct {
 
 func (x *AgentHello) Reset() {
 	*x = AgentHello{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[1]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -386,7 +386,7 @@ func (x *AgentHello) String() string {
 func (*AgentHello) ProtoMessage() {}
 
 func (x *AgentHello) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[1]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -399,7 +399,7 @@ func (x *AgentHello) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentHello.ProtoReflect.Descriptor instead.
 func (*AgentHello) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{1}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *AgentHello) GetProtocolVersion() uint32 {
@@ -492,8 +492,8 @@ type ApplyResult struct {
 	Generation      uint64                 `protobuf:"varint,2,opt,name=generation,proto3" json:"generation,omitempty"`
 	DesiredChecksum string                 `protobuf:"bytes,3,opt,name=desired_checksum,json=desiredChecksum,proto3" json:"desired_checksum,omitempty"`
 	ProgramChecksum string                 `protobuf:"bytes,4,opt,name=program_checksum,json=programChecksum,proto3" json:"program_checksum,omitempty"`
-	Status          ApplyStatus            `protobuf:"varint,5,opt,name=status,proto3,enum=flux.control.v1.ApplyStatus" json:"status,omitempty"`
-	ErrorCode       ApplyErrorCode         `protobuf:"varint,6,opt,name=error_code,json=errorCode,proto3,enum=flux.control.v1.ApplyErrorCode" json:"error_code,omitempty"`
+	Status          ApplyStatus            `protobuf:"varint,5,opt,name=status,proto3,enum=l4way.control.v1.ApplyStatus" json:"status,omitempty"`
+	ErrorCode       ApplyErrorCode         `protobuf:"varint,6,opt,name=error_code,json=errorCode,proto3,enum=l4way.control.v1.ApplyErrorCode" json:"error_code,omitempty"`
 	ErrorMessage    string                 `protobuf:"bytes,7,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	ObservedAtUnix  int64                  `protobuf:"varint,8,opt,name=observed_at_unix,json=observedAtUnix,proto3" json:"observed_at_unix,omitempty"`
 	unknownFields   protoimpl.UnknownFields
@@ -502,7 +502,7 @@ type ApplyResult struct {
 
 func (x *ApplyResult) Reset() {
 	*x = ApplyResult{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[2]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -514,7 +514,7 @@ func (x *ApplyResult) String() string {
 func (*ApplyResult) ProtoMessage() {}
 
 func (x *ApplyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[2]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -527,7 +527,7 @@ func (x *ApplyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyResult.ProtoReflect.Descriptor instead.
 func (*ApplyResult) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{2}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ApplyResult) GetNodeId() string {
@@ -596,7 +596,7 @@ type AgentHeartbeat struct {
 
 func (x *AgentHeartbeat) Reset() {
 	*x = AgentHeartbeat{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[3]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -608,7 +608,7 @@ func (x *AgentHeartbeat) String() string {
 func (*AgentHeartbeat) ProtoMessage() {}
 
 func (x *AgentHeartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[3]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -621,7 +621,7 @@ func (x *AgentHeartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentHeartbeat.ProtoReflect.Descriptor instead.
 func (*AgentHeartbeat) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{3}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *AgentHeartbeat) GetNodeId() string {
@@ -642,7 +642,7 @@ type UsageDelta struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ForwardId       string                 `protobuf:"bytes,1,opt,name=forward_id,json=forwardId,proto3" json:"forward_id,omitempty"`
 	Protocol        string                 `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"`
-	Direction       UsageDirection         `protobuf:"varint,3,opt,name=direction,proto3,enum=flux.control.v1.UsageDirection" json:"direction,omitempty"`
+	Direction       UsageDirection         `protobuf:"varint,3,opt,name=direction,proto3,enum=l4way.control.v1.UsageDirection" json:"direction,omitempty"`
 	ResourceVersion uint64                 `protobuf:"varint,4,opt,name=resource_version,json=resourceVersion,proto3" json:"resource_version,omitempty"`
 	Packets         uint64                 `protobuf:"varint,5,opt,name=packets,proto3" json:"packets,omitempty"`
 	Bytes           uint64                 `protobuf:"varint,6,opt,name=bytes,proto3" json:"bytes,omitempty"`
@@ -653,7 +653,7 @@ type UsageDelta struct {
 
 func (x *UsageDelta) Reset() {
 	*x = UsageDelta{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[4]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -665,7 +665,7 @@ func (x *UsageDelta) String() string {
 func (*UsageDelta) ProtoMessage() {}
 
 func (x *UsageDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[4]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -678,7 +678,7 @@ func (x *UsageDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageDelta.ProtoReflect.Descriptor instead.
 func (*UsageDelta) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{4}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *UsageDelta) GetForwardId() string {
@@ -744,7 +744,7 @@ type UsageBatch struct {
 
 func (x *UsageBatch) Reset() {
 	*x = UsageBatch{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[5]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -756,7 +756,7 @@ func (x *UsageBatch) String() string {
 func (*UsageBatch) ProtoMessage() {}
 
 func (x *UsageBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[5]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -769,7 +769,7 @@ func (x *UsageBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageBatch.ProtoReflect.Descriptor instead.
 func (*UsageBatch) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{5}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *UsageBatch) GetNodeId() string {
@@ -824,7 +824,7 @@ type UsageAck struct {
 
 func (x *UsageAck) Reset() {
 	*x = UsageAck{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[6]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -836,7 +836,7 @@ func (x *UsageAck) String() string {
 func (*UsageAck) ProtoMessage() {}
 
 func (x *UsageAck) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[6]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -849,7 +849,7 @@ func (x *UsageAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageAck.ProtoReflect.Descriptor instead.
 func (*UsageAck) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{6}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *UsageAck) GetCounterEpoch() string {
@@ -873,7 +873,7 @@ type BackendHealthReport struct {
 	PoolId              string                 `protobuf:"bytes,3,opt,name=pool_id,json=poolId,proto3" json:"pool_id,omitempty"`
 	BackendId           string                 `protobuf:"bytes,4,opt,name=backend_id,json=backendId,proto3" json:"backend_id,omitempty"`
 	ResourceVersion     uint64                 `protobuf:"varint,5,opt,name=resource_version,json=resourceVersion,proto3" json:"resource_version,omitempty"`
-	Status              BackendHealthStatus    `protobuf:"varint,6,opt,name=status,proto3,enum=flux.control.v1.BackendHealthStatus" json:"status,omitempty"`
+	Status              BackendHealthStatus    `protobuf:"varint,6,opt,name=status,proto3,enum=l4way.control.v1.BackendHealthStatus" json:"status,omitempty"`
 	LatencyMilliseconds uint32                 `protobuf:"varint,7,opt,name=latency_milliseconds,json=latencyMilliseconds,proto3" json:"latency_milliseconds,omitempty"`
 	ErrorMessage        string                 `protobuf:"bytes,8,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
 	ObservedAtUnix      int64                  `protobuf:"varint,9,opt,name=observed_at_unix,json=observedAtUnix,proto3" json:"observed_at_unix,omitempty"`
@@ -883,7 +883,7 @@ type BackendHealthReport struct {
 
 func (x *BackendHealthReport) Reset() {
 	*x = BackendHealthReport{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[7]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -895,7 +895,7 @@ func (x *BackendHealthReport) String() string {
 func (*BackendHealthReport) ProtoMessage() {}
 
 func (x *BackendHealthReport) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[7]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -908,7 +908,7 @@ func (x *BackendHealthReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BackendHealthReport.ProtoReflect.Descriptor instead.
 func (*BackendHealthReport) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{7}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *BackendHealthReport) GetNodeId() string {
@@ -980,7 +980,7 @@ func (x *BackendHealthReport) GetObservedAtUnix() int64 {
 type NodeCommand struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Kind          NodeCommandKind        `protobuf:"varint,2,opt,name=kind,proto3,enum=flux.control.v1.NodeCommandKind" json:"kind,omitempty"`
+	Kind          NodeCommandKind        `protobuf:"varint,2,opt,name=kind,proto3,enum=l4way.control.v1.NodeCommandKind" json:"kind,omitempty"`
 	DeadlineUnix  int64                  `protobuf:"varint,3,opt,name=deadline_unix,json=deadlineUnix,proto3" json:"deadline_unix,omitempty"`
 	Address       string                 `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
 	Port          uint32                 `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
@@ -992,7 +992,7 @@ type NodeCommand struct {
 
 func (x *NodeCommand) Reset() {
 	*x = NodeCommand{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[8]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +1004,7 @@ func (x *NodeCommand) String() string {
 func (*NodeCommand) ProtoMessage() {}
 
 func (x *NodeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[8]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +1017,7 @@ func (x *NodeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeCommand.ProtoReflect.Descriptor instead.
 func (*NodeCommand) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{8}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *NodeCommand) GetRequestId() string {
@@ -1072,7 +1072,7 @@ func (x *NodeCommand) GetChecksumUrl() string {
 type NodeCommandResult struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	RequestId       string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Kind            NodeCommandKind        `protobuf:"varint,2,opt,name=kind,proto3,enum=flux.control.v1.NodeCommandKind" json:"kind,omitempty"`
+	Kind            NodeCommandKind        `protobuf:"varint,2,opt,name=kind,proto3,enum=l4way.control.v1.NodeCommandKind" json:"kind,omitempty"`
 	Success         bool                   `protobuf:"varint,3,opt,name=success,proto3" json:"success,omitempty"`
 	ErrorCode       string                 `protobuf:"bytes,4,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
 	ErrorMessage    string                 `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
@@ -1085,7 +1085,7 @@ type NodeCommandResult struct {
 
 func (x *NodeCommandResult) Reset() {
 	*x = NodeCommandResult{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[9]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1097,7 +1097,7 @@ func (x *NodeCommandResult) String() string {
 func (*NodeCommandResult) ProtoMessage() {}
 
 func (x *NodeCommandResult) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[9]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1110,7 +1110,7 @@ func (x *NodeCommandResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeCommandResult.ProtoReflect.Descriptor instead.
 func (*NodeCommandResult) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{9}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *NodeCommandResult) GetRequestId() string {
@@ -1167,14 +1167,14 @@ func (x *NodeCommandResult) GetLatencyMicros() uint64 {
 type NodeCommandAck struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Kind          NodeCommandKind        `protobuf:"varint,2,opt,name=kind,proto3,enum=flux.control.v1.NodeCommandKind" json:"kind,omitempty"`
+	Kind          NodeCommandKind        `protobuf:"varint,2,opt,name=kind,proto3,enum=l4way.control.v1.NodeCommandKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeCommandAck) Reset() {
 	*x = NodeCommandAck{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[10]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1186,7 +1186,7 @@ func (x *NodeCommandAck) String() string {
 func (*NodeCommandAck) ProtoMessage() {}
 
 func (x *NodeCommandAck) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[10]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1199,7 +1199,7 @@ func (x *NodeCommandAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeCommandAck.ProtoReflect.Descriptor instead.
 func (*NodeCommandAck) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{10}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NodeCommandAck) GetRequestId() string {
@@ -1233,7 +1233,7 @@ type AgentEvent struct {
 
 func (x *AgentEvent) Reset() {
 	*x = AgentEvent{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[11]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1245,7 +1245,7 @@ func (x *AgentEvent) String() string {
 func (*AgentEvent) ProtoMessage() {}
 
 func (x *AgentEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[11]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1258,7 +1258,7 @@ func (x *AgentEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentEvent.ProtoReflect.Descriptor instead.
 func (*AgentEvent) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{11}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AgentEvent) GetPayload() isAgentEvent_Payload {
@@ -1378,7 +1378,7 @@ type DesiredSnapshot struct {
 
 func (x *DesiredSnapshot) Reset() {
 	*x = DesiredSnapshot{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[12]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1390,7 +1390,7 @@ func (x *DesiredSnapshot) String() string {
 func (*DesiredSnapshot) ProtoMessage() {}
 
 func (x *DesiredSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[12]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1403,7 +1403,7 @@ func (x *DesiredSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesiredSnapshot.ProtoReflect.Descriptor instead.
 func (*DesiredSnapshot) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{12}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *DesiredSnapshot) GetProtocolVersion() uint32 {
@@ -1472,7 +1472,7 @@ type ControllerPing struct {
 
 func (x *ControllerPing) Reset() {
 	*x = ControllerPing{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[13]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1484,7 +1484,7 @@ func (x *ControllerPing) String() string {
 func (*ControllerPing) ProtoMessage() {}
 
 func (x *ControllerPing) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[13]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1497,7 +1497,7 @@ func (x *ControllerPing) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControllerPing.ProtoReflect.Descriptor instead.
 func (*ControllerPing) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{13}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ControllerPing) GetNonce() []byte {
@@ -1524,7 +1524,7 @@ type Disconnect struct {
 
 func (x *Disconnect) Reset() {
 	*x = Disconnect{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[14]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1536,7 +1536,7 @@ func (x *Disconnect) String() string {
 func (*Disconnect) ProtoMessage() {}
 
 func (x *Disconnect) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[14]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1549,7 +1549,7 @@ func (x *Disconnect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Disconnect.ProtoReflect.Descriptor instead.
 func (*Disconnect) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{14}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Disconnect) GetReason() string {
@@ -1583,7 +1583,7 @@ type ControllerEvent struct {
 
 func (x *ControllerEvent) Reset() {
 	*x = ControllerEvent{}
-	mi := &file_flux_control_v1_control_proto_msgTypes[15]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1595,7 +1595,7 @@ func (x *ControllerEvent) String() string {
 func (*ControllerEvent) ProtoMessage() {}
 
 func (x *ControllerEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_flux_control_v1_control_proto_msgTypes[15]
+	mi := &file_l4way_control_v1_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1608,7 +1608,7 @@ func (x *ControllerEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControllerEvent.ProtoReflect.Descriptor instead.
 func (*ControllerEvent) Descriptor() ([]byte, []int) {
-	return file_flux_control_v1_control_proto_rawDescGZIP(), []int{15}
+	return file_l4way_control_v1_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ControllerEvent) GetPayload() isControllerEvent_Payload {
@@ -1712,22 +1712,22 @@ func (*ControllerEvent_Command) isControllerEvent_Payload() {}
 
 func (*ControllerEvent_CommandAck) isControllerEvent_Payload() {}
 
-var File_flux_control_v1_control_proto protoreflect.FileDescriptor
+var File_l4way_control_v1_control_proto protoreflect.FileDescriptor
 
-const file_flux_control_v1_control_proto_rawDesc = "" +
+const file_l4way_control_v1_control_proto_rawDesc = "" +
 	"\n" +
-	"\x1dflux/control/v1/control.proto\x12\x0fflux.control.v1\":\n" +
+	"\x1el4way/control/v1/control.proto\x12\x10l4way.control.v1\":\n" +
 	"\n" +
 	"Capability\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\rR\aversion\"\xd5\x04\n" +
+	"\aversion\x18\x02 \x01(\rR\aversion\"\xd6\x04\n" +
 	"\n" +
 	"AgentHello\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12#\n" +
 	"\ragent_version\x18\x03 \x01(\tR\fagentVersion\x12:\n" +
-	"\x19supported_schema_versions\x18\x04 \x03(\rR\x17supportedSchemaVersions\x12?\n" +
-	"\fcapabilities\x18\x05 \x03(\v2\x1b.flux.control.v1.CapabilityR\fcapabilities\x12-\n" +
+	"\x19supported_schema_versions\x18\x04 \x03(\rR\x17supportedSchemaVersions\x12@\n" +
+	"\fcapabilities\x18\x05 \x03(\v2\x1c.l4way.control.v1.CapabilityR\fcapabilities\x12-\n" +
 	"\x12applied_generation\x18\x06 \x01(\x04R\x11appliedGeneration\x128\n" +
 	"\x18applied_desired_checksum\x18\a \x01(\tR\x16appliedDesiredChecksum\x128\n" +
 	"\x18applied_program_checksum\x18\b \x01(\tR\x16appliedProgramChecksum\x12-\n" +
@@ -1735,32 +1735,32 @@ const file_flux_control_v1_control_proto_rawDesc = "" +
 	"\x18pending_desired_checksum\x18\n" +
 	" \x01(\tR\x16pendingDesiredChecksum\x12#\n" +
 	"\rsession_nonce\x18\v \x01(\fR\fsessionNonce\x120\n" +
-	"\x14wireguard_public_key\x18\f \x01(\tR\x12wireguardPublicKey\"\xe1\x02\n" +
+	"\x14wireguard_public_key\x18\f \x01(\tR\x12wireguardPublicKey\"\xe3\x02\n" +
 	"\vApplyResult\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x02 \x01(\x04R\n" +
 	"generation\x12)\n" +
 	"\x10desired_checksum\x18\x03 \x01(\tR\x0fdesiredChecksum\x12)\n" +
-	"\x10program_checksum\x18\x04 \x01(\tR\x0fprogramChecksum\x124\n" +
-	"\x06status\x18\x05 \x01(\x0e2\x1c.flux.control.v1.ApplyStatusR\x06status\x12>\n" +
+	"\x10program_checksum\x18\x04 \x01(\tR\x0fprogramChecksum\x125\n" +
+	"\x06status\x18\x05 \x01(\x0e2\x1d.l4way.control.v1.ApplyStatusR\x06status\x12?\n" +
 	"\n" +
-	"error_code\x18\x06 \x01(\x0e2\x1f.flux.control.v1.ApplyErrorCodeR\terrorCode\x12#\n" +
+	"error_code\x18\x06 \x01(\x0e2 .l4way.control.v1.ApplyErrorCodeR\terrorCode\x12#\n" +
 	"\rerror_message\x18\a \x01(\tR\ferrorMessage\x12(\n" +
 	"\x10observed_at_unix\x18\b \x01(\x03R\x0eobservedAtUnix\"S\n" +
 	"\x0eAgentHeartbeat\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12(\n" +
-	"\x10observed_at_unix\x18\x02 \x01(\x03R\x0eobservedAtUnix\"\xf7\x01\n" +
+	"\x10observed_at_unix\x18\x02 \x01(\x03R\x0eobservedAtUnix\"\xf8\x01\n" +
 	"\n" +
 	"UsageDelta\x12\x1d\n" +
 	"\n" +
 	"forward_id\x18\x01 \x01(\tR\tforwardId\x12\x1a\n" +
-	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12=\n" +
-	"\tdirection\x18\x03 \x01(\x0e2\x1f.flux.control.v1.UsageDirectionR\tdirection\x12)\n" +
+	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12>\n" +
+	"\tdirection\x18\x03 \x01(\x0e2 .l4way.control.v1.UsageDirectionR\tdirection\x12)\n" +
 	"\x10resource_version\x18\x04 \x01(\x04R\x0fresourceVersion\x12\x18\n" +
 	"\apackets\x18\x05 \x01(\x04R\apackets\x12\x14\n" +
 	"\x05bytes\x18\x06 \x01(\x04R\x05bytes\x12\x14\n" +
-	"\x05reset\x18\a \x01(\bR\x05reset\"\xe5\x01\n" +
+	"\x05reset\x18\a \x01(\bR\x05reset\"\xe6\x01\n" +
 	"\n" +
 	"UsageBatch\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12#\n" +
@@ -1769,11 +1769,11 @@ const file_flux_control_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"generation\x18\x04 \x01(\x04R\n" +
 	"generation\x12(\n" +
-	"\x10observed_at_unix\x18\x05 \x01(\x03R\x0eobservedAtUnix\x123\n" +
-	"\x06deltas\x18\x06 \x03(\v2\x1b.flux.control.v1.UsageDeltaR\x06deltas\"K\n" +
+	"\x10observed_at_unix\x18\x05 \x01(\x03R\x0eobservedAtUnix\x124\n" +
+	"\x06deltas\x18\x06 \x03(\v2\x1c.l4way.control.v1.UsageDeltaR\x06deltas\"K\n" +
 	"\bUsageAck\x12#\n" +
 	"\rcounter_epoch\x18\x01 \x01(\tR\fcounterEpoch\x12\x1a\n" +
-	"\bsequence\x18\x02 \x01(\x04R\bsequence\"\xf1\x02\n" +
+	"\bsequence\x18\x02 \x01(\x04R\bsequence\"\xf2\x02\n" +
 	"\x13BackendHealthReport\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1e\n" +
 	"\n" +
@@ -1782,45 +1782,45 @@ const file_flux_control_v1_control_proto_rawDesc = "" +
 	"\apool_id\x18\x03 \x01(\tR\x06poolId\x12\x1d\n" +
 	"\n" +
 	"backend_id\x18\x04 \x01(\tR\tbackendId\x12)\n" +
-	"\x10resource_version\x18\x05 \x01(\x04R\x0fresourceVersion\x12<\n" +
-	"\x06status\x18\x06 \x01(\x0e2$.flux.control.v1.BackendHealthStatusR\x06status\x121\n" +
+	"\x10resource_version\x18\x05 \x01(\x04R\x0fresourceVersion\x12=\n" +
+	"\x06status\x18\x06 \x01(\x0e2%.l4way.control.v1.BackendHealthStatusR\x06status\x121\n" +
 	"\x14latency_milliseconds\x18\a \x01(\rR\x13latencyMilliseconds\x12#\n" +
 	"\rerror_message\x18\b \x01(\tR\ferrorMessage\x12(\n" +
-	"\x10observed_at_unix\x18\t \x01(\x03R\x0eobservedAtUnix\"\xf9\x01\n" +
+	"\x10observed_at_unix\x18\t \x01(\x03R\x0eobservedAtUnix\"\xfa\x01\n" +
 	"\vNodeCommand\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\x124\n" +
-	"\x04kind\x18\x02 \x01(\x0e2 .flux.control.v1.NodeCommandKindR\x04kind\x12#\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x125\n" +
+	"\x04kind\x18\x02 \x01(\x0e2!.l4way.control.v1.NodeCommandKindR\x04kind\x12#\n" +
 	"\rdeadline_unix\x18\x03 \x01(\x03R\fdeadlineUnix\x12\x18\n" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x12\n" +
 	"\x04port\x18\x05 \x01(\rR\x04port\x12\x1f\n" +
 	"\vrelease_url\x18\x06 \x01(\tR\n" +
 	"releaseUrl\x12!\n" +
-	"\fchecksum_url\x18\a \x01(\tR\vchecksumUrl\"\x99\x02\n" +
+	"\fchecksum_url\x18\a \x01(\tR\vchecksumUrl\"\x9a\x02\n" +
 	"\x11NodeCommandResult\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\x124\n" +
-	"\x04kind\x18\x02 \x01(\x0e2 .flux.control.v1.NodeCommandKindR\x04kind\x12\x18\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x125\n" +
+	"\x04kind\x18\x02 \x01(\x0e2!.l4way.control.v1.NodeCommandKindR\x04kind\x12\x18\n" +
 	"\asuccess\x18\x03 \x01(\bR\asuccess\x12\x1d\n" +
 	"\n" +
 	"error_code\x18\x04 \x01(\tR\terrorCode\x12#\n" +
 	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\x12*\n" +
 	"\x11completed_at_unix\x18\x06 \x01(\x03R\x0fcompletedAtUnix\x12%\n" +
-	"\x0elatency_micros\x18\a \x01(\x04R\rlatencyMicros\"e\n" +
+	"\x0elatency_micros\x18\a \x01(\x04R\rlatencyMicros\"f\n" +
 	"\x0eNodeCommandAck\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\x124\n" +
-	"\x04kind\x18\x02 \x01(\x0e2 .flux.control.v1.NodeCommandKindR\x04kind\"\xac\x03\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x125\n" +
+	"\x04kind\x18\x02 \x01(\x0e2!.l4way.control.v1.NodeCommandKindR\x04kind\"\xb2\x03\n" +
 	"\n" +
-	"AgentEvent\x123\n" +
-	"\x05hello\x18\x01 \x01(\v2\x1b.flux.control.v1.AgentHelloH\x00R\x05hello\x12A\n" +
-	"\fapply_result\x18\x02 \x01(\v2\x1c.flux.control.v1.ApplyResultH\x00R\vapplyResult\x12?\n" +
-	"\theartbeat\x18\x03 \x01(\v2\x1f.flux.control.v1.AgentHeartbeatH\x00R\theartbeat\x12>\n" +
-	"\vusage_batch\x18\x04 \x01(\v2\x1b.flux.control.v1.UsageBatchH\x00R\n" +
-	"usageBatch\x12M\n" +
-	"\x0ebackend_health\x18\x05 \x01(\v2$.flux.control.v1.BackendHealthReportH\x00R\rbackendHealth\x12K\n" +
-	"\x0ecommand_result\x18\x06 \x01(\v2\".flux.control.v1.NodeCommandResultH\x00R\rcommandResultB\t\n" +
-	"\apayload\"\xed\x02\n" +
+	"AgentEvent\x124\n" +
+	"\x05hello\x18\x01 \x01(\v2\x1c.l4way.control.v1.AgentHelloH\x00R\x05hello\x12B\n" +
+	"\fapply_result\x18\x02 \x01(\v2\x1d.l4way.control.v1.ApplyResultH\x00R\vapplyResult\x12@\n" +
+	"\theartbeat\x18\x03 \x01(\v2 .l4way.control.v1.AgentHeartbeatH\x00R\theartbeat\x12?\n" +
+	"\vusage_batch\x18\x04 \x01(\v2\x1c.l4way.control.v1.UsageBatchH\x00R\n" +
+	"usageBatch\x12N\n" +
+	"\x0ebackend_health\x18\x05 \x01(\v2%.l4way.control.v1.BackendHealthReportH\x00R\rbackendHealth\x12L\n" +
+	"\x0ecommand_result\x18\x06 \x01(\v2#.l4way.control.v1.NodeCommandResultH\x00R\rcommandResultB\t\n" +
+	"\apayload\"\xee\x02\n" +
 	"\x0fDesiredSnapshot\x12)\n" +
 	"\x10protocol_version\x18\x01 \x01(\rR\x0fprotocolVersion\x12%\n" +
 	"\x0eschema_version\x18\x02 \x01(\rR\rschemaVersion\x12\x17\n" +
@@ -1829,8 +1829,8 @@ const file_flux_control_v1_control_proto_rawDesc = "" +
 	"generation\x18\x04 \x01(\x04R\n" +
 	"generation\x12)\n" +
 	"\x10desired_checksum\x18\x05 \x01(\tR\x0fdesiredChecksum\x12,\n" +
-	"\x12desired_state_json\x18\x06 \x01(\fR\x10desiredStateJson\x12P\n" +
-	"\x15required_capabilities\x18\a \x03(\v2\x1b.flux.control.v1.CapabilityR\x14requiredCapabilities\x12$\n" +
+	"\x12desired_state_json\x18\x06 \x01(\fR\x10desiredStateJson\x12Q\n" +
+	"\x15required_capabilities\x18\a \x03(\v2\x1c.l4way.control.v1.CapabilityR\x14requiredCapabilities\x12$\n" +
 	"\x0eissued_at_unix\x18\b \x01(\x03R\fissuedAtUnix\"H\n" +
 	"\x0eControllerPing\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\fR\x05nonce\x12 \n" +
@@ -1839,16 +1839,16 @@ const file_flux_control_v1_control_proto_rawDesc = "" +
 	"\n" +
 	"Disconnect\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12\x1c\n" +
-	"\tretryable\x18\x02 \x01(\bR\tretryable\"\x8a\x03\n" +
-	"\x0fControllerEvent\x12>\n" +
-	"\bsnapshot\x18\x01 \x01(\v2 .flux.control.v1.DesiredSnapshotH\x00R\bsnapshot\x125\n" +
-	"\x04ping\x18\x02 \x01(\v2\x1f.flux.control.v1.ControllerPingH\x00R\x04ping\x12=\n" +
+	"\tretryable\x18\x02 \x01(\bR\tretryable\"\x90\x03\n" +
+	"\x0fControllerEvent\x12?\n" +
+	"\bsnapshot\x18\x01 \x01(\v2!.l4way.control.v1.DesiredSnapshotH\x00R\bsnapshot\x126\n" +
+	"\x04ping\x18\x02 \x01(\v2 .l4way.control.v1.ControllerPingH\x00R\x04ping\x12>\n" +
 	"\n" +
-	"disconnect\x18\x03 \x01(\v2\x1b.flux.control.v1.DisconnectH\x00R\n" +
-	"disconnect\x128\n" +
-	"\tusage_ack\x18\x04 \x01(\v2\x19.flux.control.v1.UsageAckH\x00R\busageAck\x128\n" +
-	"\acommand\x18\x05 \x01(\v2\x1c.flux.control.v1.NodeCommandH\x00R\acommand\x12B\n" +
-	"\vcommand_ack\x18\x06 \x01(\v2\x1f.flux.control.v1.NodeCommandAckH\x00R\n" +
+	"disconnect\x18\x03 \x01(\v2\x1c.l4way.control.v1.DisconnectH\x00R\n" +
+	"disconnect\x129\n" +
+	"\tusage_ack\x18\x04 \x01(\v2\x1a.l4way.control.v1.UsageAckH\x00R\busageAck\x129\n" +
+	"\acommand\x18\x05 \x01(\v2\x1d.l4way.control.v1.NodeCommandH\x00R\acommand\x12C\n" +
+	"\vcommand_ack\x18\x06 \x01(\v2 .l4way.control.v1.NodeCommandAckH\x00R\n" +
 	"commandAckB\t\n" +
 	"\apayload*\x89\x01\n" +
 	"\vApplyStatus\x12\x1c\n" +
@@ -1883,72 +1883,72 @@ const file_flux_control_v1_control_proto_rawDesc = "" +
 	"\x1dNODE_COMMAND_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bNODE_COMMAND_KIND_TCP_CHECK\x10\x01\x12#\n" +
 	"\x1fNODE_COMMAND_KIND_AGENT_UPGRADE\x10\x02\x12%\n" +
-	"!NODE_COMMAND_KIND_AGENT_UNINSTALL\x10\x032\\\n" +
-	"\fAgentControl\x12L\n" +
-	"\aConnect\x12\x1b.flux.control.v1.AgentEvent\x1a .flux.control.v1.ControllerEvent(\x010\x01B*Z(flux.local/flux/gen/control/v1;controlv1b\x06proto3"
+	"!NODE_COMMAND_KIND_AGENT_UNINSTALL\x10\x032^\n" +
+	"\fAgentControl\x12N\n" +
+	"\aConnect\x12\x1c.l4way.control.v1.AgentEvent\x1a!.l4way.control.v1.ControllerEvent(\x010\x01B,Z*l4way.local/l4way/gen/control/v1;controlv1b\x06proto3"
 
 var (
-	file_flux_control_v1_control_proto_rawDescOnce sync.Once
-	file_flux_control_v1_control_proto_rawDescData []byte
+	file_l4way_control_v1_control_proto_rawDescOnce sync.Once
+	file_l4way_control_v1_control_proto_rawDescData []byte
 )
 
-func file_flux_control_v1_control_proto_rawDescGZIP() []byte {
-	file_flux_control_v1_control_proto_rawDescOnce.Do(func() {
-		file_flux_control_v1_control_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_flux_control_v1_control_proto_rawDesc), len(file_flux_control_v1_control_proto_rawDesc)))
+func file_l4way_control_v1_control_proto_rawDescGZIP() []byte {
+	file_l4way_control_v1_control_proto_rawDescOnce.Do(func() {
+		file_l4way_control_v1_control_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_l4way_control_v1_control_proto_rawDesc), len(file_l4way_control_v1_control_proto_rawDesc)))
 	})
-	return file_flux_control_v1_control_proto_rawDescData
+	return file_l4way_control_v1_control_proto_rawDescData
 }
 
-var file_flux_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_flux_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
-var file_flux_control_v1_control_proto_goTypes = []any{
-	(ApplyStatus)(0),            // 0: flux.control.v1.ApplyStatus
-	(ApplyErrorCode)(0),         // 1: flux.control.v1.ApplyErrorCode
-	(UsageDirection)(0),         // 2: flux.control.v1.UsageDirection
-	(BackendHealthStatus)(0),    // 3: flux.control.v1.BackendHealthStatus
-	(NodeCommandKind)(0),        // 4: flux.control.v1.NodeCommandKind
-	(*Capability)(nil),          // 5: flux.control.v1.Capability
-	(*AgentHello)(nil),          // 6: flux.control.v1.AgentHello
-	(*ApplyResult)(nil),         // 7: flux.control.v1.ApplyResult
-	(*AgentHeartbeat)(nil),      // 8: flux.control.v1.AgentHeartbeat
-	(*UsageDelta)(nil),          // 9: flux.control.v1.UsageDelta
-	(*UsageBatch)(nil),          // 10: flux.control.v1.UsageBatch
-	(*UsageAck)(nil),            // 11: flux.control.v1.UsageAck
-	(*BackendHealthReport)(nil), // 12: flux.control.v1.BackendHealthReport
-	(*NodeCommand)(nil),         // 13: flux.control.v1.NodeCommand
-	(*NodeCommandResult)(nil),   // 14: flux.control.v1.NodeCommandResult
-	(*NodeCommandAck)(nil),      // 15: flux.control.v1.NodeCommandAck
-	(*AgentEvent)(nil),          // 16: flux.control.v1.AgentEvent
-	(*DesiredSnapshot)(nil),     // 17: flux.control.v1.DesiredSnapshot
-	(*ControllerPing)(nil),      // 18: flux.control.v1.ControllerPing
-	(*Disconnect)(nil),          // 19: flux.control.v1.Disconnect
-	(*ControllerEvent)(nil),     // 20: flux.control.v1.ControllerEvent
+var file_l4way_control_v1_control_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_l4way_control_v1_control_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_l4way_control_v1_control_proto_goTypes = []any{
+	(ApplyStatus)(0),            // 0: l4way.control.v1.ApplyStatus
+	(ApplyErrorCode)(0),         // 1: l4way.control.v1.ApplyErrorCode
+	(UsageDirection)(0),         // 2: l4way.control.v1.UsageDirection
+	(BackendHealthStatus)(0),    // 3: l4way.control.v1.BackendHealthStatus
+	(NodeCommandKind)(0),        // 4: l4way.control.v1.NodeCommandKind
+	(*Capability)(nil),          // 5: l4way.control.v1.Capability
+	(*AgentHello)(nil),          // 6: l4way.control.v1.AgentHello
+	(*ApplyResult)(nil),         // 7: l4way.control.v1.ApplyResult
+	(*AgentHeartbeat)(nil),      // 8: l4way.control.v1.AgentHeartbeat
+	(*UsageDelta)(nil),          // 9: l4way.control.v1.UsageDelta
+	(*UsageBatch)(nil),          // 10: l4way.control.v1.UsageBatch
+	(*UsageAck)(nil),            // 11: l4way.control.v1.UsageAck
+	(*BackendHealthReport)(nil), // 12: l4way.control.v1.BackendHealthReport
+	(*NodeCommand)(nil),         // 13: l4way.control.v1.NodeCommand
+	(*NodeCommandResult)(nil),   // 14: l4way.control.v1.NodeCommandResult
+	(*NodeCommandAck)(nil),      // 15: l4way.control.v1.NodeCommandAck
+	(*AgentEvent)(nil),          // 16: l4way.control.v1.AgentEvent
+	(*DesiredSnapshot)(nil),     // 17: l4way.control.v1.DesiredSnapshot
+	(*ControllerPing)(nil),      // 18: l4way.control.v1.ControllerPing
+	(*Disconnect)(nil),          // 19: l4way.control.v1.Disconnect
+	(*ControllerEvent)(nil),     // 20: l4way.control.v1.ControllerEvent
 }
-var file_flux_control_v1_control_proto_depIdxs = []int32{
-	5,  // 0: flux.control.v1.AgentHello.capabilities:type_name -> flux.control.v1.Capability
-	0,  // 1: flux.control.v1.ApplyResult.status:type_name -> flux.control.v1.ApplyStatus
-	1,  // 2: flux.control.v1.ApplyResult.error_code:type_name -> flux.control.v1.ApplyErrorCode
-	2,  // 3: flux.control.v1.UsageDelta.direction:type_name -> flux.control.v1.UsageDirection
-	9,  // 4: flux.control.v1.UsageBatch.deltas:type_name -> flux.control.v1.UsageDelta
-	3,  // 5: flux.control.v1.BackendHealthReport.status:type_name -> flux.control.v1.BackendHealthStatus
-	4,  // 6: flux.control.v1.NodeCommand.kind:type_name -> flux.control.v1.NodeCommandKind
-	4,  // 7: flux.control.v1.NodeCommandResult.kind:type_name -> flux.control.v1.NodeCommandKind
-	4,  // 8: flux.control.v1.NodeCommandAck.kind:type_name -> flux.control.v1.NodeCommandKind
-	6,  // 9: flux.control.v1.AgentEvent.hello:type_name -> flux.control.v1.AgentHello
-	7,  // 10: flux.control.v1.AgentEvent.apply_result:type_name -> flux.control.v1.ApplyResult
-	8,  // 11: flux.control.v1.AgentEvent.heartbeat:type_name -> flux.control.v1.AgentHeartbeat
-	10, // 12: flux.control.v1.AgentEvent.usage_batch:type_name -> flux.control.v1.UsageBatch
-	12, // 13: flux.control.v1.AgentEvent.backend_health:type_name -> flux.control.v1.BackendHealthReport
-	14, // 14: flux.control.v1.AgentEvent.command_result:type_name -> flux.control.v1.NodeCommandResult
-	5,  // 15: flux.control.v1.DesiredSnapshot.required_capabilities:type_name -> flux.control.v1.Capability
-	17, // 16: flux.control.v1.ControllerEvent.snapshot:type_name -> flux.control.v1.DesiredSnapshot
-	18, // 17: flux.control.v1.ControllerEvent.ping:type_name -> flux.control.v1.ControllerPing
-	19, // 18: flux.control.v1.ControllerEvent.disconnect:type_name -> flux.control.v1.Disconnect
-	11, // 19: flux.control.v1.ControllerEvent.usage_ack:type_name -> flux.control.v1.UsageAck
-	13, // 20: flux.control.v1.ControllerEvent.command:type_name -> flux.control.v1.NodeCommand
-	15, // 21: flux.control.v1.ControllerEvent.command_ack:type_name -> flux.control.v1.NodeCommandAck
-	16, // 22: flux.control.v1.AgentControl.Connect:input_type -> flux.control.v1.AgentEvent
-	20, // 23: flux.control.v1.AgentControl.Connect:output_type -> flux.control.v1.ControllerEvent
+var file_l4way_control_v1_control_proto_depIdxs = []int32{
+	5,  // 0: l4way.control.v1.AgentHello.capabilities:type_name -> l4way.control.v1.Capability
+	0,  // 1: l4way.control.v1.ApplyResult.status:type_name -> l4way.control.v1.ApplyStatus
+	1,  // 2: l4way.control.v1.ApplyResult.error_code:type_name -> l4way.control.v1.ApplyErrorCode
+	2,  // 3: l4way.control.v1.UsageDelta.direction:type_name -> l4way.control.v1.UsageDirection
+	9,  // 4: l4way.control.v1.UsageBatch.deltas:type_name -> l4way.control.v1.UsageDelta
+	3,  // 5: l4way.control.v1.BackendHealthReport.status:type_name -> l4way.control.v1.BackendHealthStatus
+	4,  // 6: l4way.control.v1.NodeCommand.kind:type_name -> l4way.control.v1.NodeCommandKind
+	4,  // 7: l4way.control.v1.NodeCommandResult.kind:type_name -> l4way.control.v1.NodeCommandKind
+	4,  // 8: l4way.control.v1.NodeCommandAck.kind:type_name -> l4way.control.v1.NodeCommandKind
+	6,  // 9: l4way.control.v1.AgentEvent.hello:type_name -> l4way.control.v1.AgentHello
+	7,  // 10: l4way.control.v1.AgentEvent.apply_result:type_name -> l4way.control.v1.ApplyResult
+	8,  // 11: l4way.control.v1.AgentEvent.heartbeat:type_name -> l4way.control.v1.AgentHeartbeat
+	10, // 12: l4way.control.v1.AgentEvent.usage_batch:type_name -> l4way.control.v1.UsageBatch
+	12, // 13: l4way.control.v1.AgentEvent.backend_health:type_name -> l4way.control.v1.BackendHealthReport
+	14, // 14: l4way.control.v1.AgentEvent.command_result:type_name -> l4way.control.v1.NodeCommandResult
+	5,  // 15: l4way.control.v1.DesiredSnapshot.required_capabilities:type_name -> l4way.control.v1.Capability
+	17, // 16: l4way.control.v1.ControllerEvent.snapshot:type_name -> l4way.control.v1.DesiredSnapshot
+	18, // 17: l4way.control.v1.ControllerEvent.ping:type_name -> l4way.control.v1.ControllerPing
+	19, // 18: l4way.control.v1.ControllerEvent.disconnect:type_name -> l4way.control.v1.Disconnect
+	11, // 19: l4way.control.v1.ControllerEvent.usage_ack:type_name -> l4way.control.v1.UsageAck
+	13, // 20: l4way.control.v1.ControllerEvent.command:type_name -> l4way.control.v1.NodeCommand
+	15, // 21: l4way.control.v1.ControllerEvent.command_ack:type_name -> l4way.control.v1.NodeCommandAck
+	16, // 22: l4way.control.v1.AgentControl.Connect:input_type -> l4way.control.v1.AgentEvent
+	20, // 23: l4way.control.v1.AgentControl.Connect:output_type -> l4way.control.v1.ControllerEvent
 	23, // [23:24] is the sub-list for method output_type
 	22, // [22:23] is the sub-list for method input_type
 	22, // [22:22] is the sub-list for extension type_name
@@ -1956,12 +1956,12 @@ var file_flux_control_v1_control_proto_depIdxs = []int32{
 	0,  // [0:22] is the sub-list for field type_name
 }
 
-func init() { file_flux_control_v1_control_proto_init() }
-func file_flux_control_v1_control_proto_init() {
-	if File_flux_control_v1_control_proto != nil {
+func init() { file_l4way_control_v1_control_proto_init() }
+func file_l4way_control_v1_control_proto_init() {
+	if File_l4way_control_v1_control_proto != nil {
 		return
 	}
-	file_flux_control_v1_control_proto_msgTypes[11].OneofWrappers = []any{
+	file_l4way_control_v1_control_proto_msgTypes[11].OneofWrappers = []any{
 		(*AgentEvent_Hello)(nil),
 		(*AgentEvent_ApplyResult)(nil),
 		(*AgentEvent_Heartbeat)(nil),
@@ -1969,7 +1969,7 @@ func file_flux_control_v1_control_proto_init() {
 		(*AgentEvent_BackendHealth)(nil),
 		(*AgentEvent_CommandResult)(nil),
 	}
-	file_flux_control_v1_control_proto_msgTypes[15].OneofWrappers = []any{
+	file_l4way_control_v1_control_proto_msgTypes[15].OneofWrappers = []any{
 		(*ControllerEvent_Snapshot)(nil),
 		(*ControllerEvent_Ping)(nil),
 		(*ControllerEvent_Disconnect)(nil),
@@ -1981,18 +1981,18 @@ func file_flux_control_v1_control_proto_init() {
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_flux_control_v1_control_proto_rawDesc), len(file_flux_control_v1_control_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_l4way_control_v1_control_proto_rawDesc), len(file_l4way_control_v1_control_proto_rawDesc)),
 			NumEnums:      5,
 			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_flux_control_v1_control_proto_goTypes,
-		DependencyIndexes: file_flux_control_v1_control_proto_depIdxs,
-		EnumInfos:         file_flux_control_v1_control_proto_enumTypes,
-		MessageInfos:      file_flux_control_v1_control_proto_msgTypes,
+		GoTypes:           file_l4way_control_v1_control_proto_goTypes,
+		DependencyIndexes: file_l4way_control_v1_control_proto_depIdxs,
+		EnumInfos:         file_l4way_control_v1_control_proto_enumTypes,
+		MessageInfos:      file_l4way_control_v1_control_proto_msgTypes,
 	}.Build()
-	File_flux_control_v1_control_proto = out.File
-	file_flux_control_v1_control_proto_goTypes = nil
-	file_flux_control_v1_control_proto_depIdxs = nil
+	File_l4way_control_v1_control_proto = out.File
+	file_l4way_control_v1_control_proto_goTypes = nil
+	file_l4way_control_v1_control_proto_depIdxs = nil
 }

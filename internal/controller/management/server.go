@@ -16,19 +16,19 @@ import (
 	"sync"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/cluster"
-	controllercontrol "flux.local/flux/internal/controller/control"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/release"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/targetdns"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/cluster"
+	controllercontrol "l4way.local/l4way/internal/controller/control"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/release"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/targetdns"
 )
 
 const (
-	sessionCookieName = "flux_session"
-	csrfCookieName    = "flux_csrf"
+	sessionCookieName = "l4way_session"
+	csrfCookieName    = "l4way_csrf"
 	csrfHeaderName    = "X-CSRF-Token"
 	maxRequestBytes   = 1 << 20
 	loginWindowTTL    = 15 * time.Minute
@@ -189,7 +189,7 @@ func New(repository Repository, logger *slog.Logger, config Config) (*Server, er
 		}
 		config.NodeReleaseSigningPublicKey = normalizedKey
 	}
-	dummyHash, err := iam.HashPassword("flux-dummy-password-never-used")
+	dummyHash, err := iam.HashPassword("l4way-dummy-password-never-used")
 	if err != nil {
 		return nil, err
 	}

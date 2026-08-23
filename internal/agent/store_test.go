@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 func agentState(generation uint64) spec.DesiredState {

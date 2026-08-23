@@ -1,6 +1,6 @@
 import { apiConfig, request } from "./client";
 import type {
-  FluxNode,
+  L4WayNode,
   InstallCommand,
   InstallCommandRequest,
   NodeActionResponse,
@@ -16,7 +16,7 @@ export interface NodeListQuery {
   page_size?: number;
 }
 
-function normalizeNode(node: FluxNode): FluxNode {
+function normalizeNode(node: L4WayNode): L4WayNode {
   return {
     ...node,
     labels: node.labels ?? [],
@@ -33,16 +33,16 @@ function normalizeNode(node: FluxNode): FluxNode {
 }
 
 /** 节点列表使用服务端分页；其他表单不传参数时仍会取得完整的常用节点列表。 */
-export async function listNodes(query: NodeListQuery = {}): Promise<Paginated<FluxNode>> {
+export async function listNodes(query: NodeListQuery = {}): Promise<Paginated<L4WayNode>> {
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(200, Math.max(1, query.page_size ?? 200));
 
   if (apiConfig.USE_MOCK) {
-    const raw = await request<Paginated<FluxNode>>(`/nodes?page=${page}&page_size=${pageSize}`);
+    const raw = await request<Paginated<L4WayNode>>(`/nodes?page=${page}&page_size=${pageSize}`);
     return { ...raw, items: raw.items.map(normalizeNode) };
   }
 
-  const raw = await request<{ items: FluxNode[]; total: number }>(
+  const raw = await request<{ items: L4WayNode[]; total: number }>(
     `/nodes?limit=${pageSize}&offset=${(page - 1) * pageSize}`,
   );
   return {

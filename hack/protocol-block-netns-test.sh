@@ -13,17 +13,17 @@ for command in ip nft python3 readlink sysctl; do
   }
 done
 
-agent_bin=${FLUX_AGENT_BIN:-"$(pwd)/bin/flux-agent"}
+agent_bin=${L4WAY_AGENT_BIN:-"$(pwd)/bin/l4way-agent"}
 if [[ ! -x ${agent_bin} ]]; then
-  echo "build the Linux agent first or set FLUX_AGENT_BIN" >&2
+  echo "build the Linux agent first or set L4WAY_AGENT_BIN" >&2
   exit 1
 fi
 agent_bin=$(readlink -f "${agent_bin}")
 
 suffix=$$
-client_ns="flux-proto-client-${suffix}"
-ingress_ns="flux-proto-ingress-${suffix}"
-target_ns="flux-proto-target-${suffix}"
+client_ns="l4way-proto-client-${suffix}"
+ingress_ns="l4way-proto-ingress-${suffix}"
+target_ns="l4way-proto-target-${suffix}"
 work_dir=$(mktemp -d)
 server_pid=
 
@@ -46,22 +46,22 @@ ip link set "pc${suffix}" netns "${client_ns}"
 ip link set "pi${suffix}" netns "${ingress_ns}"
 ip link set "pt${suffix}" netns "${ingress_ns}"
 ip link set "tp${suffix}" netns "${target_ns}"
-ip -n "${client_ns}" link set "pc${suffix}" name flux-pc
-ip -n "${ingress_ns}" link set "pi${suffix}" name flux-pi
-ip -n "${ingress_ns}" link set "pt${suffix}" name flux-pt
-ip -n "${target_ns}" link set "tp${suffix}" name flux-tp
+ip -n "${client_ns}" link set "pc${suffix}" name l4way-pc
+ip -n "${ingress_ns}" link set "pi${suffix}" name l4way-pi
+ip -n "${ingress_ns}" link set "pt${suffix}" name l4way-pt
+ip -n "${target_ns}" link set "tp${suffix}" name l4way-tp
 
-ip -n "${client_ns}" address add 10.80.0.2/24 dev flux-pc
-ip -n "${ingress_ns}" address add 10.80.0.1/24 dev flux-pi
-ip -n "${ingress_ns}" address add 10.81.0.1/24 dev flux-pt
-ip -n "${target_ns}" address add 10.81.0.2/24 dev flux-tp
+ip -n "${client_ns}" address add 10.80.0.2/24 dev l4way-pc
+ip -n "${ingress_ns}" address add 10.80.0.1/24 dev l4way-pi
+ip -n "${ingress_ns}" address add 10.81.0.1/24 dev l4way-pt
+ip -n "${target_ns}" address add 10.81.0.2/24 dev l4way-tp
 for namespace in "${client_ns}" "${ingress_ns}" "${target_ns}"; do
   ip -n "${namespace}" link set lo up
 done
-ip -n "${client_ns}" link set flux-pc up
-ip -n "${ingress_ns}" link set flux-pi up
-ip -n "${ingress_ns}" link set flux-pt up
-ip -n "${target_ns}" link set flux-tp up
+ip -n "${client_ns}" link set l4way-pc up
+ip -n "${ingress_ns}" link set l4way-pi up
+ip -n "${ingress_ns}" link set l4way-pt up
+ip -n "${target_ns}" link set l4way-tp up
 ip -n "${client_ns}" route add default via 10.80.0.1
 ip -n "${target_ns}" route add default via 10.81.0.1
 ip netns exec "${ingress_ns}" sysctl -q -w net.ipv4.ip_forward=1 >/dev/null

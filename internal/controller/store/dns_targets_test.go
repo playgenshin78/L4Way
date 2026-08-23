@@ -7,15 +7,15 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/targetdns"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/targetdns"
 )
 
 func TestResolvePlanTargetsRefreshesOwnerDomainWithoutPublishingHostname(t *testing.T) {
 	ctx := context.Background()
-	repository, err := Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "l4way.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestResolvePlanTargetsRefreshesOwnerDomainWithoutPublishingHostname(t *test
 
 func TestResolvePlanTargetsKeepsFallbackWhenDNSMovesIntoTenantDenyList(t *testing.T) {
 	ctx := context.Background()
-	repository, err := Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "l4way.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

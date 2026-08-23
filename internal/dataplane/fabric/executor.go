@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 var (
@@ -111,7 +111,7 @@ func (e *Executor) Check(ctx context.Context, previous, target Program) error {
 			return fmt.Errorf("%w: interface %s has kind %q, expected %q", ErrResourceConflict, link.Interface, info.Kind, expectedKind)
 		}
 		if exists && info.Alias != linkAlias(link) {
-			return fmt.Errorf("%w: interface %s is not marked as Flux fabric %s", ErrResourceConflict, link.Interface, link.ID)
+			return fmt.Errorf("%w: interface %s is not marked as L4Way fabric %s", ErrResourceConflict, link.Interface, link.ID)
 		}
 	}
 	for _, route := range target.Routes {
@@ -211,7 +211,7 @@ func (e *Executor) Prepare(ctx context.Context, target Program) error {
 
 // Cleanup removes only resources present in the previous plan and absent from
 // the target plan. Managed WireGuard/GRE links are deleted; direct_l3 devices
-// are never owned or deleted by Flux.
+// are never owned or deleted by L4Way.
 func (e *Executor) Cleanup(ctx context.Context, previous, target Program) error {
 	if !previous.Active {
 		return nil
@@ -620,7 +620,7 @@ func linkKind(transport spec.FabricTransport) string {
 }
 
 func linkAlias(link LinkPlan) string {
-	return "managed-by=flux;fabric=" + link.ID
+	return "managed-by=l4way;fabric=" + link.ID
 }
 
 func rpFilterKey(interfaceName string) string {

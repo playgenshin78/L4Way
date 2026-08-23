@@ -7,7 +7,7 @@ import (
 	"net/netip"
 	"sort"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 func (p Plan) Canonical() Plan {

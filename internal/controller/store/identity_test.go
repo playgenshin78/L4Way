@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/spec"
 )
 
 func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	repository, err := Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "l4way.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var migrationCount int
-	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM flux_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 7 {
+	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM l4way_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 7 {
 		t.Fatalf("migration count = %d, err = %v", migrationCount, err)
 	}
 
@@ -157,12 +157,12 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 
 func TestPrivateTargetMigrationPreservesExistingTenantsButNewTenantsDefaultDenied(t *testing.T) {
 	ctx := context.Background()
-	repository, err := Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "l4way.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer repository.Close()
-	if _, err := repository.pool.Exec(ctx, `CREATE TABLE flux_schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+	if _, err := repository.pool.Exec(ctx, `CREATE TABLE l4way_schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		t.Fatal(err)
 	}
 	legacyPaths := []string{
@@ -177,7 +177,7 @@ func TestPrivateTargetMigrationPreservesExistingTenantsButNewTenantsDefaultDenie
 		if _, err := repository.pool.Exec(ctx, string(script)); err != nil {
 			t.Fatalf("apply legacy migration %s: %v", path, err)
 		}
-		if _, err := repository.pool.Exec(ctx, `INSERT INTO flux_schema_migrations(version) VALUES ($1)`, index+1); err != nil {
+		if _, err := repository.pool.Exec(ctx, `INSERT INTO l4way_schema_migrations(version) VALUES ($1)`, index+1); err != nil {
 			t.Fatal(err)
 		}
 	}

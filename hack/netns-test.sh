@@ -13,17 +13,17 @@ for command in ip nft python3 readlink sysctl conntrack jq; do
   }
 done
 
-agent_bin=${FLUX_AGENT_BIN:-"$(pwd)/bin/flux-agent"}
+agent_bin=${L4WAY_AGENT_BIN:-"$(pwd)/bin/l4way-agent"}
 if [[ ! -x ${agent_bin} ]]; then
-  echo "build the Linux agent first or set FLUX_AGENT_BIN" >&2
+  echo "build the Linux agent first or set L4WAY_AGENT_BIN" >&2
   exit 1
 fi
 agent_bin=$(readlink -f "${agent_bin}")
 
 suffix=$$
-client_ns="flux-client-${suffix}"
-ingress_ns="flux-ingress-${suffix}"
-target_ns="flux-target-${suffix}"
+client_ns="l4way-client-${suffix}"
+ingress_ns="l4way-ingress-${suffix}"
+target_ns="l4way-target-${suffix}"
 work_dir=$(mktemp -d)
 tcp_server_pid=
 udp_server_pid=
@@ -54,22 +54,22 @@ ip link set "${client_root_if}" netns "${client_ns}"
 ip link set "${ingress_client_root_if}" netns "${ingress_ns}"
 ip link set "${ingress_target_root_if}" netns "${ingress_ns}"
 ip link set "${target_root_if}" netns "${target_ns}"
-ip -n "${client_ns}" link set "${client_root_if}" name flux-ci
-ip -n "${ingress_ns}" link set "${ingress_client_root_if}" name flux-ic
-ip -n "${ingress_ns}" link set "${ingress_target_root_if}" name flux-it
-ip -n "${target_ns}" link set "${target_root_if}" name flux-ti
+ip -n "${client_ns}" link set "${client_root_if}" name l4way-ci
+ip -n "${ingress_ns}" link set "${ingress_client_root_if}" name l4way-ic
+ip -n "${ingress_ns}" link set "${ingress_target_root_if}" name l4way-it
+ip -n "${target_ns}" link set "${target_root_if}" name l4way-ti
 
-ip -n "${client_ns}" address add 10.40.0.2/24 dev flux-ci
-ip -n "${ingress_ns}" address add 10.40.0.1/24 dev flux-ic
-ip -n "${ingress_ns}" address add 10.41.0.1/24 dev flux-it
-ip -n "${target_ns}" address add 10.41.0.2/24 dev flux-ti
+ip -n "${client_ns}" address add 10.40.0.2/24 dev l4way-ci
+ip -n "${ingress_ns}" address add 10.40.0.1/24 dev l4way-ic
+ip -n "${ingress_ns}" address add 10.41.0.1/24 dev l4way-it
+ip -n "${target_ns}" address add 10.41.0.2/24 dev l4way-ti
 for namespace in "${client_ns}" "${ingress_ns}" "${target_ns}"; do
   ip -n "${namespace}" link set lo up
 done
-ip -n "${client_ns}" link set flux-ci up
-ip -n "${ingress_ns}" link set flux-ic up
-ip -n "${ingress_ns}" link set flux-it up
-ip -n "${target_ns}" link set flux-ti up
+ip -n "${client_ns}" link set l4way-ci up
+ip -n "${ingress_ns}" link set l4way-ic up
+ip -n "${ingress_ns}" link set l4way-it up
+ip -n "${target_ns}" link set l4way-ti up
 ip -n "${client_ns}" route add default via 10.40.0.1
 ip -n "${target_ns}" route add default via 10.41.0.1
 ip netns exec "${ingress_ns}" sysctl -q -w net.ipv4.ip_forward=1 >/dev/null
@@ -312,5 +312,5 @@ s = socket.create_connection(("10.40.0.1", 18080), timeout=1)
   exit 1
 fi
 
-ip netns exec "${ingress_ns}" nft -j list table inet flux >/dev/null
+ip netns exec "${ingress_ns}" nft -j list table inet l4way >/dev/null
 echo "netns TCP/UDP/Pause/Resume/Drain/Force/Delete checks passed"

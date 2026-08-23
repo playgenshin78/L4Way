@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/agent"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/usage"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/agent"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/usage"
 
 	"google.golang.org/grpc/credentials"
 )

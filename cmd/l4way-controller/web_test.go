@@ -11,7 +11,7 @@ import (
 
 func TestWithWebUIRoutesAPIAssetsAndSPA(t *testing.T) {
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("<html>flux</html>"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("<html>l4way</html>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(filepath.Join(root, "assets"), 0o700); err != nil {
@@ -35,7 +35,7 @@ func TestWithWebUIRoutesAPIAssetsAndSPA(t *testing.T) {
 	}{
 		{path: "/api/v1/auth/me", status: http.StatusTeapot},
 		{path: "/assets/app.js", status: http.StatusOK, body: "ok", cache: "immutable"},
-		{path: "/forwards", status: http.StatusOK, body: "flux", cache: "no-cache"},
+		{path: "/forwards", status: http.StatusOK, body: "l4way", cache: "no-cache"},
 		{path: "/assets/missing.js", status: http.StatusNotFound},
 	} {
 		recorder := httptest.NewRecorder()

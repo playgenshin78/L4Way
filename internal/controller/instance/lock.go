@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-var ErrAlreadyRunning = errors.New("another Flux Controller already owns this state")
+var ErrAlreadyRunning = errors.New("another L4Way Controller already owns this state")
 
 type Lock struct {
 	file *os.File

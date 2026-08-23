@@ -3,8 +3,8 @@ plugins:
   - remote: buf.build/protocolbuffers/go:v1.36.11
     out: .
     opt:
-      - module=flux.local/flux
+      - module=l4way.local/l4way
   - remote: buf.build/grpc/go:v1.6.2
     out: .
     opt:
-      - module=flux.local/flux
+      - module=l4way.local/l4way

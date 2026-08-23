@@ -3,12 +3,12 @@
 /.cache/
 /.agents/
 /.pnpm-store/
-/.flux-agent/
+/.l4way-agent/
 /pki/
-/flux-agent-linux-amd64
-/flux-agent-linux-arm64
-/flux-controller-linux-amd64
-/flux-controller-linux-arm64
+/l4way-agent-linux-amd64
+/l4way-agent-linux-arm64
+/l4way-controller-linux-amd64
+/l4way-controller-linux-arm64
 *.token
 .env
 *.db

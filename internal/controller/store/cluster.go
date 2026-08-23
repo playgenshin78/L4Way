@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/health"
-	"flux.local/flux/internal/spec"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/health"
+	"l4way.local/l4way/internal/spec"
 )
 
 var (
@@ -146,13 +146,13 @@ func (s *Store) ApplyClusterPlan(ctx context.Context, plan cluster.Plan, actor s
 		return ClusterApplyResult{}, err
 	}
 	result := ClusterApplyResult{PlanID: plan.ID, Revision: plan.Revision, Checksum: checksum, PreviousRevision: uint64(previousRevision)}
-	if _, err := tx.Exec(ctx, `SAVEPOINT flux_cluster_schedule`); err != nil {
+	if _, err := tx.Exec(ctx, `SAVEPOINT l4way_cluster_schedule`); err != nil {
 		return ClusterApplyResult{}, fmt.Errorf("create cluster schedule savepoint: %w", err)
 	}
 	forcePublish := !exists || uint64(previousRevision) != plan.Revision
 	scheduled, err := s.schedulePlanTx(ctx, tx, plan, actor, "apply", forcePublish, uint64(previousRevision), time.Now().UTC())
 	if err != nil {
-		if _, rollbackErr := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT flux_cluster_schedule`); rollbackErr != nil {
+		if _, rollbackErr := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT l4way_cluster_schedule`); rollbackErr != nil {
 			return ClusterApplyResult{}, fmt.Errorf("rollback failed cluster schedule: %v (original: %w)", rollbackErr, err)
 		}
 		if !deferrableScheduleError(err) {
@@ -277,7 +277,7 @@ LIMIT $2`, now.UTC(), limit)
 		actor = actor[:256]
 	}
 	for index, plan := range plans {
-		savepoint := fmt.Sprintf("flux_cluster_reconcile_%d", index)
+		savepoint := fmt.Sprintf("l4way_cluster_reconcile_%d", index)
 		if _, err := tx.Exec(ctx, "SAVEPOINT "+savepoint); err != nil {
 			return published, fmt.Errorf("create cluster reconcile savepoint: %w", err)
 		}

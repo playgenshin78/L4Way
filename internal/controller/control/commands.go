@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
+	controlv1 "l4way.local/l4way/gen/control/v1"
 )
 
 var (

@@ -3,7 +3,7 @@ package management
 import (
 	"net/http"
 
-	"flux.local/flux/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/iam"
 )
 
 func (s *Server) handleChangePassword(writer http.ResponseWriter, request *http.Request) {

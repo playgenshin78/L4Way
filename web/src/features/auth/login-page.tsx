@@ -69,7 +69,7 @@ export function LoginPage() {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <Waypoints className="h-5 w-5" aria-hidden />
           </div>
-          <h1 className="text-xl font-semibold leading-8">登录 Flux 控制台</h1>
+          <h1 className="text-xl font-semibold leading-8">登录 L4Way 控制台</h1>
           <p className="text-sm leading-6 text-muted-foreground">自托管 TCP/UDP 四层转发平台</p>
         </div>
 

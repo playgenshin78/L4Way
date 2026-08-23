@@ -16,19 +16,19 @@ import (
 	"strings"
 	"testing"
 
-	"flux.local/flux/internal/release"
+	"l4way.local/l4way/internal/release"
 )
 
 func TestStageUpgradeDownloadsAndVerifiesRelease(t *testing.T) {
 	root := t.TempDir()
 	archivePath := filepath.Join(root, "release.tar.gz")
-	binaryName := "flux-agent-linux-" + runtime.GOARCH
+	binaryName := "l4way-agent-linux-" + runtime.GOARCH
 	binary := []byte("downloaded-test-agent")
 	innerChecksum := sha256.Sum256(binary)
 	writeTestArchive(t, archivePath, map[string][]byte{
-		"flux-test/bin/" + binaryName: binary,
-		"flux-test/SHA256SUMS":        []byte(fmt.Sprintf("%x  bin/%s\n", innerChecksum, binaryName)),
-		"flux-test/VERSION":           []byte("beta.download-test\n"),
+		"l4way-test/bin/" + binaryName: binary,
+		"l4way-test/SHA256SUMS":        []byte(fmt.Sprintf("%x  bin/%s\n", innerChecksum, binaryName)),
+		"l4way-test/VERSION":           []byte("beta.download-test\n"),
 	})
 	archive, err := os.ReadFile(archivePath)
 	if err != nil {

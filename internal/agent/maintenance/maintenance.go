@@ -21,7 +21,7 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/release"
+	"l4way.local/l4way/internal/release"
 )
 
 const (
@@ -29,12 +29,12 @@ const (
 	ActionUpgrade   = "upgrade"
 	ActionUninstall = "uninstall"
 
-	DefaultExecutable          = "/usr/local/bin/flux-agent"
-	DefaultAgentUnitPath       = "/etc/systemd/system/flux-agent.service"
-	DefaultMaintenanceUnitPath = "/etc/systemd/system/flux-agent-maintenance.service"
-	DefaultIdentityDirectory   = "/var/lib/flux-agent/identity"
-	DefaultStateDirectory      = "/var/lib/flux-agent"
-	DefaultForwardingSysctl    = "/etc/sysctl.d/90-flux-forwarding.conf"
+	DefaultExecutable          = "/usr/local/bin/l4way-agent"
+	DefaultAgentUnitPath       = "/etc/systemd/system/l4way-agent.service"
+	DefaultMaintenanceUnitPath = "/etc/systemd/system/l4way-agent-maintenance.service"
+	DefaultIdentityDirectory   = "/var/lib/l4way-agent/identity"
+	DefaultStateDirectory      = "/var/lib/l4way-agent"
+	DefaultForwardingSysctl    = "/etc/sysctl.d/90-l4way-forwarding.conf"
 
 	maxArchiveBytes   = 512 << 20
 	maxBinaryBytes    = 256 << 20
@@ -209,7 +209,7 @@ func stageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory s
 		return StageResult{}, errors.New("release archive SHA-256 does not match")
 	}
 
-	binaryName := "flux-agent-linux-" + runtime.GOARCH
+	binaryName := "l4way-agent-linux-" + runtime.GOARCH
 	temporaryBinary := filepath.Join(temporaryDirectory, binaryName)
 	internalChecksums, version, err := extractAgent(archivePath, binaryName, temporaryBinary)
 	if err != nil {
@@ -229,7 +229,7 @@ func stageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory s
 	if err := os.Chmod(temporaryBinary, 0o755); err != nil {
 		return StageResult{}, fmt.Errorf("set staged Agent permissions: %w", err)
 	}
-	stagedPath := filepath.Join(maintenanceDirectory, "flux-agent.new")
+	stagedPath := filepath.Join(maintenanceDirectory, "l4way-agent.new")
 	if err := replaceFile(temporaryBinary, stagedPath); err != nil {
 		return StageResult{}, fmt.Errorf("commit staged Agent: %w", err)
 	}
@@ -325,7 +325,7 @@ func (r Request) Validate() error {
 		}
 	}
 	if r.DestinationExecutable != DefaultExecutable || r.AgentUnitPath != DefaultAgentUnitPath || r.MaintenanceUnitPath != DefaultMaintenanceUnitPath || r.IdentityDirectory != DefaultIdentityDirectory || r.StateDirectory != DefaultStateDirectory {
-		return errors.New("online maintenance is restricted to the standard Flux installation paths")
+		return errors.New("online maintenance is restricted to the standard L4Way installation paths")
 	}
 	if r.Action == ActionUpgrade {
 		if !safeAbsolutePath(r.StagedBinary) || !pathWithin(r.StateDirectory, r.StagedBinary) {

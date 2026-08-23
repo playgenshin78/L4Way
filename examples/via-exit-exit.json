@@ -8,7 +8,7 @@
       "id": "fabric-b-a",
       "peer_node_id": "node-a",
       "transport": "wireguard",
-      "interface": "fluxwg0",
+      "interface": "l4waywg0",
       "local_address": "10.250.0.1/31",
       "peer_address": "10.250.0.0",
       "mtu": 1420,

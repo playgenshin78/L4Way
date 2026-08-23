@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	controller "flux.local/flux/internal/controller/enrollment"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
+	controller "l4way.local/l4way/internal/controller/enrollment"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
 )
 
 const (

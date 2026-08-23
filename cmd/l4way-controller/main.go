@@ -20,19 +20,19 @@ import (
 	"syscall"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/cluster"
-	shared "flux.local/flux/internal/control"
-	"flux.local/flux/internal/controller/archive"
-	controllercontrol "flux.local/flux/internal/controller/control"
-	"flux.local/flux/internal/controller/enrollment"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/instance"
-	"flux.local/flux/internal/controller/management"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/release"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/cluster"
+	shared "l4way.local/l4way/internal/control"
+	"l4way.local/l4way/internal/controller/archive"
+	controllercontrol "l4way.local/l4way/internal/controller/control"
+	"l4way.local/l4way/internal/controller/enrollment"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/instance"
+	"l4way.local/l4way/internal/controller/management"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/release"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
 
 	"google.golang.org/grpc"
 )
@@ -296,8 +296,8 @@ func runOwnerResetPassword(args []string, stdout, stderr io.Writer) error {
 }
 
 func defaultOwnerRecoveryLockPath(databasePath string) string {
-	if filepath.Clean(databasePath) == "/var/lib/flux-controller/flux.db" {
-		return "/run/flux-controller/controller.lock"
+	if filepath.Clean(databasePath) == "/var/lib/l4way-controller/l4way.db" {
+		return "/run/l4way-controller/controller.lock"
 	}
 	return databasePath + ".controller.lock"
 }
@@ -506,7 +506,7 @@ func runServe(args []string, stderr io.Writer) error {
 	publicControlAddress := flags.String("public-control-address", "", "Agent-reachable control host:port used in install commands")
 	publicEnrollAddress := flags.String("public-enroll-address", "", "Agent-reachable enrollment host:port used in install commands")
 	nodeInstallerURL := flags.String("node-installer-url", "", "HTTPS URL of install.sh used by one-click node commands")
-	nodeReleaseURL := flags.String("node-release-url", "", "HTTPS URL of the verified Flux release archive used by one-click node commands")
+	nodeReleaseURL := flags.String("node-release-url", "", "HTTPS URL of the verified L4Way release archive used by one-click node commands")
 	nodeReleaseSigningPublicKey := flags.String("node-release-signing-public-key", "", "optional base64 Ed25519 release signing public key; defaults to a Controller-identity-derived key")
 	managementAddress := flags.String("management-address", "127.0.0.1:8080", "loopback-only management API listen address")
 	managementCookieSecure := flags.Bool("management-cookie-secure", true, "mark management session cookies Secure; disable only for loopback development")
@@ -554,7 +554,7 @@ func runServe(args []string, stderr io.Writer) error {
 		return err
 	}
 	if ownerCount == 0 {
-		logger.Warn("management API has no Owner account; run flux-controller owner-init before login")
+		logger.Warn("management API has no Owner account; run l4way-controller owner-init before login")
 	}
 	controllerIdentity, err := securechannel.LoadKeyPair(*controllerKeyPath)
 	if err != nil {
@@ -643,7 +643,7 @@ func runServe(args []string, stderr io.Writer) error {
 	go func() { errCh <- enrollmentServer.Serve(enrollmentListener) }()
 	go func() { errCh <- managementHTTP.Serve(managementListener) }()
 	go func() { errCh <- worker.Run(ctx) }()
-	logger.Info("Flux Controller started", "control_address", *controlAddress, "enroll_address", *enrollAddress,
+	logger.Info("L4Way Controller started", "control_address", *controlAddress, "enroll_address", *enrollAddress,
 		"management_address", *managementAddress, "management_plan_id", *managementPlanID, "web_root", strings.TrimSpace(*webRoot),
 		"worker", workerID, "transport", "Noise_IK_25519_AESGCM_SHA256", "database", repository.Path())
 	select {
@@ -748,10 +748,10 @@ func openMigrated(ctx context.Context, databasePath string) (*store.Store, error
 }
 
 func defaultDatabasePath() string {
-	if value := strings.TrimSpace(os.Getenv("FLUX_DATABASE_PATH")); value != "" {
+	if value := strings.TrimSpace(os.Getenv("L4WAY_DATABASE_PATH")); value != "" {
 		return value
 	}
-	return "./state/flux.db"
+	return "./state/l4way.db"
 }
 
 func validateManagementAddress(address string) error {
@@ -889,5 +889,5 @@ func writeJSON(writer io.Writer, value any) error {
 }
 
 func printUsage(writer io.Writer) {
-	fmt.Fprintln(writer, "usage: flux-controller <key-init|release-sign|migrate|owner-init|owner-reset-password|ensure-node|token|publish|plan-validate|plan-apply|plan-status|plan-rollback|backup|restore|serve> [flags]")
+	fmt.Fprintln(writer, "usage: l4way-controller <key-init|release-sign|migrate|owner-init|owner-reset-password|ensure-node|token|publish|plan-validate|plan-apply|plan-status|plan-rollback|backup|restore|serve> [flags]")
 }

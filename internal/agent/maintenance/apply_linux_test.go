@@ -32,8 +32,8 @@ func TestApplyUpgradeInstallsVerifiedExecutable(t *testing.T) {
 	if err := os.MkdirAll(maintenanceDirectory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	destination := filepath.Join(root, "flux-agent")
-	staged := filepath.Join(maintenanceDirectory, "flux-agent.new")
+	destination := filepath.Join(root, "l4way-agent")
+	staged := filepath.Join(maintenanceDirectory, "l4way-agent.new")
 	requestPath := filepath.Join(maintenanceDirectory, "request.json")
 	writeExecutable(t, destination, "#!/bin/sh\nprintf 'old'\n")
 	writeExecutable(t, staged, "#!/bin/sh\nprintf '{\"agent_version\":\"new\"}\\n'\n")
@@ -59,8 +59,8 @@ func TestApplyUpgradeRollsBackFailedExecutable(t *testing.T) {
 	if err := os.MkdirAll(maintenanceDirectory, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	destination := filepath.Join(root, "flux-agent")
-	staged := filepath.Join(maintenanceDirectory, "flux-agent.new")
+	destination := filepath.Join(root, "l4way-agent")
+	staged := filepath.Join(maintenanceDirectory, "l4way-agent.new")
 	requestPath := filepath.Join(maintenanceDirectory, "request.json")
 	writeExecutable(t, destination, "#!/bin/sh\nprintf 'old'\n")
 	writeExecutable(t, staged, "#!/bin/sh\nexit 1\n")
@@ -80,9 +80,9 @@ func TestApplyUpgradeRollsBackFailedExecutable(t *testing.T) {
 func TestApplyUninstallRemovesInstallationAfterDisablingService(t *testing.T) {
 	root := t.TempDir()
 	logPath := filepath.Join(root, "systemctl.log")
-	t.Setenv("FLUX_TEST_SYSTEMCTL_LOG", logPath)
+	t.Setenv("L4WAY_TEST_SYSTEMCTL_LOG", logPath)
 	systemctl := filepath.Join(root, "systemctl")
-	writeExecutable(t, systemctl, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FLUX_TEST_SYSTEMCTL_LOG\"\n")
+	writeExecutable(t, systemctl, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$L4WAY_TEST_SYSTEMCTL_LOG\"\n")
 	stateDirectory := filepath.Join(root, "state")
 	identityDirectory := filepath.Join(stateDirectory, "identity")
 	maintenanceDirectory := filepath.Join(stateDirectory, "maintenance")
@@ -93,19 +93,19 @@ func TestApplyUninstallRemovesInstallationAfterDisablingService(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := Request{
-		AgentUnitPath:         filepath.Join(root, "flux-agent.service"),
-		MaintenanceUnitPath:   filepath.Join(root, "flux-agent-maintenance.service"),
-		DestinationExecutable: filepath.Join(root, "flux-agent"),
+		AgentUnitPath:         filepath.Join(root, "l4way-agent.service"),
+		MaintenanceUnitPath:   filepath.Join(root, "l4way-agent-maintenance.service"),
+		DestinationExecutable: filepath.Join(root, "l4way-agent"),
 		IdentityDirectory:     identityDirectory,
 		StateDirectory:        stateDirectory,
 	}
-	sysctlPath := filepath.Join(root, "90-flux-forwarding.conf")
+	sysctlPath := filepath.Join(root, "90-l4way-forwarding.conf")
 	requestPath := filepath.Join(maintenanceDirectory, "request.json")
 	stateFiles := []string{
 		filepath.Join(identityDirectory, "identity.json"),
 		filepath.Join(stateDirectory, "state.json"),
 		filepath.Join(stateDirectory, "wireguard.key"),
-		filepath.Join(maintenanceDirectory, "flux-agent.previous"),
+		filepath.Join(maintenanceDirectory, "l4way-agent.previous"),
 	}
 	for _, path := range append([]string{request.AgentUnitPath, request.MaintenanceUnitPath, request.DestinationExecutable, sysctlPath, requestPath}, stateFiles...) {
 		if err := os.WriteFile(path, []byte("test"), 0o600); err != nil {
@@ -124,7 +124,7 @@ func TestApplyUninstallRemovesInstallationAfterDisablingService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(commands), "disable flux-agent.service") || !strings.Contains(string(commands), "daemon-reload") {
+	if !strings.Contains(string(commands), "disable l4way-agent.service") || !strings.Contains(string(commands), "daemon-reload") {
 		t.Fatalf("systemctl calls=%q", commands)
 	}
 }

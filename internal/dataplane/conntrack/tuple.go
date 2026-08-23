@@ -3,7 +3,7 @@ package conntrack
 import (
 	"net/netip"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 type originalTuple struct {

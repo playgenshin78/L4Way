@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ApiError } from "@/lib/api/client";
-import type { FabricConnection, FluxNode, Line, LineInput, Tenant } from "@/lib/api/types";
+import type { FabricConnection, L4WayNode, Line, LineInput, Tenant } from "@/lib/api/types";
 import { useCreateLine, useUpdateLine } from "./hooks";
 
 const schema = z
@@ -45,7 +45,7 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   line: Line | null;
-  nodes: FluxNode[];
+  nodes: L4WayNode[];
   tenants: Tenant[];
   connections: FabricConnection[];
   inUse: boolean;

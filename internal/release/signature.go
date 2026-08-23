@@ -1,5 +1,5 @@
 // Package release implements the small, pinned signature format used for
-// Flux release checksums. The public key is stored on the Agent at install
+// L4Way release checksums. The public key is stored on the Agent at install
 // time, so a Controller command or download host cannot replace it later.
 package release
 
@@ -14,6 +14,9 @@ import (
 	"strings"
 )
 
+// These two domain-separation labels are immutable wire-format identifiers.
+// They intentionally retain the pre-L4Way value so renaming the product does
+// not silently rotate the pinned release key or invalidate existing signatures.
 const signatureDomain = "flux-agent-release/v1"
 
 // DeriveKeyPair deterministically separates the release-signing key from the

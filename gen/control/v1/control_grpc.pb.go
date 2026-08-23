@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.6.2
 // - protoc             v7.35.0
-// source: flux/control/v1/control.proto
+// source: l4way/control/v1/control.proto
 
 package controlv1
 
@@ -19,7 +19,7 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	AgentControl_Connect_FullMethodName = "/flux.control.v1.AgentControl/Connect"
+	AgentControl_Connect_FullMethodName = "/l4way.control.v1.AgentControl/Connect"
 )
 
 // AgentControlClient is the client API for AgentControl service.
@@ -106,7 +106,7 @@ type AgentControl_ConnectServer = grpc.BidiStreamingServer[AgentEvent, Controlle
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var AgentControl_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "flux.control.v1.AgentControl",
+	ServiceName: "l4way.control.v1.AgentControl",
 	HandlerType: (*AgentControlServer)(nil),
 	Methods:     []grpc.MethodDesc{},
 	Streams: []grpc.StreamDesc{
@@ -117,5 +117,5 @@ var AgentControl_ServiceDesc = grpc.ServiceDesc{
 			ClientStreams: true,
 		},
 	},
-	Metadata: "flux/control/v1/control.proto",
+	Metadata: "l4way/control/v1/control.proto",
 }

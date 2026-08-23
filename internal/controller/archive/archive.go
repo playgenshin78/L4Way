@@ -14,12 +14,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
 )
 
 const (
-	databaseEntry = "flux.db"
+	databaseEntry = "l4way.db"
 	keyEntry      = "controller-noise.key"
 	manifestEntry = "manifest.json"
 )
@@ -49,7 +49,7 @@ func Create(ctx context.Context, repository *store.Store, controllerKeyPath, out
 	if err := os.MkdirAll(filepath.Dir(outputPath), 0o700); err != nil {
 		return fmt.Errorf("create backup directory: %w", err)
 	}
-	temporaryDirectory, err := os.MkdirTemp(filepath.Dir(outputPath), ".flux-backup-*")
+	temporaryDirectory, err := os.MkdirTemp(filepath.Dir(outputPath), ".l4way-backup-*")
 	if err != nil {
 		return fmt.Errorf("create backup workspace: %w", err)
 	}
@@ -90,7 +90,7 @@ func Restore(ctx context.Context, archivePath, databasePath, controllerKeyPath s
 			return fmt.Errorf("inspect restore target %s: %w", target, err)
 		}
 	}
-	temporaryDirectory, err := os.MkdirTemp("", "flux-restore-*")
+	temporaryDirectory, err := os.MkdirTemp("", "l4way-restore-*")
 	if err != nil {
 		return fmt.Errorf("create restore workspace: %w", err)
 	}
@@ -100,7 +100,7 @@ func Restore(ctx context.Context, archivePath, databasePath, controllerKeyPath s
 		return err
 	}
 	if manifest.Version != 1 {
-		return fmt.Errorf("unsupported Flux backup version %d", manifest.Version)
+		return fmt.Errorf("unsupported L4Way backup version %d", manifest.Version)
 	}
 	for _, name := range []string{databaseEntry, keyEntry} {
 		expected := manifest.Files[name]
@@ -273,7 +273,7 @@ func installFile(source, target string) error {
 		return err
 	}
 	defer input.Close()
-	temporary, err := os.CreateTemp(filepath.Dir(target), ".flux-restore-*.tmp")
+	temporary, err := os.CreateTemp(filepath.Dir(target), ".l4way-restore-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create restore target: %w", err)
 	}

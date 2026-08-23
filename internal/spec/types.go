@@ -109,7 +109,7 @@ type GRESpec struct {
 }
 
 // FabricLinkSpec describes one node-to-node carrier. It may serve any number
-// of user forwards; it is never created per user. RoutingID allocates a Flux
+// of user forwards; it is never created per user. RoutingID allocates a L4Way
 // owned policy-routing mark/table pair and must be unique on the node.
 type FabricLinkSpec struct {
 	ID              string             `json:"id"`
@@ -136,7 +136,7 @@ type UserPolicySpec struct {
 	ResourceVersion uint64            `json:"resource_version"`
 }
 
-// ProtocolBlockPolicy is a node-wide policy for traffic handled by Flux.
+// ProtocolBlockPolicy is a node-wide policy for traffic handled by L4Way.
 // It deliberately uses protocol signatures instead of destination ports so
 // unrelated opaque/encrypted traffic on ports such as 443 remains allowed.
 type ProtocolBlockPolicy struct {

@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { FabricConnection, FluxNode } from "@/lib/api/types";
+import type { FabricConnection, L4WayNode } from "@/lib/api/types";
 import { FabricConnectionDialog } from "./fabric-connection-dialog";
 import { useDeleteFabricConnection, useFabricConnections } from "./fabric-hooks";
 
@@ -15,7 +15,7 @@ const transportLabels: Record<FabricConnection["transport"], string> = {
   gre: "GRE（可信网络）",
 };
 
-export function FabricConnectionsCard({ nodes, online }: { nodes: FluxNode[]; online: boolean }) {
+export function FabricConnectionsCard({ nodes, online }: { nodes: L4WayNode[]; online: boolean }) {
   const connections = useFabricConnections();
   const remove = useDeleteFabricConnection();
   const [createOpen, setCreateOpen] = useState(false);

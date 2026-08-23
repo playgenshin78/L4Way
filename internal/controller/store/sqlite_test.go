@@ -11,13 +11,13 @@ import (
 	"testing"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/cluster"
-	shared "flux.local/flux/internal/control"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/usage"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/cluster"
+	shared "l4way.local/l4way/internal/control"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/usage"
 )
 
 func TestSQLiteQueryRewritePreservesNumberedParameterReuse(t *testing.T) {
@@ -66,7 +66,7 @@ func TestMigrateRemovesPreReleaseUnlinedForwards(t *testing.T) {
 func TestSQLiteStoreEnrollmentPublishUsageAndBackup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	databasePath := filepath.Join(t.TempDir(), "flux.db")
+	databasePath := filepath.Join(t.TempDir(), "l4way.db")
 	repository, err := Open(ctx, databasePath)
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +350,7 @@ func TestSQLiteClusterReconcilePublishesCompilerStateDriftWithoutPlacementChange
 				ID: "node-a", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleIngress}, FailureDomain: "zone-a",
 				Capacity: cluster.Capacity{MaxForwards: 100},
 				FabricLinks: []cluster.FabricLink{{
-					ID: "fabric-ab", PeerNodeID: "node-b", Transport: spec.FabricDirectL3, Interface: "fluxl3a",
+					ID: "fabric-ab", PeerNodeID: "node-b", Transport: spec.FabricDirectL3, Interface: "l4wayl3a",
 					LocalAddress: netip.MustParsePrefix("10.250.0.0/31"), PeerAddress: netip.MustParseAddr("10.250.0.1"),
 					MTU: 1500, RoutingID: 100, Trusted: true, ResourceVersion: 1,
 				}},
@@ -359,7 +359,7 @@ func TestSQLiteClusterReconcilePublishesCompilerStateDriftWithoutPlacementChange
 				ID: "node-b", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleExit}, FailureDomain: "zone-b",
 				Capacity: cluster.Capacity{MaxForwards: 100},
 				FabricLinks: []cluster.FabricLink{{
-					ID: "fabric-ba", PeerNodeID: "node-a", Transport: spec.FabricDirectL3, Interface: "fluxl3b",
+					ID: "fabric-ba", PeerNodeID: "node-a", Transport: spec.FabricDirectL3, Interface: "l4wayl3b",
 					LocalAddress: netip.MustParsePrefix("10.250.0.1/31"), PeerAddress: netip.MustParseAddr("10.250.0.0"),
 					MTU: 1500, RoutingID: 101, Trusted: true, ResourceVersion: 1,
 				}},

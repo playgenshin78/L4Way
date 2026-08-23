@@ -6,7 +6,7 @@ import (
 	"context"
 	"errors"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 var ErrUnsupportedPlatform = errors.New("conntrack cleanup is only supported on Linux")

@@ -157,7 +157,7 @@ func validViaExitState(nodeID string) DesiredState {
 		ServiceCIDRs:  []netip.Prefix{netip.MustParsePrefix("10.253.0.0/24")},
 		FabricLinks: []FabricLinkSpec{{
 			ID: "fabric-ab", PeerNodeID: peerNode, Transport: FabricWireGuard,
-			Interface: "fluxwg0", LocalAddress: netip.MustParsePrefix(local), PeerAddress: netip.MustParseAddr(peer),
+			Interface: "l4waywg0", LocalAddress: netip.MustParsePrefix(local), PeerAddress: netip.MustParseAddr(peer),
 			MTU: 1420, RoutingID: 100, ResourceVersion: 1,
 			WireGuard: &WireGuardPeerSpec{
 				PeerPublicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",

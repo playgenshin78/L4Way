@@ -52,7 +52,7 @@ func TestRunValidateAndRender(t *testing.T) {
 	if code := run([]string{"render", "--file", path}, &stdout, &stderr); code != 0 {
 		t.Fatalf("render code=%d stderr=%s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "table inet flux") || !strings.Contains(stdout.String(), "map dnat_addresses_tcp") {
+	if !strings.Contains(stdout.String(), "table inet l4way") || !strings.Contains(stdout.String(), "map dnat_addresses_tcp") {
 		t.Fatalf("render output=%s", stdout.String())
 	}
 }

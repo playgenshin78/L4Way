@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	dpfabric "flux.local/flux/internal/dataplane/fabric"
-	"flux.local/flux/internal/dataplane/nft"
-	dptc "flux.local/flux/internal/dataplane/tc"
-	"flux.local/flux/internal/spec"
+	dpfabric "l4way.local/l4way/internal/dataplane/fabric"
+	"l4way.local/l4way/internal/dataplane/nft"
+	dptc "l4way.local/l4way/internal/dataplane/tc"
+	"l4way.local/l4way/internal/spec"
 )
 
 type memoryStore struct {
@@ -78,7 +78,7 @@ func (c *fakeCleaner) Delete(_ context.Context, _ string, forwards []spec.Forwar
 	return uint(len(forwards)), nil
 }
 
-var metadataPattern = regexp.MustCompile(`(?s)counter flux_generation_([0-9]+).*counter flux_desired_([0-9a-f]{64}).*counter flux_program_([0-9a-f]{64})`)
+var metadataPattern = regexp.MustCompile(`(?s)counter l4way_generation_([0-9]+).*counter l4way_desired_([0-9a-f]{64}).*counter l4way_program_([0-9a-f]{64})`)
 
 func (b *fakeBackend) Inspect(context.Context) (nft.InstalledState, error) {
 	return b.installed, nil
@@ -100,7 +100,7 @@ func (b *fakeBackend) Apply(_ context.Context, script string) error {
 	if b.applyErr != nil {
 		return b.applyErr
 	}
-	if script == "delete table inet flux\n" {
+	if script == "delete table inet l4way\n" {
 		b.installed = nft.InstalledState{}
 		return nil
 	}
@@ -431,7 +431,7 @@ func TestTCFailureRollsNFTBackAndRetainsPending(t *testing.T) {
 	store := newMemoryStore()
 	backend := &fakeBackend{}
 	traffic := &fakeTrafficBackend{failFirst: true}
-	trafficCompiler := dptc.NewCompiler(dptc.Config{PublicInterface: "eth0", IFBInterface: "flux-ifb0", UploadLinkBitsPerSecond: 1_000_000_000, DownloadLinkBitsPerSecond: 1_000_000_000, AllowReplaceRoot: true})
+	trafficCompiler := dptc.NewCompiler(dptc.Config{PublicInterface: "eth0", IFBInterface: "l4way-ifb0", UploadLinkBitsPerSecond: 1_000_000_000, DownloadLinkBitsPerSecond: 1_000_000_000, AllowReplaceRoot: true})
 	reconciler, err := NewReconciler(nft.DefaultCompiler(), backend, store, func() time.Time { return time.Unix(1000, 0).UTC() }, WithTrafficControl(trafficCompiler, traffic))
 	if err != nil {
 		t.Fatal(err)
@@ -455,7 +455,7 @@ func agentFabricState(generation uint64) spec.DesiredState {
 		ServiceCIDRs: []netip.Prefix{netip.MustParsePrefix("10.253.0.0/24")},
 		FabricLinks: []spec.FabricLinkSpec{{
 			ID: "fabric-ab", PeerNodeID: "node-b", Transport: spec.FabricWireGuard,
-			Interface: "fluxwg0", LocalAddress: netip.MustParsePrefix("10.250.0.1/31"), PeerAddress: netip.MustParseAddr("10.250.0.0"),
+			Interface: "l4waywg0", LocalAddress: netip.MustParsePrefix("10.250.0.1/31"), PeerAddress: netip.MustParseAddr("10.250.0.0"),
 			MTU: 1420, RoutingID: 100, ResourceVersion: 1,
 			WireGuard: &spec.WireGuardPeerSpec{PeerPublicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=", Endpoint: "203.0.113.2:51820", ListenPort: 51820},
 		}},

@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	controlPrologue = "flux/control/noise-aesgcm/v1"
+	controlPrologue = "l4way/control/noise-aesgcm/v1"
 	protocolVersion = 1
 	handshakeLimit  = 15 * time.Second
 )

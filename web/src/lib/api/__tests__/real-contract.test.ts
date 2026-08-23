@@ -139,7 +139,7 @@ describe("真实 Controller 契约适配", () => {
       }
       return data({
         node_id: "node_a",
-        install_command: "sudo ./flux-agent install --bundle-base64 'abc'",
+        install_command: "sudo ./l4way-agent install --bundle-base64 'abc'",
         bundle_base64: "abc",
         expires_at: "2026-01-01T00:15:00Z",
       }, 201);

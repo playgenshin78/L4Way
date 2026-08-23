@@ -97,9 +97,9 @@ func (e *Executor) Inspect(ctx context.Context) (InstalledState, error) {
 
 func parseMetadataCounters(counters []RawCounter) (generation uint64, desiredChecksum, programChecksum string, managed bool) {
 	const (
-		generationPrefix = "flux_generation_"
-		desiredPrefix    = "flux_desired_"
-		programPrefix    = "flux_program_"
+		generationPrefix = "l4way_generation_"
+		desiredPrefix    = "l4way_desired_"
+		programPrefix    = "l4way_program_"
 	)
 	var generationFound, desiredFound, programFound bool
 	for _, counter := range counters {
@@ -197,7 +197,7 @@ func (e *Executor) ReadCounters(ctx context.Context) ([]RawCounter, error) {
 }
 
 func parseTableComment(comment string) (generation uint64, desiredChecksum, programChecksum string, managed bool) {
-	const prefix = "managed-by=flux;generation="
+	const prefix = "managed-by=l4way;generation="
 	if !strings.HasPrefix(comment, prefix) {
 		return 0, "", "", false
 	}

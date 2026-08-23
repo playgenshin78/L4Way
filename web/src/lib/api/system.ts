@@ -72,5 +72,5 @@ export function createBackup() {
 }
 
 export function downloadBackup() {
-  return requestDownload("/system/backup/download", "flux-backup.tar.gz");
+  return requestDownload("/system/backup/download", "l4way-backup.tar.gz");
 }

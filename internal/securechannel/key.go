@@ -121,7 +121,7 @@ func WriteAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("create identity directory: %w", err)
 	}
-	temporary, err := os.CreateTemp(directory, ".flux-identity-*.tmp")
+	temporary, err := os.CreateTemp(directory, ".l4way-identity-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temporary identity: %w", err)
 	}

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 func rateState() spec.DesiredState {
@@ -31,7 +31,7 @@ func rateState() spec.DesiredState {
 func TestCompileBuildsHTBIFBAndMarkClassifiers(t *testing.T) {
 	state := rateState()
 	checksum, _ := state.Checksum()
-	program, err := NewCompiler(Config{PublicInterface: "eth0", IFBInterface: "flux-ifb0", UploadLinkBitsPerSecond: 100_000_000, DownloadLinkBitsPerSecond: 100_000_000, AllowReplaceRoot: true}).Compile(state, checksum)
+	program, err := NewCompiler(Config{PublicInterface: "eth0", IFBInterface: "l4way-ifb0", UploadLinkBitsPerSecond: 100_000_000, DownloadLinkBitsPerSecond: 100_000_000, AllowReplaceRoot: true}).Compile(state, checksum)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestCompileBuildsHTBIFBAndMarkClassifiers(t *testing.T) {
 		"classid 1:15 htb rate 8000000bit",
 		"handle 0x46000015 fw classid 1:15",
 		"flower dst_ip 192.0.2.10 ip_proto tcp dst_port 443",
-		"mirred egress redirect dev flux-ifb0",
+		"mirred egress redirect dev l4way-ifb0",
 	}
 	for _, check := range checks {
 		if !strings.Contains(program.Batch, check) {
@@ -56,7 +56,7 @@ func TestCompileBuildsHTBIFBAndMarkClassifiers(t *testing.T) {
 func TestCompileRequiresExplicitRootOwnership(t *testing.T) {
 	state := rateState()
 	checksum, _ := state.Checksum()
-	_, err := NewCompiler(Config{PublicInterface: "eth0", IFBInterface: "flux-ifb0", UploadLinkBitsPerSecond: 1, DownloadLinkBitsPerSecond: 1}).Compile(state, checksum)
+	_, err := NewCompiler(Config{PublicInterface: "eth0", IFBInterface: "l4way-ifb0", UploadLinkBitsPerSecond: 1, DownloadLinkBitsPerSecond: 1}).Compile(state, checksum)
 	if err == nil || !strings.Contains(err.Error(), "ownership") {
 		t.Fatalf("Compile() error = %v", err)
 	}

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 func compilerState() spec.DesiredState {
@@ -52,9 +52,9 @@ func TestCompileBuildsProtocolSpecificMapsAndScopedSNAT(t *testing.T) {
 		"192.0.2.10 . 443 : 198.51.100.20",
 		"192.0.2.10 . 443 : 8443",
 		"ct original ip daddr . ct original proto-dst @masquerade_tcp masquerade",
-		"counter flux_generation_7",
-		"counter flux_desired_",
-		"counter flux_program_",
+		"counter l4way_generation_7",
+		"counter l4way_desired_",
+		"counter l4way_program_",
 	}
 	for _, check := range checks {
 		if !strings.Contains(program.Script, check) {
@@ -135,7 +135,7 @@ func viaExitCompilerState(nodeID string) spec.DesiredState {
 		ServiceCIDRs:  []netip.Prefix{netip.MustParsePrefix("10.253.0.0/24")},
 		FabricLinks: []spec.FabricLinkSpec{{
 			ID: "fabric-ab", PeerNodeID: peerNode, Transport: spec.FabricWireGuard,
-			Interface: "fluxwg0", LocalAddress: netip.MustParsePrefix(local), PeerAddress: netip.MustParseAddr(peer),
+			Interface: "l4waywg0", LocalAddress: netip.MustParsePrefix(local), PeerAddress: netip.MustParseAddr(peer),
 			MTU: 1420, RoutingID: 100, ResourceVersion: 1,
 			WireGuard: &spec.WireGuardPeerSpec{
 				PeerPublicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
@@ -206,7 +206,7 @@ func TestCompileStaticSNATUsesAddressMap(t *testing.T) {
 
 func TestCompileReplacesOnlyOwnedTableWhenPresent(t *testing.T) {
 	program := compileTestState(t, compilerState(), true)
-	if !strings.HasPrefix(program.Script, "delete table inet flux\n") {
+	if !strings.HasPrefix(program.Script, "delete table inet l4way\n") {
 		t.Fatalf("script prefix is unsafe or unexpected:\n%s", program.Script)
 	}
 	if strings.Count(program.Script, "delete table") != 1 {

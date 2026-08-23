@@ -17,19 +17,19 @@ import (
 	"syscall"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/agent"
-	"flux.local/flux/internal/agent/controlclient"
-	agentenrollment "flux.local/flux/internal/agent/enrollment"
-	"flux.local/flux/internal/agent/maintenance"
-	"flux.local/flux/internal/agent/serviceinstall"
-	shared "flux.local/flux/internal/control"
-	"flux.local/flux/internal/dataplane/conntrack"
-	dpfabric "flux.local/flux/internal/dataplane/fabric"
-	"flux.local/flux/internal/dataplane/nft"
-	dptc "flux.local/flux/internal/dataplane/tc"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/agent"
+	"l4way.local/l4way/internal/agent/controlclient"
+	agentenrollment "l4way.local/l4way/internal/agent/enrollment"
+	"l4way.local/l4way/internal/agent/maintenance"
+	"l4way.local/l4way/internal/agent/serviceinstall"
+	shared "l4way.local/l4way/internal/control"
+	"l4way.local/l4way/internal/dataplane/conntrack"
+	dpfabric "l4way.local/l4way/internal/dataplane/fabric"
+	"l4way.local/l4way/internal/dataplane/nft"
+	dptc "l4way.local/l4way/internal/dataplane/tc"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
 )
 
 const maxDesiredFileBytes = int64(64 << 20)
@@ -92,15 +92,15 @@ func runInstall(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("install", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	bundleBase64 := flags.String("bundle-base64", "", "Controller-generated base64url enrollment bundle")
-	destinationExecutable := flags.String("destination", "/usr/local/bin/flux-agent", "installed Agent executable")
-	unitPath := flags.String("unit", "/etc/systemd/system/flux-agent.service", "systemd unit path")
-	maintenanceUnitPath := flags.String("maintenance-unit", "/etc/systemd/system/flux-agent-maintenance.service", "maintenance systemd unit path")
-	identityDirectory := flags.String("identity-dir", "/var/lib/flux-agent/identity", "directory for the node Noise identity")
-	stateDirectory := flags.String("state-dir", "/var/lib/flux-agent", "durable Agent state directory")
+	destinationExecutable := flags.String("destination", "/usr/local/bin/l4way-agent", "installed Agent executable")
+	unitPath := flags.String("unit", "/etc/systemd/system/l4way-agent.service", "systemd unit path")
+	maintenanceUnitPath := flags.String("maintenance-unit", "/etc/systemd/system/l4way-agent-maintenance.service", "maintenance systemd unit path")
+	identityDirectory := flags.String("identity-dir", "/var/lib/l4way-agent/identity", "directory for the node Noise identity")
+	stateDirectory := flags.String("state-dir", "/var/lib/l4way-agent", "durable Agent state directory")
 	systemctlPath := flags.String("systemctl", "systemctl", "systemctl executable path")
 	enableFabric := flags.Bool("enable-fabric", false, "allow the installed Agent to manage node fabric")
 	publicInterface := flags.String("public-interface", "", "public interface for tc rate limiting")
-	allowTCRoot := flags.Bool("allow-tc-root-replace", false, "allow Flux to own the public interface root qdisc")
+	allowTCRoot := flags.Bool("allow-tc-root-replace", false, "allow L4Way to own the public interface root qdisc")
 	releaseSigningPublicKey := flags.String("release-signing-public-key", "", "base64 Ed25519 public key pinned for signed web upgrades")
 	timeout := flags.Duration("timeout", 20*time.Second, "enrollment request timeout")
 	if err := flags.Parse(args); err != nil {
@@ -220,7 +220,7 @@ func runEnroll(args []string, stdout, stderr io.Writer) error {
 	controllerKey := flags.String("controller-key", "", "pinned Controller Noise public key in base64")
 	nodeID := flags.String("node-id", "", "node identity bound to the token")
 	tokenFile := flags.String("token-file", "", "Controller-generated enrollment bundle")
-	identityDirectory := flags.String("identity-dir", "/var/lib/flux-agent/identity", "directory for the node Noise identity")
+	identityDirectory := flags.String("identity-dir", "/var/lib/l4way-agent/identity", "directory for the node Noise identity")
 	timeout := flags.Duration("timeout", 20*time.Second, "enrollment request timeout")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -278,20 +278,20 @@ func runService(args []string, stderr io.Writer) error {
 	flags.SetOutput(stderr)
 	controllerTarget := flags.String("controller", "", "Controller Noise gRPC target, for example controller:9443")
 	nodeID := flags.String("node-id", "", "node identity")
-	identityDirectory := flags.String("identity-dir", "/var/lib/flux-agent/identity", "node Noise identity directory")
-	stateDirectory := flags.String("state-dir", "/var/lib/flux-agent", "durable agent state directory")
+	identityDirectory := flags.String("identity-dir", "/var/lib/l4way-agent/identity", "node Noise identity directory")
+	stateDirectory := flags.String("state-dir", "/var/lib/l4way-agent", "durable agent state directory")
 	nftPath := flags.String("nft", "nft", "nft executable path")
 	tcPath := flags.String("tc", "tc", "tc executable path")
 	ipPath := flags.String("ip", "ip", "ip executable path")
 	wgPath := flags.String("wg", "wg", "wg executable path")
 	sysctlPath := flags.String("sysctl", "sysctl", "sysctl executable path")
-	enableFabric := flags.Bool("enable-fabric", false, "explicitly allow Flux to manage fabric links, routes and policy rules")
+	enableFabric := flags.Bool("enable-fabric", false, "explicitly allow L4Way to manage fabric links, routes and policy rules")
 	wireGuardKeyFile := flags.String("wireguard-key-file", "", "node-local WireGuard private key path; defaults under state-dir")
 	publicInterface := flags.String("public-interface", "", "public data interface; required to advertise tc rate limiting")
-	ifbInterface := flags.String("ifb-interface", "flux-ifb0", "Flux-owned IFB interface")
+	ifbInterface := flags.String("ifb-interface", "l4way-ifb0", "L4Way-owned IFB interface")
 	uploadCapacity := flags.Uint64("upload-link-bps", 10_000_000_000, "physical upload link capacity in bits/s")
 	downloadCapacity := flags.Uint64("download-link-bps", 10_000_000_000, "physical download link capacity in bits/s")
-	allowTCRoot := flags.Bool("allow-tc-root-replace", false, "explicitly allow Flux to own and replace the public root qdisc")
+	allowTCRoot := flags.Bool("allow-tc-root-replace", false, "explicitly allow L4Way to own and replace the public root qdisc")
 	applyTimeout := flags.Duration("apply-timeout", 45*time.Second, "per-generation apply timeout")
 	recoveryTimeout := flags.Duration("recovery-timeout", 45*time.Second, "startup last-known-good recovery timeout")
 	policyInterval := flags.Duration("policy-interval", time.Second, "local expiry/drain policy interval")
@@ -465,7 +465,7 @@ func runRenderFabric(args []string, stdout, stderr io.Writer) error {
 func runFabricKey(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("fabric-key", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	keyFile := flags.String("key-file", "/var/lib/flux-agent/wireguard.key", "node-local WireGuard private key path")
+	keyFile := flags.String("key-file", "/var/lib/l4way-agent/wireguard.key", "node-local WireGuard private key path")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -480,7 +480,7 @@ func runApply(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("apply", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	file := flags.String("file", "", "desired-state JSON file")
-	stateDirectory := flags.String("state-dir", "/var/lib/flux-agent", "durable agent state directory")
+	stateDirectory := flags.String("state-dir", "/var/lib/l4way-agent", "durable agent state directory")
 	nftPath := flags.String("nft", "nft", "nft executable path")
 	traffic := addStandaloneTrafficFlags(flags)
 	fabric := addStandaloneFabricFlags(flags, traffic.ipPath)
@@ -508,7 +508,7 @@ func runApply(args []string, stdout, stderr io.Writer) error {
 func runRecover(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("recover", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	stateDirectory := flags.String("state-dir", "/var/lib/flux-agent", "durable agent state directory")
+	stateDirectory := flags.String("state-dir", "/var/lib/l4way-agent", "durable agent state directory")
 	nftPath := flags.String("nft", "nft", "nft executable path")
 	traffic := addStandaloneTrafficFlags(flags)
 	fabric := addStandaloneFabricFlags(flags, traffic.ipPath)
@@ -573,16 +573,16 @@ func addStandaloneTrafficFlags(flags *flag.FlagSet) *standaloneTrafficFlags {
 		tcPath:           flags.String("tc", "tc", "tc executable path"),
 		ipPath:           flags.String("ip", "ip", "ip executable path"),
 		publicInterface:  flags.String("public-interface", "", "public data interface for tc rate limiting"),
-		ifbInterface:     flags.String("ifb-interface", "flux-ifb0", "Flux-owned IFB interface"),
+		ifbInterface:     flags.String("ifb-interface", "l4way-ifb0", "L4Way-owned IFB interface"),
 		uploadCapacity:   flags.Uint64("upload-link-bps", 10_000_000_000, "physical upload link capacity in bits/s"),
 		downloadCapacity: flags.Uint64("download-link-bps", 10_000_000_000, "physical download link capacity in bits/s"),
-		allowReplaceRoot: flags.Bool("allow-tc-root-replace", false, "explicitly allow Flux to own and replace the public root qdisc"),
+		allowReplaceRoot: flags.Bool("allow-tc-root-replace", false, "explicitly allow L4Way to own and replace the public root qdisc"),
 	}
 }
 
 func addStandaloneFabricFlags(flags *flag.FlagSet, ipPath *string) *standaloneFabricFlags {
 	return &standaloneFabricFlags{
-		enable:         flags.Bool("enable-fabric", false, "explicitly allow Flux to manage fabric links, routes and policy rules"),
+		enable:         flags.Bool("enable-fabric", false, "explicitly allow L4Way to manage fabric links, routes and policy rules"),
 		ipPath:         ipPath,
 		wgPath:         flags.String("wg", "wg", "wg executable path"),
 		sysctlPath:     flags.String("sysctl", "sysctl", "sysctl executable path"),
@@ -707,5 +707,5 @@ func writeJSON(writer io.Writer, value any) error {
 }
 
 func printUsage(writer io.Writer) {
-	fmt.Fprintln(writer, "usage: flux-agent <install|enroll|run|validate|render|render-fabric|fabric-key|apply|recover|counters|version> [flags]")
+	fmt.Fprintln(writer, "usage: l4way-agent <install|enroll|run|validate|render|render-fabric|fabric-key|apply|recover|counters|version> [flags]")
 }

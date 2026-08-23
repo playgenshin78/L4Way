@@ -8,8 +8,8 @@ import (
 	"math/big"
 	"time"
 
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/spec"
 )
 
 // EnforceTrafficQuotas makes lifetime quotas durable in the cluster plan and

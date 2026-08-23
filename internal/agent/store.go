@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"flux.local/flux/internal/meter"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/usage"
+	"l4way.local/l4way/internal/meter"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/usage"
 )
 
 const (

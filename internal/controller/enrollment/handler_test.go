@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
 )
 
 type fakeEnrollmentStore struct {

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/spec"
 )
 
 // TunnelTemplate is the internal representation of an Owner-managed reusable

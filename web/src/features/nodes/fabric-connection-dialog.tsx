@@ -9,7 +9,7 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ApiError } from "@/lib/api/client";
-import type { FabricConnection, FluxNode } from "@/lib/api/types";
+import type { FabricConnection, L4WayNode } from "@/lib/api/types";
 import { useCreateFabricConnection } from "./fabric-hooks";
 
 const endpointPattern = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}:(?:[1-9]\d{0,4})$/;
@@ -38,11 +38,11 @@ const schema = z
 
 type Values = z.infer<typeof schema>;
 
-function endpointFor(node: FluxNode | undefined) {
+function endpointFor(node: L4WayNode | undefined) {
   return node?.listen_ips[0] ? `${node.listen_ips[0]}:51820` : "";
 }
 
-function planVersion(nodes: FluxNode[], connections: FabricConnection[]) {
+function planVersion(nodes: L4WayNode[], connections: FabricConnection[]) {
   if (connections.length) return Math.max(...connections.map((connection) => connection.resource_version));
   return Math.max(0, ...nodes.map((node) => node.resource_version));
 }
@@ -55,7 +55,7 @@ export function FabricConnectionDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  nodes: FluxNode[];
+  nodes: L4WayNode[];
   connections: FabricConnection[];
 }) {
   const create = useCreateFabricConnection();

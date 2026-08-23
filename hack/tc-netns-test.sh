@@ -13,22 +13,22 @@ for command in ip nft tc iperf3 jq modprobe readlink; do
   }
 done
 
-agent_bin=${FLUX_AGENT_BIN:-"$(pwd)/bin/flux-agent"}
+agent_bin=${L4WAY_AGENT_BIN:-"$(pwd)/bin/l4way-agent"}
 if [[ ! -x ${agent_bin} ]]; then
-  echo "build the Linux agent first or set FLUX_AGENT_BIN" >&2
+  echo "build the Linux agent first or set L4WAY_AGENT_BIN" >&2
   exit 1
 fi
 agent_bin=$(readlink -f "${agent_bin}")
-duration=${FLUX_TC_DURATION_SECONDS:-8}
+duration=${L4WAY_TC_DURATION_SECONDS:-8}
 if [[ ! ${duration} =~ ^[1-9][0-9]*$ ]]; then
-  echo "FLUX_TC_DURATION_SECONDS must be a positive integer" >&2
+  echo "L4WAY_TC_DURATION_SECONDS must be a positive integer" >&2
   exit 1
 fi
 
 suffix=$$
-client_ns="flux-tc-client-${suffix}"
-ingress_ns="flux-tc-ingress-${suffix}"
-target_ns="flux-tc-target-${suffix}"
+client_ns="l4way-tc-client-${suffix}"
+ingress_ns="l4way-tc-ingress-${suffix}"
+target_ns="l4way-tc-target-${suffix}"
 work_dir=$(mktemp -d)
 server_pid=
 
@@ -56,22 +56,22 @@ ip link set "${client_if}" netns "${client_ns}"
 ip link set "${ingress_public_if}" netns "${ingress_ns}"
 ip link set "${ingress_target_if}" netns "${ingress_ns}"
 ip link set "${target_if}" netns "${target_ns}"
-ip -n "${client_ns}" link set "${client_if}" name flux-client
-ip -n "${ingress_ns}" link set "${ingress_public_if}" name flux-public
-ip -n "${ingress_ns}" link set "${ingress_target_if}" name flux-target
-ip -n "${target_ns}" link set "${target_if}" name flux-server
+ip -n "${client_ns}" link set "${client_if}" name l4way-client
+ip -n "${ingress_ns}" link set "${ingress_public_if}" name l4way-public
+ip -n "${ingress_ns}" link set "${ingress_target_if}" name l4way-target
+ip -n "${target_ns}" link set "${target_if}" name l4way-server
 
-ip -n "${client_ns}" address add 10.70.0.2/24 dev flux-client
-ip -n "${ingress_ns}" address add 10.70.0.1/24 dev flux-public
-ip -n "${ingress_ns}" address add 10.71.0.1/24 dev flux-target
-ip -n "${target_ns}" address add 10.71.0.2/24 dev flux-server
+ip -n "${client_ns}" address add 10.70.0.2/24 dev l4way-client
+ip -n "${ingress_ns}" address add 10.70.0.1/24 dev l4way-public
+ip -n "${ingress_ns}" address add 10.71.0.1/24 dev l4way-target
+ip -n "${target_ns}" address add 10.71.0.2/24 dev l4way-server
 for namespace in "${client_ns}" "${ingress_ns}" "${target_ns}"; do
   ip -n "${namespace}" link set lo up
 done
-ip -n "${client_ns}" link set flux-client up
-ip -n "${ingress_ns}" link set flux-public up
-ip -n "${ingress_ns}" link set flux-target up
-ip -n "${target_ns}" link set flux-server up
+ip -n "${client_ns}" link set l4way-client up
+ip -n "${ingress_ns}" link set l4way-public up
+ip -n "${ingress_ns}" link set l4way-target up
+ip -n "${target_ns}" link set l4way-server up
 ip -n "${client_ns}" route add default via 10.70.0.1
 ip -n "${target_ns}" route add default via 10.71.0.1
 ip netns exec "${ingress_ns}" sysctl -q -w net.ipv4.ip_forward=1 >/dev/null
@@ -112,16 +112,16 @@ apply_state() {
     --file "${work_dir}/desired.json" \
     --state-dir "${work_dir}/state" \
     --nft nft --tc tc --ip ip \
-    --public-interface flux-public \
-    --ifb-interface flux-ifb0 \
+    --public-interface l4way-public \
+    --ifb-interface l4way-ifb0 \
     --upload-link-bps 100000000 \
     --download-link-bps 100000000 \
     --allow-tc-root-replace >/dev/null
 }
 
 apply_state
-ip netns exec "${ingress_ns}" tc class show dev flux-public | grep -Eq '^class [^ ]+ 1:a( |$)'
-ip netns exec "${ingress_ns}" tc class show dev flux-ifb0 | grep -Eq '^class [^ ]+ 1:a( |$)'
+ip netns exec "${ingress_ns}" tc class show dev l4way-public | grep -Eq '^class [^ ]+ 1:a( |$)'
+ip netns exec "${ingress_ns}" tc class show dev l4way-ifb0 | grep -Eq '^class [^ ]+ 1:a( |$)'
 
 ip netns exec "${client_ns}" iperf3 -c 10.70.0.1 -p 18081 -t "${duration}" -J >"${work_dir}/tcp-upload.json"
 ip netns exec "${client_ns}" iperf3 -c 10.70.0.1 -p 18081 -t "${duration}" -R -J >"${work_dir}/tcp-download.json"
@@ -144,14 +144,14 @@ if ! awk -v value="${udp_upload}" 'BEGIN { exit !(value > 3200000) }'; then
 else
   echo 'iperf3 UDP end summary:' >&2
   jq '.end' "${work_dir}/udp-upload.json" >&2
-  echo 'flux-public tc statistics:' >&2
-  ip netns exec "${ingress_ns}" tc -s class show dev flux-public >&2
-  echo 'flux-ifb0 tc statistics:' >&2
-  ip netns exec "${ingress_ns}" tc -s class show dev flux-ifb0 >&2
-  echo 'flux-public ingress filters:' >&2
-  ip netns exec "${ingress_ns}" tc -s filter show dev flux-public ingress >&2
-  echo 'flux-ifb0 class filters:' >&2
-  ip netns exec "${ingress_ns}" tc -s filter show dev flux-ifb0 parent 1: >&2
+  echo 'l4way-public tc statistics:' >&2
+  ip netns exec "${ingress_ns}" tc -s class show dev l4way-public >&2
+  echo 'l4way-ifb0 tc statistics:' >&2
+  ip netns exec "${ingress_ns}" tc -s class show dev l4way-ifb0 >&2
+  echo 'l4way-public ingress filters:' >&2
+  ip netns exec "${ingress_ns}" tc -s filter show dev l4way-public ingress >&2
+  echo 'l4way-ifb0 class filters:' >&2
+  ip netns exec "${ingress_ns}" tc -s filter show dev l4way-ifb0 parent 1: >&2
 fi
 
 within_range() {
@@ -165,11 +165,11 @@ cat >"${work_dir}/desired.json" <<JSON
 {"schema_version":2,"node_id":"node-tc","generation":2,"forwards":[]}
 JSON
 apply_state
-if ip netns exec "${ingress_ns}" tc qdisc show dev flux-public | grep -Eq 'htb|clsact'; then
+if ip netns exec "${ingress_ns}" tc qdisc show dev l4way-public | grep -Eq 'htb|clsact'; then
   echo "public tc state remained after policy deletion" >&2
   exit 1
 fi
-if ip netns exec "${ingress_ns}" tc qdisc show dev flux-ifb0 | grep -q htb; then
+if ip netns exec "${ingress_ns}" tc qdisc show dev l4way-ifb0 | grep -q htb; then
   echo "IFB tc state remained after policy deletion" >&2
   exit 1
 fi

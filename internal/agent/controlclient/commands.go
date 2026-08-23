@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/agent/maintenance"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/agent/maintenance"
 )
 
 type commandCompletion struct {

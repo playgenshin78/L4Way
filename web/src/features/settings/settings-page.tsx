@@ -120,7 +120,7 @@ export function SettingsPage() {
               </div>
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
                 {status.data.backup_configured
-                  ? "备份包含全部配置、账号和身份密钥。恢复前请先停止 Flux 服务。"
+                  ? "备份包含全部配置、账号和身份密钥。恢复前请先停止 L4Way 服务。"
                   : "当前部署未配置备份目录；请由管理员在 Controller 启动参数中设置 management-backup-directory。"}
               </p>
             </CardContent>

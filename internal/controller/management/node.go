@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
 )
 
 type nodeView struct {
@@ -271,8 +271,8 @@ func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *h
 		return
 	}
 	bundleBase64 := base64.RawURLEncoding.EncodeToString(encoded)
-	command := "sudo ./flux-agent install --bundle-base64 '" + bundleBase64 + "' --enable-fabric"
-	prerequisite := "先把与节点架构匹配的 flux-agent 程序复制到 Linux 主机，再执行命令"
+	command := "sudo ./l4way-agent install --bundle-base64 '" + bundleBase64 + "' --enable-fabric"
+	prerequisite := "先把与节点架构匹配的 l4way-agent 程序复制到 Linux 主机，再执行命令"
 	if validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && s.config.NodeReleaseSigningPublicKey != "" {
 		command = "set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 '" +
 			s.config.NodeInstallerURL + "' | sudo bash -s -- agent --release-url '" +

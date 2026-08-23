@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/health"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/health"
+	"l4way.local/l4way/internal/spec"
 )
 
 func TestPlaceFailsOverAndCompileBuildsBothNodeRoles(t *testing.T) {
@@ -205,12 +205,12 @@ func testPlan() Plan {
 		ServiceCIDRs: []netip.Prefix{netip.MustParsePrefix("10.253.0.0/24")},
 		Nodes: []Node{
 			{ID: "node-a", Enabled: true, Roles: []NodeRole{RoleIngress}, Labels: map[string]string{"region": "hk"}, FailureDomain: "zone-a", Capacity: Capacity{MaxForwards: 100, IngressBitsPerSecond: 1_000_000_000, EgressBitsPerSecond: 1_000_000_000}, FabricLinks: []FabricLink{{
-				ID: "fabric-ab", PeerNodeID: "node-b", Transport: spec.FabricWireGuard, Interface: "fluxwg0",
+				ID: "fabric-ab", PeerNodeID: "node-b", Transport: spec.FabricWireGuard, Interface: "l4waywg0",
 				LocalAddress: netip.MustParsePrefix("10.250.0.0/31"), PeerAddress: netip.MustParseAddr("10.250.0.1"),
 				MTU: 1420, RoutingID: 100, WireGuard: &WireGuardLink{Endpoint: "198.51.100.20:51820", ListenPort: 51820, PersistentKeepaliveSeconds: 25}, ResourceVersion: 1,
 			}}},
 			{ID: "node-b", Enabled: true, Roles: []NodeRole{RoleExit}, Labels: map[string]string{"region": "sg"}, FailureDomain: "zone-b", Capacity: Capacity{MaxForwards: 100, IngressBitsPerSecond: 1_000_000_000, EgressBitsPerSecond: 1_000_000_000}, FabricLinks: []FabricLink{{
-				ID: "fabric-ba", PeerNodeID: "node-a", Transport: spec.FabricWireGuard, Interface: "fluxwg0",
+				ID: "fabric-ba", PeerNodeID: "node-a", Transport: spec.FabricWireGuard, Interface: "l4waywg0",
 				LocalAddress: netip.MustParsePrefix("10.250.0.1/31"), PeerAddress: netip.MustParseAddr("10.250.0.0"),
 				MTU: 1420, RoutingID: 101, WireGuard: &WireGuardLink{Endpoint: "198.51.100.10:51820", ListenPort: 51820, PersistentKeepaliveSeconds: 25}, ResourceVersion: 1,
 			}}},

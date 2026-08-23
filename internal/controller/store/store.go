@@ -17,11 +17,11 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/cluster"
-	shared "flux.local/flux/internal/control"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/targetdns"
-	"flux.local/flux/internal/usage"
+	"l4way.local/l4way/internal/cluster"
+	shared "l4way.local/l4way/internal/control"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/targetdns"
+	"l4way.local/l4way/internal/usage"
 )
 
 var (
@@ -147,7 +147,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		return fmt.Errorf("begin schema migration: %w", err)
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS flux_schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS l4way_schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return fmt.Errorf("create migration registry: %w", err)
 	}
 	paths := []string{
@@ -162,7 +162,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	for version, path := range paths {
 		migrationVersion := int64(version + 1)
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM flux_schema_migrations WHERE version=$1)`, migrationVersion).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM l4way_schema_migrations WHERE version=$1)`, migrationVersion).Scan(&exists); err != nil {
 			return fmt.Errorf("read migration registry: %w", err)
 		}
 		if exists {
@@ -175,7 +175,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		if _, err := tx.Exec(ctx, string(script)); err != nil {
 			return fmt.Errorf("apply schema migration %d: %w", migrationVersion, err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO flux_schema_migrations(version) VALUES ($1)`, migrationVersion); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO l4way_schema_migrations(version) VALUES ($1)`, migrationVersion); err != nil {
 			return fmt.Errorf("record schema migration: %w", err)
 		}
 	}

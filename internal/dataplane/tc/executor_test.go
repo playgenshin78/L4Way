@@ -20,14 +20,14 @@ func TestApplyToleratesOnlyMissingIdempotentQdiscDeletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := "qdisc del dev eth0 root\nqdisc del dev eth0 clsact\nqdisc del dev flux-ifb0 root\n"
+	batch := "qdisc del dev eth0 root\nqdisc del dev eth0 clsact\nqdisc del dev l4way-ifb0 root\n"
 	if err := executor.Apply(context.Background(), Program{Batch: batch}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestApplyToleratesMissingConfiguredIFBDuringInactiveCleanup(t *testing.T) {
-	for _, missingLine := range []string{`Cannot find device "flux-ifb0"`, `Error: Cannot find device "flux-ifb0"`} {
+	for _, missingLine := range []string{`Cannot find device "l4way-ifb0"`, `Error: Cannot find device "l4way-ifb0"`} {
 		t.Run(missingLine, func(t *testing.T) {
 			runner := applyRunner{stderr: []byte("Error: Cannot delete qdisc with handle of zero.\nCommand failed -:1\n" + missingLine + "\nCommand failed -:3\n")}
 			executor, err := NewExecutor("tc", "ip", runner)
@@ -35,8 +35,8 @@ func TestApplyToleratesMissingConfiguredIFBDuringInactiveCleanup(t *testing.T) {
 				t.Fatal(err)
 			}
 			program := Program{
-				Batch:  "qdisc del dev eth0 root\nqdisc del dev eth0 clsact\nqdisc del dev flux-ifb0 root\n",
-				Config: Config{PublicInterface: "eth0", IFBInterface: "flux-ifb0"},
+				Batch:  "qdisc del dev eth0 root\nqdisc del dev eth0 clsact\nqdisc del dev l4way-ifb0 root\n",
+				Config: Config{PublicInterface: "eth0", IFBInterface: "l4way-ifb0"},
 			}
 			if err := executor.Apply(context.Background(), program); err != nil {
 				t.Fatal(err)
@@ -53,7 +53,7 @@ func TestApplyDoesNotHideMissingUnexpectedDevice(t *testing.T) {
 	}
 	program := Program{
 		Batch:  "qdisc del dev ens33 root\n",
-		Config: Config{PublicInterface: "ens33", IFBInterface: "flux-ifb0"},
+		Config: Config{PublicInterface: "ens33", IFBInterface: "l4way-ifb0"},
 	}
 	if err := executor.Apply(context.Background(), program); err == nil {
 		t.Fatal("missing public interface was ignored")
@@ -66,7 +66,7 @@ func TestApplyDoesNotHideOtherBatchFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch := "qdisc del dev eth0 root\nqdisc del dev eth0 clsact\nqdisc del dev flux-ifb0 root\nfilter add dev eth0 ingress protocol ip\n"
+	batch := "qdisc del dev eth0 root\nqdisc del dev eth0 clsact\nqdisc del dev l4way-ifb0 root\nfilter add dev eth0 ingress protocol ip\n"
 	if err := executor.Apply(context.Background(), Program{Batch: batch}); err == nil {
 		t.Fatal("non-cleanup tc failure was ignored")
 	}

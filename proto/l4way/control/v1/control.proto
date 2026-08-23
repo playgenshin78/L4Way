@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package flux.control.v1;
+package l4way.control.v1;
 
-option go_package = "flux.local/flux/gen/control/v1;controlv1";
+option go_package = "l4way.local/l4way/gen/control/v1;controlv1";
 
 // AgentControl is the only long-lived controller/agent channel. The agent
 // always dials out; application data never enters this stream.

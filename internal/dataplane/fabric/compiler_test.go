@@ -4,7 +4,7 @@ import (
 	"net/netip"
 	"testing"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 func fabricState(nodeID string) spec.DesiredState {
@@ -22,7 +22,7 @@ func fabricState(nodeID string) spec.DesiredState {
 		ServiceCIDRs: []netip.Prefix{netip.MustParsePrefix("10.253.0.0/24")},
 		FabricLinks: []spec.FabricLinkSpec{{
 			ID: "fabric-ab", PeerNodeID: peerNode, Transport: spec.FabricWireGuard,
-			Interface: "fluxwg0", LocalAddress: netip.MustParsePrefix(local), PeerAddress: netip.MustParseAddr(peer),
+			Interface: "l4waywg0", LocalAddress: netip.MustParsePrefix(local), PeerAddress: netip.MustParseAddr(peer),
 			MTU: 1420, RoutingID: 100, ResourceVersion: 1,
 			WireGuard: &spec.WireGuardPeerSpec{
 				PeerPublicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=", Endpoint: "203.0.113.2:51820",

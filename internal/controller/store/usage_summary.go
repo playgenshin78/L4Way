@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"flux.local/flux/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/iam"
 )
 
 // UsageTotals keeps both observed L3 directions. Upload is client to target;

@@ -13,7 +13,7 @@ import (
 
 func preflight(systemctlPath string) error {
 	if os.Geteuid() != 0 {
-		return errors.New("flux-agent install must run as root")
+		return errors.New("l4way-agent install must run as root")
 	}
 	if strings.TrimSpace(systemctlPath) == "" {
 		return errors.New("systemctl path is required")

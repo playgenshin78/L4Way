@@ -4,8 +4,8 @@ import (
 	"net/netip"
 	"time"
 
-	"flux.local/flux/internal/health"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/health"
+	"l4way.local/l4way/internal/spec"
 )
 
 const PlanSchemaVersionV1 uint32 = 1

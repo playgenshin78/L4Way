@@ -9,22 +9,22 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/dataplane/fabric"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/dataplane/fabric"
+	"l4way.local/l4way/internal/spec"
 )
 
 const (
 	TableFamily = "inet"
-	TableName   = "flux"
+	TableName   = "l4way"
 	CompilerABI = "nft-phase4-v3"
 
 	// HTTPS application identifiers are normally present near the start of a
 	// TLS ClientHello. nft's raw payload offset is limited to 255 bytes, so the
 	// bounded scan stays within that ABI. It is entered only for a valid
-	// ClientHello on a Flux-managed TCP connection.
+	// ClientHello on a L4Way-managed TCP connection.
 	httpsALPNScanBytes = 256
 
-	// Flux owns the complete skb mark on traffic matched by one of its
+	// L4Way owns the complete skb mark on traffic matched by one of its
 	// listeners. The prefix makes accidental classification easy to spot and
 	// the low 16 bits carry the Controller-allocated tc class minor.
 	TrafficMarkPrefix uint32 = 0x46000000
@@ -201,9 +201,9 @@ func (c Compiler) CompileAt(state spec.DesiredState, desiredChecksum string, tab
 
 	var builder strings.Builder
 	if tableExists {
-		builder.WriteString("delete table inet flux\n")
+		builder.WriteString("delete table inet l4way\n")
 	}
-	builder.WriteString("table inet flux {\n")
+	builder.WriteString("table inet l4way {\n")
 	writeMetadataCounters(&builder, state.Generation, program.DesiredChecksum, program.ProgramChecksum)
 
 	for _, binding := range program.Counters {
@@ -383,9 +383,9 @@ func writeSet(builder *strings.Builder, name string, elements []string) {
 }
 
 func writeMetadataCounters(builder *strings.Builder, generation uint64, desiredChecksum, programChecksum string) {
-	fmt.Fprintf(builder, "  counter flux_generation_%d { packets 0 bytes 0; }\n", generation)
-	fmt.Fprintf(builder, "  counter flux_desired_%s { packets 0 bytes 0; }\n", desiredChecksum)
-	fmt.Fprintf(builder, "  counter flux_program_%s { packets 0 bytes 0; }\n\n", programChecksum)
+	fmt.Fprintf(builder, "  counter l4way_generation_%d { packets 0 bytes 0; }\n", generation)
+	fmt.Fprintf(builder, "  counter l4way_desired_%s { packets 0 bytes 0; }\n", desiredChecksum)
+	fmt.Fprintf(builder, "  counter l4way_program_%s { packets 0 bytes 0; }\n\n", programChecksum)
 }
 
 func writeMap(builder *strings.Builder, name, valueType string, elements []string) {

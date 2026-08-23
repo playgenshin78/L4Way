@@ -53,7 +53,7 @@ func openSQLite(ctx context.Context, path string) (*database, string, error) {
 	var dsn string
 	resolvedPath := path
 	if path == ":memory:" {
-		dsn = "file:flux-memory?mode=memory&cache=shared"
+		dsn = "file:l4way-memory?mode=memory&cache=shared"
 		resolvedPath = path
 	} else {
 		absolute, err := filepath.Abs(filepath.Clean(path))

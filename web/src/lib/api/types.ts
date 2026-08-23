@@ -1,5 +1,5 @@
 /**
- * Flux Controller API v1 类型定义。
+ * L4Way Controller API v1 类型定义。
  * 与真实后端契约严格一致：
  * - 成功响应：{"data": ...}
  * - 错误响应：{"error": {"code": "...", "message": "..."}}
@@ -197,7 +197,7 @@ export interface NodeProtocolBlocks {
   tls: boolean;
 }
 
-export interface FluxNode {
+export interface L4WayNode {
   id: string;
   status: NodeStatus;
   agent_version: string | null;

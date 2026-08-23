@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/agent"
-	shared "flux.local/flux/internal/control"
-	"flux.local/flux/internal/dataplane/nft"
-	"flux.local/flux/internal/health"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/usage"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/agent"
+	shared "l4way.local/l4way/internal/control"
+	"l4way.local/l4way/internal/dataplane/nft"
+	"l4way.local/l4way/internal/health"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/usage"
 
 	"google.golang.org/grpc"
 	grpcbackoff "google.golang.org/grpc/backoff"
@@ -133,7 +133,7 @@ func New(config Config, reconciler Reconciler, stateStore StateStore, logger *sl
 		config.HeartbeatInterval = 25 * time.Second
 	}
 	if config.StateDirectory == "" {
-		config.StateDirectory = "/var/lib/flux-agent"
+		config.StateDirectory = "/var/lib/l4way-agent"
 	}
 	if config.SystemctlPath == "" {
 		config.SystemctlPath = "systemctl"

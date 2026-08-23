@@ -1,6 +1,6 @@
 import { AlertCircle, CheckCircle2, CloudUpload, Loader2 } from "lucide-react";
 
-import type { FluxNode, Forward } from "@/lib/api/types";
+import type { L4WayNode, Forward } from "@/lib/api/types";
 import { getRecentRollout } from "./hooks";
 
 /**
@@ -8,7 +8,7 @@ import { getRecentRollout } from "./hooks";
  * 1. 优先消费变更响应中携带的 rollout（正在下发 / last_error）
  * 2. 否则由节点 desired/applied generation 推导（等待 Agent ACK / 已同步）
  */
-export function SyncStatus({ forward, node }: { forward: Forward; node: FluxNode | undefined }) {
+export function SyncStatus({ forward, node }: { forward: Forward; node: L4WayNode | undefined }) {
   const rollout = getRecentRollout(forward.id);
 
   if (rollout?.state === "error") {

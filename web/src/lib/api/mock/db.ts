@@ -1,7 +1,7 @@
 import type {
   Account,
   AuditEvent,
-  FluxNode,
+  L4WayNode,
   Forward,
   FabricConnection,
   InstallCommand,
@@ -35,7 +35,7 @@ export const accounts: StoredAccount[] = [
 
 /* --------------------------------- 节点 --------------------------------- */
 
-export const nodes: FluxNode[] = [
+export const nodes: L4WayNode[] = [
   {
     id: "fra-01",
     status: "online",
@@ -387,7 +387,7 @@ export function issueInstallCommand(nodeId: string, ttlSeconds: number): Install
   const expiresAt = Date.now() + ttlSeconds * 1000;
   const bundlePayload = {
     v: 1,
-    controller_url: "https://ctrl.flux.example.com:9443",
+    controller_url: "https://ctrl.l4way.example.com:9443",
     controller_pubkey: "curve25519:7Hk2d9QpXm4vN8wLsJ3bR6cT1yU0eA5fG8hK2zX9vB4=",
     node_id: nodeId,
     enroll_token: tokenId,
@@ -398,7 +398,7 @@ export function issueInstallCommand(nodeId: string, ttlSeconds: number): Install
   return {
     node_id: nodeId,
     token_id: tokenId,
-    command: `set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 'https://downloads.example/flux/install.sh' | sudo bash -s -- agent --release-url 'https://downloads.example/flux/flux-beta.tar.gz' --bundle-base64 '${bundle}' --release-signing-public-key 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' --enable-fabric`,
+    command: `set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 'https://downloads.example/l4way/install.sh' | sudo bash -s -- agent --release-url 'https://downloads.example/l4way/l4way-beta.tar.gz' --bundle-base64 '${bundle}' --release-signing-public-key 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' --enable-fabric`,
     bundle_base64: bundle,
     expires_at: new Date(expiresAt).toISOString(),
   };

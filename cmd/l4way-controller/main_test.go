@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/release"
-	"flux.local/flux/internal/securechannel"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/release"
+	"l4way.local/l4way/internal/securechannel"
 )
 
 func TestOwnerInitIfMissingPreservesExistingPassword(t *testing.T) {
 	directory := t.TempDir()
-	databasePath := filepath.Join(directory, "flux.db")
+	databasePath := filepath.Join(directory, "l4way.db")
 	firstPasswordPath := filepath.Join(directory, "owner-password")
 	secondPasswordPath := filepath.Join(directory, "replacement-password")
 	if err := os.WriteFile(firstPasswordPath, []byte("first-owner-password-value\n"), 0o600); err != nil {
@@ -68,7 +68,7 @@ func TestOwnerInitIfMissingPreservesExistingPassword(t *testing.T) {
 
 func TestOwnerResetPasswordRevokesSessionsAndAudits(t *testing.T) {
 	directory := t.TempDir()
-	databasePath := filepath.Join(directory, "flux.db")
+	databasePath := filepath.Join(directory, "l4way.db")
 	oldPasswordPath := filepath.Join(directory, "old-password")
 	newPasswordPath := filepath.Join(directory, "new-password")
 	if err := os.WriteFile(oldPasswordPath, []byte("first-owner-password-value\n"), 0o600); err != nil {
@@ -156,7 +156,7 @@ func TestOwnerResetPasswordRefusesMissingDatabase(t *testing.T) {
 }
 
 func TestOwnerRecoveryUsesServiceLockForInstalledDatabase(t *testing.T) {
-	if got := defaultOwnerRecoveryLockPath("/var/lib/flux-controller/flux.db"); got != "/run/flux-controller/controller.lock" {
+	if got := defaultOwnerRecoveryLockPath("/var/lib/l4way-controller/l4way.db"); got != "/run/l4way-controller/controller.lock" {
 		t.Fatalf("installed database lock=%q", got)
 	}
 	if got := defaultOwnerRecoveryLockPath("/tmp/isolated.db"); got != "/tmp/isolated.db.controller.lock" {
@@ -165,7 +165,7 @@ func TestOwnerRecoveryUsesServiceLockForInstalledDatabase(t *testing.T) {
 }
 
 func TestEnsureNodeIsIdempotent(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "flux.db")
+	databasePath := filepath.Join(t.TempDir(), "l4way.db")
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	if code := run([]string{"ensure-node", "--database", databasePath, "--node-id", "node-a"}, &stdout, &stderr); code != 0 {
@@ -195,8 +195,8 @@ func TestReleaseSignCreatesVerifiableDetachedSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	checksum := strings.Repeat("a", 64)
-	checksumPath := filepath.Join(directory, "flux.tar.gz.sha256")
-	if err := os.WriteFile(checksumPath, []byte(checksum+"  flux.tar.gz\n"), 0o600); err != nil {
+	checksumPath := filepath.Join(directory, "l4way.tar.gz.sha256")
+	if err := os.WriteFile(checksumPath, []byte(checksum+"  l4way.tar.gz\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -229,7 +229,7 @@ func TestResolveNodeReleaseSigningPublicKey(t *testing.T) {
 		t.Fatalf("disabled one-click configuration = %q, %v", disabled, err)
 	}
 
-	derived, err := resolveNodeReleaseSigningPublicKey(identity, "https://downloads.example/install.sh", "https://downloads.example/flux.tar.gz", "")
+	derived, err := resolveNodeReleaseSigningPublicKey(identity, "https://downloads.example/install.sh", "https://downloads.example/l4way.tar.gz", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestResolveNodeReleaseSigningPublicKey(t *testing.T) {
 		t.Fatalf("derived release key = %q", derived)
 	}
 
-	provided, err := resolveNodeReleaseSigningPublicKey(identity, "https://downloads.example/install.sh", "https://downloads.example/flux.tar.gz", " supplied-key ")
+	provided, err := resolveNodeReleaseSigningPublicKey(identity, "https://downloads.example/install.sh", "https://downloads.example/l4way.tar.gz", " supplied-key ")
 	if err != nil || provided != "supplied-key" {
 		t.Fatalf("provided release key = %q, %v", provided, err)
 	}

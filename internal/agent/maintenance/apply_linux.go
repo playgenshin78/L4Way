@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-const MaintenanceServiceName = "flux-agent-maintenance.service"
+const MaintenanceServiceName = "l4way-agent-maintenance.service"
 
 func Apply(ctx context.Context, requestPath, systemctlPath string) error {
 	request, err := LoadRequest(requestPath)
@@ -50,7 +50,7 @@ func Start(ctx context.Context, systemctlPath string) error {
 }
 
 func RestartAgent(systemctlPath string) error {
-	command := exec.Command(systemctlPath, "restart", "--no-block", "flux-agent.service")
+	command := exec.Command(systemctlPath, "restart", "--no-block", "l4way-agent.service")
 	if output, err := command.CombinedOutput(); err != nil {
 		if serviceTransitionAccepted(err) {
 			return nil
@@ -61,7 +61,7 @@ func RestartAgent(systemctlPath string) error {
 }
 
 func StopAgent(systemctlPath string) error {
-	command := exec.Command(systemctlPath, "stop", "--no-block", "flux-agent.service")
+	command := exec.Command(systemctlPath, "stop", "--no-block", "l4way-agent.service")
 	if output, err := command.CombinedOutput(); err != nil {
 		if serviceTransitionAccepted(err) {
 			return nil
@@ -89,7 +89,7 @@ func applyUpgrade(ctx context.Context, request Request, requestPath string) erro
 		return fmt.Errorf("read staged Agent: %w", err)
 	}
 	maintenanceDirectory := filepath.Dir(requestPath)
-	previous := filepath.Join(maintenanceDirectory, "flux-agent.previous")
+	previous := filepath.Join(maintenanceDirectory, "l4way-agent.previous")
 	if err := copyAtomic(request.DestinationExecutable, previous, 0o700); err != nil {
 		return fmt.Errorf("backup current Agent: %w", err)
 	}
@@ -119,7 +119,7 @@ func applyUpgrade(ctx context.Context, request Request, requestPath string) erro
 func applyUninstall(ctx context.Context, request Request, requestPath, systemctlPath, forwardingSysctlPath string) error {
 	// Do not stop the running Agent here: it must first return a successful
 	// command result. The Agent stops itself immediately after that response.
-	disable := exec.CommandContext(ctx, systemctlPath, "disable", "flux-agent.service")
+	disable := exec.CommandContext(ctx, systemctlPath, "disable", "l4way-agent.service")
 	if output, err := disable.CombinedOutput(); err != nil {
 		return fmt.Errorf("disable Agent service: %w: %s", err, strings.TrimSpace(string(output)))
 	}
@@ -152,7 +152,7 @@ func copyAtomic(sourcePath, destinationPath string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".flux-maintenance-")
+	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".l4way-maintenance-")
 	if err != nil {
 		return err
 	}

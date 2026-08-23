@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/spec"
 )
 
 // fabricConnectionInput intentionally only exposes the safe default: one
@@ -404,12 +404,12 @@ func nextFabricInterface(links []cluster.FabricLink) string {
 		used[link.Interface] = struct{}{}
 	}
 	for index := 0; index < 1000; index++ {
-		candidate := fmt.Sprintf("fluxwg%d", index)
+		candidate := fmt.Sprintf("l4waywg%d", index)
 		if _, exists := used[candidate]; !exists {
 			return candidate
 		}
 	}
-	return "fluxwg999"
+	return "l4waywg999"
 }
 
 func nextFabricRoutingID(links []cluster.FabricLink) uint16 {

@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/cluster"
-	shared "flux.local/flux/internal/control"
-	controllercontrol "flux.local/flux/internal/controller/control"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/cluster"
+	shared "l4way.local/l4way/internal/control"
+	controllercontrol "l4way.local/l4way/internal/controller/control"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
 )
 
 type fakeNodeCommander struct {
@@ -55,7 +55,7 @@ func (f *fakeNodeCommander) Dispatch(_ context.Context, nodeID string, request c
 func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	repository, err := store.Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	repository, err := store.Open(ctx, filepath.Join(t.TempDir(), "l4way.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	server, err := New(repository, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
 		SessionTTL: time.Hour, CookieSecure: false, ControllerPublicKey: securechannel.EncodePublicKey(controllerIdentity.Public),
 		PublicEnrollmentAddress: "controller.example:8443", PublicControlAddress: "controller.example:9443",
-		NodeInstallerURL: "https://downloads.example/flux/install.sh", NodeReleaseURL: "https://downloads.example/flux/flux-test.tar.gz", NodeReleaseSigningPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		NodeInstallerURL: "https://downloads.example/l4way/install.sh", NodeReleaseURL: "https://downloads.example/l4way/l4way-test.tar.gz", NodeReleaseSigningPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		NodeCommands: commands,
 	})
 	if err != nil {
@@ -619,14 +619,14 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 
 func TestValidHTTPSDownloadURL(t *testing.T) {
 	tests := map[string]bool{
-		"https://downloads.example/flux/install.sh":                    true,
-		"https://downloads.example/releases/flux.tar.gz?token=opaque":  true,
-		"http://downloads.example/flux/install.sh":                     false,
-		"https://user:password@downloads.example/flux/install.sh":      false,
-		"https://downloads.example/flux/install.sh#fragment":           false,
-		"https://downloads.example/flux/install\\script.sh":            false,
-		"https://downloads.example/flux/install.sh' --malicious-flag":  false,
-		"https://downloads.example/flux/install.sh\nmalicious-command": false,
+		"https://downloads.example/l4way/install.sh":                    true,
+		"https://downloads.example/releases/l4way.tar.gz?token=opaque":  true,
+		"http://downloads.example/l4way/install.sh":                     false,
+		"https://user:password@downloads.example/l4way/install.sh":      false,
+		"https://downloads.example/l4way/install.sh#fragment":           false,
+		"https://downloads.example/l4way/install\\script.sh":            false,
+		"https://downloads.example/l4way/install.sh' --malicious-flag":  false,
+		"https://downloads.example/l4way/install.sh\nmalicious-command": false,
 	}
 	for value, expected := range tests {
 		if actual := validHTTPSDownloadURL(value); actual != expected {
@@ -656,8 +656,8 @@ func TestNodeHasCapabilityRequiresSignedReleaseSupport(t *testing.T) {
 }
 
 func TestChecksumURLForReleasePreservesQuery(t *testing.T) {
-	actual := checksumURLForRelease("https://downloads.example/flux/release.tar.gz?token=opaque")
-	if actual != "https://downloads.example/flux/release.tar.gz.sha256?token=opaque" {
+	actual := checksumURLForRelease("https://downloads.example/l4way/release.tar.gz?token=opaque")
+	if actual != "https://downloads.example/l4way/release.tar.gz.sha256?token=opaque" {
 		t.Fatalf("checksum URL=%q", actual)
 	}
 }
@@ -820,7 +820,7 @@ func cookieValue(t *testing.T, client *http.Client, rawURL, name string) string 
 func TestSystemBackupDownload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	repository, err := store.Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	repository, err := store.Open(ctx, filepath.Join(t.TempDir(), "l4way.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

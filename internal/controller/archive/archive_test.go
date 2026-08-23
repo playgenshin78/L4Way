@@ -6,15 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
 )
 
 func TestCreateAndRestoreSingleArchive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	sourceDirectory := t.TempDir()
-	databasePath := filepath.Join(sourceDirectory, "flux.db")
+	databasePath := filepath.Join(sourceDirectory, "l4way.db")
 	keyPath := filepath.Join(sourceDirectory, "controller-noise.key")
 	repository, err := store.Open(ctx, databasePath)
 	if err != nil {
@@ -33,14 +33,14 @@ func TestCreateAndRestoreSingleArchive(t *testing.T) {
 	if err := securechannel.WriteKeyPair(keyPath, identity); err != nil {
 		t.Fatal(err)
 	}
-	archivePath := filepath.Join(t.TempDir(), "flux-backup.tar.gz")
+	archivePath := filepath.Join(t.TempDir(), "l4way-backup.tar.gz")
 	if err := Create(ctx, repository, keyPath, archivePath); err != nil {
 		t.Fatal(err)
 	}
 	repository.Close()
 
 	restoreDirectory := t.TempDir()
-	restoredDatabase := filepath.Join(restoreDirectory, "flux.db")
+	restoredDatabase := filepath.Join(restoreDirectory, "l4way.db")
 	restoredKey := filepath.Join(restoreDirectory, "controller-noise.key")
 	if err := Restore(ctx, archivePath, restoredDatabase, restoredKey); err != nil {
 		t.Fatal(err)

@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
+	"l4way.local/l4way/internal/spec"
 )
 
 type enrollmentStore interface {

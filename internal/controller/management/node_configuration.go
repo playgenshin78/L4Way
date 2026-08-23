@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/spec"
 )
 
 // nodeConfigurationInput is the small, operator-facing node profile. Fabric

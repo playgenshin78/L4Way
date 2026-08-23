@@ -1290,7 +1290,7 @@ route("GET", "/system/status", "owner", () => {
     agent_min_version: "dev",
     encryption: "Noise IK / X25519 / AES-256-GCM / SHA-256",
     uptime_seconds: 86_400,
-    sqlite: { path: "./state/flux.db", size_bytes: 2_621_440, wal_enabled: true, healthy: true },
+    sqlite: { path: "./state/l4way.db", size_bytes: 2_621_440, wal_enabled: true, healthy: true },
     backup_configured: true,
     last_backup_at: latestMockBackup?.created_at ?? null,
     nodes_online: nodes.filter((node) => node.status === "online").length,
@@ -1301,7 +1301,7 @@ route("GET", "/system/status", "owner", () => {
 
 route("POST", "/system/backup", "owner", () => {
   latestMockBackup = {
-    backup_id: `flux-backup-${Date.now()}`,
+    backup_id: `l4way-backup-${Date.now()}`,
     created_at: new Date().toISOString(),
     size_bytes: 2_621_440,
   };
@@ -1310,7 +1310,7 @@ route("POST", "/system/backup", "owner", () => {
 
 route("POST", "/system/backup/download", "owner", () => {
   if (!latestMockBackup) return err(404, "backup_not_found", "还没有可下载的备份");
-  return new Response(new Blob(["flux mock backup"], { type: "application/gzip" }), {
+  return new Response(new Blob(["l4way mock backup"], { type: "application/gzip" }), {
     status: 200,
     headers: {
       "Content-Type": "application/gzip",

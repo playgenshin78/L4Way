@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"flux.local/flux/internal/health"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/health"
+	"l4way.local/l4way/internal/spec"
 )
 
 var ErrNoPlacement = errors.New("no eligible cluster placement")

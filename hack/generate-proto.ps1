@@ -62,10 +62,10 @@ if ($grpcPluginVersion -ne 'protoc-gen-go-grpc 1.6.2') {
     "--plugin=protoc-gen-go=$goPlugin" `
     "--plugin=protoc-gen-go-grpc=$grpcPlugin" `
     "--go_out=$root" `
-    '--go_opt=module=flux.local/flux' `
+    '--go_opt=module=l4way.local/l4way' `
     "--go-grpc_out=$root" `
-    '--go-grpc_opt=module=flux.local/flux' `
-    (Join-Path $protoRoot 'flux\control\v1\control.proto')
+    '--go-grpc_opt=module=l4way.local/l4way' `
+    (Join-Path $protoRoot 'l4way\control\v1\control.proto')
 if ($LASTEXITCODE -ne 0) {
     throw "protoc failed with exit code $LASTEXITCODE"
 }

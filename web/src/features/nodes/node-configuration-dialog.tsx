@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
-import type { FluxNode, NodeRole } from "@/lib/api/types";
+import type { L4WayNode, NodeRole } from "@/lib/api/types";
 import { useUpdateNodeConfiguration } from "./hooks";
 
 const roles: Array<{ value: NodeRole; label: string; description: string }> = [
@@ -23,7 +23,7 @@ function nonEmptyLines(value: string) {
     .filter(Boolean);
 }
 
-function labelsText(node: FluxNode) {
+function labelsText(node: L4WayNode) {
   return node.labels
     .map((value) => value.trim())
     .filter((value) => value.includes("="))
@@ -57,7 +57,7 @@ export function NodeConfigurationDialog({
   open,
   onOpenChange,
 }: {
-  node: FluxNode | null;
+  node: L4WayNode | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {

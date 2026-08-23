@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"time"
 
-	"flux.local/flux/internal/controller/store"
+	"l4way.local/l4way/internal/controller/store"
 )
 
 type OutboxRepository interface {

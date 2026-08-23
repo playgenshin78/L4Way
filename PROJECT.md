@@ -1,12 +1,12 @@
-# Flux 项目决策、架构、进度与验收
+# L4Way 项目决策、架构、进度与验收
 
-状态：`1.0.0` 最终生产修复已经完成，并在两台 Ubuntu 24.04 VM 上通过签名构建、原位升级、管理面、Owner/Tenant 权限、真实浏览器和直连/中转 TCP/UDP 数据面验收；在当前首发边界内没有已知生产阻塞项，可以进入生产发布。新增内容包括默认公网目标策略、Owner 显式内网授权、离线 Owner 密码恢复、租户端口字段强制拒绝、稳定发行地址、安装端口预检、真实列表分页和离线节点身份吊销，并完成导航与术语收敛。本仓库尚未代替发布者创建公共 Git tag/GitHub Release；公有云正式 HTTPS 首装、24 小时以上 soak/高吞吐压测和 Ubuntu 20.04/22.04 兼容矩阵也仍不在已验证范围内。
+状态：`1.1.0` 品牌统一和最终 Linux 验收已经完成；Web、CLI、二进制、systemd、配置目录、环境变量、协议包名和发行资产均统一为 L4Way。Go、前端、安全扫描、Linux namespace 数据面、签名发行与 Controller-only 干净安装均已通过，可以提交并准备 GitHub Release 草稿；在人工点击 `Publish release` 前仍不属于公开发布。公有云正式 HTTPS 首装、24 小时以上 soak/高吞吐压测和 Ubuntu 20.04/22.04 兼容矩阵仍不在已验证范围内。
 
 最后更新：2026-08-23
 
 ## 1. 产品定位
 
-Flux 是面向个人和小社区的 Linux 自托管四层转发平台。
+L4Way 是面向个人和小社区的 Linux 自托管四层转发平台。
 
 它只处理 TCP/UDP 端口转发和跨节点路径。用户业务流量始终由 Linux 内核转发，不进入 Go 用户态复制。Go Controller 和 Agent 只负责身份、期望状态、规则、计量、限速、健康与调度。
 
@@ -34,7 +34,7 @@ Flux 是面向个人和小社区的 Linux 自托管四层转发平台。
              |
              | 管理 API
              v
-    单个 Flux Controller
+    单个 L4Way Controller
       - SQLite 唯一事实来源
       - Owner、租户、节点、转发、配额
       - Desired State / generation
@@ -72,7 +72,7 @@ SQLite 是 Controller 的唯一持久化数据库：
 - schema 迁移由 Controller 自行执行。
 - 不需要 PostgreSQL、Redis、Kafka 或外部分布式锁。
 
-SQLite 文件格式可跨机器迁移，但在线运行时不能只复制 flux.db，因为尚未 checkpoint 的数据可能还在 WAL。项目提供单文件备份归档，在线和离线迁移都统一走 backup / restore。
+SQLite 文件格式可跨机器迁移，但在线运行时不能只复制 l4way.db，因为尚未 checkpoint 的数据可能还在 WAL。项目提供单文件备份归档，在线和离线迁移都统一走 backup / restore。
 
 归档包含：
 
@@ -106,7 +106,7 @@ Controller 私钥只存于 Controller 本地。Agent 私钥在节点本地生成
 - 不模仿 HTTPS、SSH、WebSocket 或任何其他协议。
 - 不提供域前置、SNI 或流量形态伪装。
 - 它只是一个长度分帧的认证密文通道。
-- 如果网络策略禁止的是“所有未知 TCP 协议”而不只是 TLS，它仍可能被阻断；Flux 不绕过这种白名单策略。
+- 如果网络策略禁止的是“所有未知 TCP 协议”而不只是 TLS，它仍可能被阻断；L4Way 不绕过这种白名单策略。
 
 ### 2.4 可配置周期
 
@@ -150,7 +150,7 @@ Controller 参数：
 - UDP-only 转发不执行 TCP 检查。
 - 原有 Agent 心跳和 Desired State 后端健康探测保持不变。
 
-Owner 可在节点详情发起在线升级或卸载。新 Agent 在首次安装时把发行签名公钥固定在 root-only 状态目录；网页升级会先校验 `.sha256.sig` 的 Ed25519 签名，再校验归档 SHA-256 和归档内 Agent 二进制清单，安装后执行 `flux-agent version`；验证失败会恢复旧二进制。没有“已签名升级”能力的旧 Agent 被网页明确拒绝，必须先使用新的安装命令手动升级一次。首次 `curl | bash` 仍要求管理员信任 HTTPS 安装地址；该保证从 Agent 固定公钥后的后续网页升级开始生效。
+Owner 可在节点详情发起在线升级或卸载。新 Agent 在首次安装时把发行签名公钥固定在 root-only 状态目录；网页升级会先校验 `.sha256.sig` 的 Ed25519 签名，再校验归档 SHA-256 和归档内 Agent 二进制清单，安装后执行 `l4way-agent version`；验证失败会恢复旧二进制。没有“已签名升级”能力的旧 Agent 被网页明确拒绝，必须先使用新的安装命令手动升级一次。首次 `curl | bash` 仍要求管理员信任 HTTPS 安装地址；该保证从 Agent 固定公钥后的后续网页升级开始生效。
 
 网页卸载仅允许在线、配置已同步且不再承载入口或出口转发的节点。Controller 先把节点移出转发配置并等待 Agent 确认内核状态已经清空，同时阻止新转发再次选中该节点；随后独立的 root 维护单元删除程序、systemd 单元以及包含身份、WireGuard 私钥、固定发行公钥和旧二进制的完整状态目录，成功后 Agent 才回报结果。Controller 收到成功结果后永久吊销节点身份，运行中的旧 Agent 在 ACK 后停止自身。即使命令 ACK 与吊销发生竞态，已报告成功的卸载也不会遗留身份密钥。最后一个节点同样可以安全卸载。诊断、升级和卸载都是内存中的一次性命令，Controller 重启后不会主动重放命令。
 
@@ -181,7 +181,7 @@ Owner 可在节点详情发起在线升级或卸载。新 Agent 在首次安装�
 
 Agent 只管理：
 
-    table inet flux
+    table inet l4way
 
 禁止：
 
@@ -197,7 +197,7 @@ TCP 与 UDP 使用独立 map：
 
 规则先预检查，再按 generation 整批提交。nft 单批次原子；nft、tc、route、WireGuard 之间不存在共同的内核事务，因此跨子系统使用 preflight、pending、依赖顺序 apply、verify、commit 和失败补偿。
 
-Owner 可以给每个节点独立开启 HTTP、HTTPS、SOCKS 和 TLS 拦截。规则只作用于该节点承载的 Flux TCP 转发，并在 nftables 内核链中检查连接开头：HTTP 匹配请求方法，SOCKS 匹配 4/5 握手，TLS 匹配 ClientHello，HTTPS 匹配 CONNECT 或 ClientHello 前 256 字节内的 HTTP ALPN。它不按 80/443 等端口或“高熵”特征封禁，因此随机 AES 数据不会仅因端口或密文形态被拦截。
+Owner 可以给每个节点独立开启 HTTP、HTTPS、SOCKS 和 TLS 拦截。规则只作用于该节点承载的 L4Way TCP 转发，并在 nftables 内核链中检查连接开头：HTTP 匹配请求方法，SOCKS 匹配 4/5 握手，TLS 匹配 ClientHello，HTTPS 匹配 CONNECT 或 ClientHello 前 256 字节内的 HTTP ALPN。它不按 80/443 等端口或“高熵”特征封禁，因此随机 AES 数据不会仅因端口或密文形态被拦截。
 
 这是轻量首包识别，不是不可绕过的完整 DPI：刻意拆包、修改握手或没有 ALPN 的 HTTPS 可能漏过；启用策略前已建立的加密会话也不会被追溯识别。该功能适合管理员减少常见代理/网页协议使用，不能宣传为合规审查或绝对协议封锁。
 
@@ -210,13 +210,13 @@ Owner 可以给每个节点独立开启 HTTP、HTTPS、SOCKS 和 TLS 拦截。�
 
 ### 3.4 tc 限速
 
-nft 写入 Flux 所有的 mark，tc 按 mark 分类：
+nft 写入 L4Way 所有的 mark，tc 按 mark 分类：
 
-- 上传：公网接口 ingress 分类，重定向到 Flux IFB，再做 HTB + fq_codel。
+- 上传：公网接口 ingress 分类，重定向到 L4Way IFB，再做 HTB + fq_codel。
 - 下载：公网接口 egress 使用 HTB + fq_codel。
 - 默认平滑排队，不使用 nft limit 代替带宽整形。
 
-只有同时提供 --public-interface 和 --allow-tc-root-replace 时，Agent 才启用 tc.rate-limit。这表示部署者明确允许 Flux 管理该公网接口的 root qdisc 和 clsact。
+只有同时提供 --public-interface 和 --allow-tc-root-replace 时，Agent 才启用 tc.rate-limit。这表示部署者明确允许 L4Way 管理该公网接口的 root qdisc 和 clsact。
 
 用户级限速是 Controller 分配到节点的预算，不宣传为跨节点逐包强一致。
 
@@ -342,27 +342,36 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 
 多 Controller 已从目标中删除，不属于任何后续阶段。
 
-### 2026-08-23 1.0.0 最终生产修复验收——通过
+### 2026-08-23 1.1.0 品牌统一与首发验收——通过
+
+- 命名边界：Web 标题与文案、Go module、protobuf package、Controller/Agent 命令和文件、systemd 服务、用户与组、SQLite、配置/状态/运行目录、环境变量、nftables table/mark、发行归档与稳定别名全部统一为 L4Way。源码只保留两个不可变的历史密码学域分离标识，用于保证签名格式稳定；它们不是用户可见品牌、文件名、服务名或配置项。
+- 自动验证：Ubuntu 24.04、Linux 6.8、Go 1.25.14 下 `go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...` 全部通过；`govulncheck ./...` 的代码可达漏洞和导入包漏洞均为 0。前端 11 个文件 37 项测试、TypeScript 与 Vite 生产构建通过，`pnpm audit --prod --audit-level moderate` 为零已知漏洞。Vite 仅保留主 chunk 约 614 KB 的性能提示，不影响正确性。
+- Linux 数据面：TCP/UDP 的创建、Pause、Resume、Drain、Force 与 Delete namespace 验收通过；HTTP、HTTPS、SOCKS、TLS 拦截与随机 AES 不误拦截通过；tc/IFB 的 TCP 上下行和 UDP 上传限速验收通过。Windows 只承担源码编辑、浏览器与私钥原地离线签名，没有运行项目测试、服务或数据面。
+- 发行安全：`1.0.0` 从未公开，因此在首发前明确更换为有本地恢复副本的独立发行身份；`1.1.0` 固定 Ed25519 公钥为 `45Kf45DQwrlSjL/RngyQBBG1aPHwFCoyoXozcME5PGQ`，私有身份没有上传 GitHub 或复制到测试 VM。带版本名资产和稳定别名的 SHA-256 一致，签名在第二台 VM 经 OpenSSL 独立验签通过，安装器固定公钥与 `.pub` 完全一致，归档 59 个条目没有旧品牌文件名。
+- 安装逻辑：第二台 VM 的真实 Controller-only 干净安装发现并修复了“默认签名公钥导致空 URL 配置被误判为一键接入已启用”的启动失败。修复后纯 Controller 安装会让 installer URL、release URL 和 signing public key 同时为空；服务为 active/enabled，运行用户为 `l4way-controller`，数据库、身份、systemd、Web 与发行二进制均落在 L4Way 路径，安装文件与发行包逐字节一致，近期日志无 ERROR、FATAL 或 panic。
+- 发布结论：当前首发范围内没有遗留 P0/P1 或已知安全阻塞，可以提交 `v1.1.0` 并准备 GitHub Release 草稿。Release 工作流只创建 draft，不自动公开；最终公开动作仍需人工确认并点击 `Publish release`。
+
+### 2026-08-23 1.0.0 最终功能验收（品牌统一前）——通过
 
 - 环境：`192.168.121.135` 运行 Controller 与 node-a，`192.168.121.136` 运行 node-b3 和目标服务，均为 Ubuntu 24.04。Windows 只用于源码编辑和浏览器显示，没有运行项目测试、服务或数据面。
 - 构建与安全：Go 1.25.14 下 `go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...`、namespace 数据面脚本、前端 11 个文件 37 项测试、TypeScript 与 Vite 生产构建均通过。`govulncheck ./...` 的代码可达漏洞和导入包漏洞均为 0；依赖模块中存在但代码未调用的报告项为 15 个。`pnpm audit --prod --audit-level moderate` 为零已知漏洞。Vite 仅提示主 chunk 约 614 KB，不影响正确性，后续可按真实加载性能再拆分。
-- 签名发行：生成 `flux-1.0.0.tar.gz` 及 `.sha256`、`.sha256.sig`、`.sha256.pub` 和稳定安装器；Ed25519 公钥为 `5Ems+WPiZbharjvCnyOv+AHZjz6CTPjZsOZgIrI3PD8`。归档外层 SHA-256、签名、公钥和包内四个 Linux amd64/arm64 静态二进制清单均校验通过，第二台 VM 又经独立 HTTPS 下载复验。
-- 安装与升级：安装器在第二台 VM 的 `127.0.0.1:8080` 被临时占用时，在下载或改动发行文件之前明确失败，原 Controller 状态不受影响。既有 Controller 原位升级会强制把 `FLUX_WEB_ROOT` 收敛到 `/opt/flux/web`，避免二进制已升级但仍加载旧 RC 页面。Controller、node-a、node-b3 均运行 `1.0.0`，安装后的 Controller/Agent 二进制和 Web 首页与发行包逐字节一致；node-a generation `17/17`、node-b3 generation `3/3`，systemd 服务在线且升级后日志无 ERROR、FATAL 或 panic。
+- 签名发行：生成带版本名归档、`.sha256`、`.sha256.sig`、`.sha256.pub` 和稳定安装器；归档外层 SHA-256、签名、公钥和包内四个 Linux amd64/arm64 静态二进制清单均校验通过，第二台 VM 又经独立 HTTPS 下载复验。该轮使用的是内部候选签名身份；`1.0.0` 未公开发布，正式首发公钥在 `1.1.0` 验收中固定。
+- 安装与升级：安装器在第二台 VM 的 `127.0.0.1:8080` 被临时占用时，在下载或改动发行文件之前明确失败，原 Controller 状态不受影响。既有 Controller 原位升级会强制收敛 Web 根目录，避免二进制已升级但仍加载旧 RC 页面。Controller、node-a、node-b3 均运行 `1.0.0`，安装后的 Controller/Agent 二进制和 Web 首页与发行包逐字节一致；node-a generation `17/17`、node-b3 generation `3/3`，systemd 服务在线且升级后日志无 ERROR、FATAL 或 panic。
 - 生产数据库权限：旧 `e2e-tenant` 经迁移保留 `allow_private_targets=true`，新建测试租户默认值为 `false`。新租户访问 `192.168.121.136` 被后端以 403 拒绝，伪造非零监听端口被以 `forbidden_field` 和“监听端口由系统自动分配”拒绝；租户访问节点或租户管理 API 均为 403，线路响应中的节点、入口 IP、端口池和租户分配泄漏字段为 0。`limit=1` 的两个相邻租户页返回真实 `total=2` 且记录不同；旧 `/api/v1/tunnels` 为 404。临时租户最终禁用且没有转发，线路分配已恢复。
 - 数据面：升级后直连 TCP、直连 UDP、中转 TCP、中转 UDP 各 20/20 精确往返。随后 Controller 完整停止 10 秒，从第二台 VM 连续发送的四条路径各 60/60、合计 240 次请求全部成功；Controller 恢复后服务在线、节点重新收敛。该结果证明 last-known-good 连续性，不等于公网吞吐上限。
-- 恢复：升级前备份为 `/var/lib/flux-controller/backups/pre-1.0.0-20260823.tar.gz`。升级后又创建 `/var/lib/flux-controller/backups/post-1.0.0-final-20260822T171120Z.tar.gz`，SHA-256 为 `000e1ff6f5c2f1c5905885f07d7a5207191d0a4b7277bb6d63ce5a02a3ba9a9b`。后者在隔离目录恢复后数据库和 Controller 身份均完整，身份与在线实例一致；迁移、Owner 离线密码恢复、现有 Owner 会话撤销和恢复后再次备份全部成功。针对在线生产数据库执行 Owner 恢复会因 Controller 单实例锁而被明确拒绝。
+- 恢复：升级前后均创建了单文件备份；最终备份 SHA-256 为 `000e1ff6f5c2f1c5905885f07d7a5207191d0a4b7277bb6d63ce5a02a3ba9a9b`。该备份在隔离目录恢复后数据库和 Controller 身份均完整，身份与在线实例一致；迁移、Owner 离线密码恢复、现有 Owner 会话撤销和恢复后再次备份全部成功。针对在线生产数据库执行 Owner 恢复会因 Controller 单实例锁而被明确拒绝。
 - 浏览器与 UX：Owner 真实页面的导航顺序为“概览、线路、转发、节点、租户、流量、审计、设置”，账号入口只叫“账号”；线路、租户分页、节点版本/同步、旧租户内网权限开启、新租户默认关闭均与 API 一致。390×844 视口没有横向溢出，桌面与移动导航都可用。Tenant 真实登录后只显示“我的转发、流量、账号”，直接访问节点管理显示明确无权限页；新建转发只要求线路、协议、目标地址和目标端口，不出现监听端口、节点拓扑或 Owner 高级字段。Owner 与 Tenant 两个浏览器会话的控制台错误和警告均为空，一次性回环 Cookie 通道在验收后关闭。
-- 生产结论：当前首发范围内没有遗留 P0/P1 或已知数据安全阻塞，可以发布 1.0.0。公共 Git tag/GitHub Release、真实公网域名与 HTTPS 反向代理首装、24 小时以上 soak、高 PPS/CPS/吞吐与 p99、Ubuntu 20.04/22.04 矩阵仍需由实际生产发布流程完成，本文不把这些外部边界声称为已验证。
+- 结论：当前首发范围内没有遗留 P0/P1 或已知数据安全阻塞。由于随后执行完整品牌统一，`1.0.0` 只作为内部功能基线保留，没有作为正式公共版本发布；正式发行从 `1.1.0` 开始。真实公网域名与 HTTPS 反向代理首装、24 小时以上 soak、高 PPS/CPS/吞吐与 p99、Ubuntu 20.04/22.04 矩阵仍需由实际生产发布流程完成，本文不把这些外部边界声称为已验证。
 
 ### 2026-08-22 RC.12 两 VM 发布候选验收——Owner/Tenant、管理面与数据面通过
 
 - 环境：`192.168.121.135`（Controller + node-a）和 `192.168.121.136`（node-b3），所有项目构建、竞态检测和数据面测试均在 Linux VM 执行；Windows 只承载源码编辑。
-- 发行：Go 基线为 1.25.14；构建脚本完成 Go 全量测试、Linux amd64/arm64 Controller/Agent、前端 11 个文件 36 项测试和 Vite 生产构建。RC.12 的归档、SHA-256、Ed25519 签名和公钥均作为同名发布文件提供，签名公钥固定为 `5Ems+WPiZbharjvCnyOv+AHZjz6CTPjZsOZgIrI3PD8`；公钥文件、外层哈希和包内四个二进制清单均从第二台 VM 经受信任 HTTPS 复验。
+- 发行：Go 基线为 1.25.14；构建脚本完成 Go 全量测试、Linux amd64/arm64 Controller/Agent、前端 11 个文件 36 项测试和 Vite 生产构建。RC.12 的归档、SHA-256、Ed25519 签名和公钥均作为同名发布文件提供；公钥文件、外层哈希和包内四个二进制清单均从第二台 VM 经受信任 HTTPS 复验。RC 公钥只服务于内部候选验收，没有作为公共信任根发布。
 - 版本：Controller、node-a、node-b3 均运行 `rc.20260822.12`；node-a generation `17/17`，node-b3 generation `3/3`。Controller 先在线备份，再保留旧二进制和环境配置后事务化切换；Agent 按 node-b3、node-a 顺序完成已签名滚动升级。
 - 数据面：RC.12 升级后，从第二台 VM 作为外部客户端复验直连 TCP、直连 UDP、中转 TCP、中转 UDP，各 20/20 精确往返。此前最终直连和中转 TCP/UDP 各 100/100；并发压力轮次共 2,000 次 TCP 与 10,000 次 UDP 全部成功，直连/中转 TCP p95 分别约 25.05/25.93 ms，UDP p95 分别约 6.62/6.66 ms。该结果是虚拟机内的中等压力功能基线，不等于公网吞吐上限。
 - 连续性：Controller 完整离线 6 秒时，直连和中转既有 TCP 各 80/80 次收发无失败；入口与出口 Agent 同时重启时，两条既有 TCP 各 120/120 次收发无失败，节点随后从 last-known-good 自动对账并重连。
 - 生命周期：真实 plan revision 完成回滚与恢复；Force 删除后 nft/conntrack/VIP 路由无残留。在线备份下载后在隔离目录恢复，SQLite `integrity_check=ok`，恢复的 Controller 身份哈希与在线实例一致。
-- 节点维护：错误签名升级被拒绝且旧二进制不变；被线路/Fabric 使用的节点卸载返回 `node_in_use`。解除依赖后，RC.6 首次真实验证已确认 Agent 二进制、systemd 单元、`/var/lib/flux-agent`、WireGuard 接口和 `inet flux` 表全部删除，身份永久吊销；随后使用新的短时命令以 node-b3 重新接入并恢复完整中转。RC.8 进一步消除了成功自重启/卸载产生的假 ERROR，幂等自升级日志复验无错误。
+- 节点维护：错误签名升级被拒绝且旧二进制不变；被线路/Fabric 使用的节点卸载返回 `node_in_use`。解除依赖后，RC.6 首次真实验证已确认 Agent 二进制、systemd 单元、`/var/lib/l4way-agent`、WireGuard 接口和 `inet l4way` 表全部删除，身份永久吊销；随后使用新的短时命令以 node-b3 重新接入并恢复完整中转。RC.8 进一步消除了成功自重启/卸载产生的假 ERROR，幂等自升级日志复验无错误。
 - 边界修正：中转 UDP 的目标若正是出口节点自身监听 IP，内核回程 tuple 无法可靠匹配入口 NAT；管理 API 现在以 `relay_udp_local_target` 明确拒绝。独立 network namespace 目标 `172.31.255.2:19080` 的 TCP/UDP 中转均通过。
 - 浏览器：经用户明确授权，Owner 会话通过一次性 loopback SSH 通道交给本地测试浏览器，通道随后关闭。Owner 的 10 个主要路由在 390 px 视口下均无横向溢出，桌面转发表也无文字重叠；节点版本、节点连接审计文案和响应式表格均用真实数据验证。Tenant 使用独立测试登录验证了只显示已分配线路、空表单中文校验、Owner 专属路由拒绝访问，以及转发、流量、账号三个合法页面的移动布局。两个角色的浏览器错误日志均为空。
 - UX 修正：节点、线路、转发、租户、流量和审计表格在窄屏转为同一语义表格的字段标签卡片，不维护重复 DOM；编号和地址可完整辨识，状态徽标不再逐字换行。审计把内部 action/resource 转为可读中文。真实 Tenant 空表单暴露的 `Expected number, received nan` 已修正为“请输入目标端口”，并补自动化回归断言。
@@ -414,9 +423,9 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 
 ## 6. 仓库结构
 
-    cmd/flux-controller/          Controller CLI
-    cmd/flux-agent/               Linux Agent CLI
-    proto/flux/control/v1/        Protobuf 控制协议
+    cmd/l4way-controller/          Controller CLI
+    cmd/l4way-agent/               Linux Agent CLI
+    proto/l4way/control/v1/        Protobuf 控制协议
     gen/control/v1/               生成的 Go gRPC 类型
     internal/securechannel/       Noise、X25519、AES-GCM 记录层
     internal/controller/store/    SQLite、migration、outbox、计划状态
@@ -445,7 +454,7 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 
 ### 6.1 管理 API（当前实现）
 
-所有响应使用 `{"data": ...}` 或 `{"error":{"code":"...","message":"..."}}`。登录后使用 HttpOnly `flux_session` Cookie；写操作还必须把可读的 `flux_csrf` Cookie 值放进 `X-CSRF-Token` 请求头。Web Console 必须与 API 同源并为 fetch 开启 credentials。
+所有响应使用 `{"data": ...}` 或 `{"error":{"code":"...","message":"..."}}`。登录后使用 HttpOnly `l4way_session` Cookie；写操作还必须把可读的 `l4way_csrf` Cookie 值放进 `X-CSRF-Token` 请求头。Web Console 必须与 API 同源并为 fetch 开启 credentials。
 
 - `POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`
 - `POST /api/v1/auth/password`
@@ -479,19 +488,19 @@ Tenant 看不到其他租户的转发，也不能读取节点列表或线路拓�
 
 ### 一键安装（推荐）
 
-发布版本时，把以下五个文件放在同一个 HTTPS 下载目录；GitHub Release 工作流会同时上传带版本名资产和 `flux-linux.tar.gz` 稳定别名：
+发布版本时，把以下五个文件放在同一个 HTTPS 下载目录；GitHub Release 工作流会同时上传带版本名资产和 `l4way-linux.tar.gz` 稳定别名：
 
 - `install.sh`
-- `flux-版本号.tar.gz`
-- `flux-版本号.tar.gz.sha256`
-- `flux-版本号.tar.gz.sha256.sig`
-- `flux-版本号.tar.gz.sha256.pub`
+- `l4way-版本号.tar.gz`
+- `l4way-版本号.tar.gz.sha256`
+- `l4way-版本号.tar.gz.sha256.sig`
+- `l4way-版本号.tar.gz.sha256.pub`
 
 `hack/build-release.sh 版本号` 会生成归档和 `.sha256`。要同时生成签名，发布者在构建环境提供将运行该 Controller 的 Noise 私钥路径：
 
-    FLUX_RELEASE_SIGNING_CONTROLLER_KEY=/secure/controller-noise.key \
-      FLUX_REQUIRE_RELEASE_SIGNATURE=1 \
-      bash hack/build-release.sh 1.0.0
+    L4WAY_RELEASE_SIGNING_CONTROLLER_KEY=/secure/controller-noise.key \
+      L4WAY_REQUIRE_RELEASE_SIGNATURE=1 \
+      bash hack/build-release.sh 1.1.0
 
 脚本会额外输出 `.sha256.sig` 及匹配的 base64 Ed25519 公钥；发布时公布公钥而不是私钥。安装器只接受 HTTPS 下载地址，先校验发行包 SHA-256，再安装程序；安装中途失败会恢复原有二进制、systemd 单元和配置。SQLite 数据库、Controller 密钥和 Agent 身份默认不会被覆盖或删除。
 
@@ -521,15 +530,15 @@ Tenant 看不到其他租户的转发，也不能读取节点列表或线路拓�
 
 Owner 密码遗忘时没有远程恢复接口。必须先停止 Controller，再以服务账号修改同一数据库；密码文件只允许所属用户读，恢复成功会吊销该 Owner 的全部会话并写入审计：
 
-    sudo systemctl stop flux-controller.service
-    sudo install -m 0600 -o flux-controller -g flux-controller \
-      /安全路径/new-owner-password /var/lib/flux-controller/.owner-recovery-password
-    sudo -u flux-controller /usr/local/bin/flux-controller owner-reset-password \
-      --database /var/lib/flux-controller/flux.db \
-      --password-file /var/lib/flux-controller/.owner-recovery-password \
+    sudo systemctl stop l4way-controller.service
+    sudo install -m 0600 -o l4way-controller -g l4way-controller \
+      /安全路径/new-owner-password /var/lib/l4way-controller/.owner-recovery-password
+    sudo -u l4way-controller /usr/local/bin/l4way-controller owner-reset-password \
+      --database /var/lib/l4way-controller/l4way.db \
+      --password-file /var/lib/l4way-controller/.owner-recovery-password \
       --yes
-    sudo rm -f /var/lib/flux-controller/.owner-recovery-password
-    sudo systemctl start flux-controller.service
+    sudo rm -f /var/lib/l4way-controller/.owner-recovery-password
+    sudo systemctl start l4way-controller.service
 
 ### 7.1 Linux 前置条件
 
@@ -545,41 +554,41 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
 
 在 192.168.121.135：
 
-    sudo mkdir -p /var/lib/flux-controller
-    sudo flux-controller key-init --dir /var/lib/flux-controller
-    sudo flux-controller migrate \
-      --database /var/lib/flux-controller/flux.db
+    sudo mkdir -p /var/lib/l4way-controller
+    sudo l4way-controller key-init --dir /var/lib/l4way-controller
+    sudo l4way-controller migrate \
+      --database /var/lib/l4way-controller/l4way.db
 
 创建唯一 Owner。密码文件只放一行，完成后删除：
 
-    sudo install -m 600 /dev/null /tmp/flux-owner-password
-    sudo nano /tmp/flux-owner-password
-    sudo flux-controller owner-init \
-      --database /var/lib/flux-controller/flux.db \
+    sudo install -m 600 /dev/null /tmp/l4way-owner-password
+    sudo nano /tmp/l4way-owner-password
+    sudo l4way-controller owner-init \
+      --database /var/lib/l4way-controller/l4way.db \
       --username owner \
       --display-name Owner \
-      --password-file /tmp/flux-owner-password
-    sudo rm -f /tmp/flux-owner-password
+      --password-file /tmp/l4way-owner-password
+    sudo rm -f /tmp/l4way-owner-password
 
 启动：
 
-    sudo flux-controller serve \
-      --database /var/lib/flux-controller/flux.db \
-      --controller-key /var/lib/flux-controller/controller-noise.key \
+    sudo l4way-controller serve \
+      --database /var/lib/l4way-controller/l4way.db \
+      --controller-key /var/lib/l4way-controller/controller-noise.key \
       --enroll-address :8443 \
       --control-address :9443 \
       --public-enroll-address 192.168.121.135:8443 \
       --public-control-address 192.168.121.135:9443 \
       --management-address 127.0.0.1:8080 \
       --management-plan-id edge-prod \
-      --management-backup-directory /var/lib/flux-controller/backups \
-      --web-root /opt/flux/web \
+      --management-backup-directory /var/lib/l4way-controller/backups \
+      --web-root /opt/l4way/web \
       --snapshot-poll-interval 5s \
       --ping-interval 30s \
       --auth-check-interval 30s \
       --heartbeat-timeout 95s
 
-先在 `web/` 执行 `corepack pnpm install --frozen-lockfile && pnpm build`，再把 `web/dist` 的内容放到上例 `/opt/flux/web`。`--web-root` 会让 Controller 在同一个管理监听端口提供 SPA 和 `/api/v1`；也可以不传该参数，继续由同机可信反向代理单独托管静态文件。管理监听仍限定 loopback，且默认忽略 `X-Forwarded-For` 与 `X-Real-IP`。只有反向代理已经覆盖客户端伪造头时，才在 Controller 加上 `--management-trust-proxy-headers`。正式浏览器访问保留 Secure Cookie；只有本机纯 HTTP 开发时才使用 `--management-cookie-secure=false`。
+先在 `web/` 执行 `corepack pnpm install --frozen-lockfile && pnpm build`，再把 `web/dist` 的内容放到上例 `/opt/l4way/web`。`--web-root` 会让 Controller 在同一个管理监听端口提供 SPA 和 `/api/v1`；也可以不传该参数，继续由同机可信反向代理单独托管静态文件。管理监听仍限定 loopback，且默认忽略 `X-Forwarded-For` 与 `X-Real-IP`。只有反向代理已经覆盖客户端伪造头时，才在 Controller 加上 `--management-trust-proxy-headers`。正式浏览器访问保留 Secure Cookie；只有本机纯 HTTP 开发时才使用 `--management-cookie-secure=false`。
 
 `--management-plan-id` 必须与要由面板管理的 cluster plan ID 一致。示例 `examples/cluster-plan.json` 的 ID 是 `edge-prod`；首次使用转发 API 前先按 7.5 发布该 plan。
 
@@ -587,27 +596,27 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
 
 正式常驻部署可直接使用：
 
-- `deploy/systemd/flux-controller.service`
-- `deploy/flux-controller.env.example`
-- `deploy/nginx/flux.conf.example`
+- `deploy/systemd/l4way-controller.service`
+- `deploy/l4way-controller.env.example`
+- `deploy/nginx/l4way.conf.example`
 
-先把环境样例复制为 `/etc/flux-controller/flux-controller.env` 并修改 Controller 可达地址和 plan ID，再安装 systemd 单元。Controller 服务账户只需要读写 `/var/lib/flux-controller` 和 `/run/flux-controller`；8443/9443 都是非特权端口，不需要 root。Nginx 只反代到 `127.0.0.1:8080`，并覆盖来源 IP 请求头。Nginx 的 HTTPS 只服务浏览器管理面，Agent 的 8443/9443 仍是 Noise/AES 密文而不是 TLS。
+先把环境样例复制为 `/etc/l4way-controller/l4way-controller.env` 并修改 Controller 可达地址和 plan ID，再安装 systemd 单元。Controller 服务账户只需要读写 `/var/lib/l4way-controller` 和 `/run/l4way-controller`；8443/9443 都是非特权端口，不需要 root。Nginx 只反代到 `127.0.0.1:8080`，并覆盖来源 IP 请求头。Nginx 的 HTTPS 只服务浏览器管理面，Agent 的 8443/9443 仍是 Noise/AES 密文而不是 TLS。
 
 ### 7.3 为节点生成一次性注册包
 
 在 Controller 上分别执行：
 
-    sudo flux-controller token \
-      --database /var/lib/flux-controller/flux.db \
-      --controller-key /var/lib/flux-controller/controller-noise.key \
+    sudo l4way-controller token \
+      --database /var/lib/l4way-controller/l4way.db \
+      --controller-key /var/lib/l4way-controller/controller-noise.key \
       --node-id node-a \
       --enroll-address 192.168.121.135:8443 \
       --control-address 192.168.121.135:9443 \
       --out /tmp/node-a.enroll.json
 
-    sudo flux-controller token \
-      --database /var/lib/flux-controller/flux.db \
-      --controller-key /var/lib/flux-controller/controller-noise.key \
+    sudo l4way-controller token \
+      --database /var/lib/l4way-controller/l4way.db \
+      --controller-key /var/lib/l4way-controller/controller-noise.key \
       --node-id node-b \
       --enroll-address 192.168.121.135:8443 \
       --control-address 192.168.121.135:9443 \
@@ -617,29 +626,29 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
 
 正式面板流程更短：Owner 调用 `POST /api/v1/nodes/install-command`，Controller 返回一条短时、单次的完整安装命令。只需在 Linux 节点粘贴，脚本会下载并校验对应架构的 Agent，然后执行：
 
-    flux-agent install --bundle-base64 '面板返回的值' \
+    l4way-agent install --bundle-base64 '面板返回的值' \
       --release-signing-public-key '发布者公钥' --enable-fabric
 
-Controller 需要配置 `--node-installer-url`、`--node-release-url` 和 `--node-release-signing-public-key`（systemd 环境变量为 `FLUX_NODE_INSTALLER_URL`、`FLUX_NODE_RELEASE_URL`、`FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY`）才能生成完整的一键命令。安装器会原子复制二进制到 `/usr/local/bin/flux-agent`，固定 Controller Noise 公钥和发行签名公钥，完成一次性注册，写入 `/etc/systemd/system/flux-agent.service`，然后 enable/start。面板命令默认加入 `--enable-fabric`，允许 Agent 按 Controller 的 Desired State 管理 Flux 自有的 WG/L3/GRE 接口和路由；它不会自动允许接管公网接口的 tc root qdisc。命令含有短时 token，可能进入 shell history；只在可信 root 终端粘贴，注册完成后 token 即失效。
+Controller 需要配置 `--node-installer-url`、`--node-release-url` 和 `--node-release-signing-public-key`（systemd 环境变量为 `L4WAY_NODE_INSTALLER_URL`、`L4WAY_NODE_RELEASE_URL`、`L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY`）才能生成完整的一键命令。安装器会原子复制二进制到 `/usr/local/bin/l4way-agent`，固定 Controller Noise 公钥和发行签名公钥，完成一次性注册，写入 `/etc/systemd/system/l4way-agent.service`，然后 enable/start。面板命令默认加入 `--enable-fabric`，允许 Agent 按 Controller 的 Desired State 管理 L4Way 自有的 WG/L3/GRE 接口和路由；它不会自动允许接管公网接口的 tc root qdisc。命令含有短时 token，可能进入 shell history；只在可信 root 终端粘贴，注册完成后 token 即失效。
 
 ### 7.4 注册并运行 Agent
 
 node-a：
 
-    sudo flux-agent enroll \
+    sudo l4way-agent enroll \
       --token-file /tmp/node-a.enroll.json \
-      --identity-dir /var/lib/flux-agent/identity
+      --identity-dir /var/lib/l4way-agent/identity
 
-    sudo flux-agent run \
+    sudo l4way-agent run \
       --controller 192.168.121.135:9443 \
       --node-id node-a \
-      --identity-dir /var/lib/flux-agent/identity \
-      --state-dir /var/lib/flux-agent \
+      --identity-dir /var/lib/l4way-agent/identity \
+      --state-dir /var/lib/l4way-agent \
       --heartbeat-interval 25s \
       --usage-interval 10s \
       --reconcile-interval 15s
 
-node-b 使用 node-b 注册包和 NodeID。需要跨节点时显式加 --enable-fabric；需要限速时再提供公网接口并显式允许 Flux 接管 root qdisc：
+node-b 使用 node-b 注册包和 NodeID。需要跨节点时显式加 --enable-fabric；需要限速时再提供公网接口并显式允许 L4Way 接管 root qdisc：
 
     --public-interface ens33 --allow-tc-root-replace
 
@@ -649,9 +658,9 @@ node-b 使用 node-b 注册包和 NodeID。需要跨节点时显式加 --enable-
 
 面板管理 API 修改的是一个完整 cluster plan。先把示例中的节点、`listen_ips`、地址、Fabric 和目标改成实际值，再建立初始 plan：
 
-    flux-controller plan-validate --file examples/cluster-plan.json
-    flux-controller plan-apply \
-      --database /var/lib/flux-controller/flux.db \
+    l4way-controller plan-validate --file examples/cluster-plan.json
+    l4way-controller plan-apply \
+      --database /var/lib/l4way-controller/l4way.db \
       --file examples/cluster-plan.json \
       --actor owner:bootstrap
 
@@ -659,20 +668,20 @@ Controller 的 `--management-plan-id` 必须与该文件的 `id` 相同。此后
 
 先在任意机器验证示例：
 
-    flux-agent validate --file examples/direct-desired.json
-    flux-agent render --file examples/direct-desired.json
+    l4way-agent validate --file examples/direct-desired.json
+    l4way-agent render --file examples/direct-desired.json
 
 发布时由 Controller 分配 generation：
 
-    flux-controller publish \
-      --database /var/lib/flux-controller/flux.db \
+    l4way-controller publish \
+      --database /var/lib/l4way-controller/l4way.db \
       --file examples/direct-desired.json
 
 示例中的 node_id、监听 IP、目标 IP 和接口必须先改成测试网络实际值。
 
 ### 7.6 Linux 验收点
 
-- nft list table inet flux 只看到 Flux 自己的 table。
+- nft list table inet l4way 只看到 L4Way 自己的 table。
 - TCP 和 UDP 都能通过监听地址访问目标。
 - Pause 后新连接和已有连接都在目标时间内阻断。
 - Resume 后新连接恢复。
@@ -682,7 +691,7 @@ Controller 的 `--management-plan-id` 必须与该文件的 `id` 相同。此后
 - 重启 Agent 后，从 last-known-good 自动恢复并重新连接。
 - 篡改 Agent 固定的 Controller 公钥后，握手必须失败。
 - 撤销节点密钥后，最迟在 auth-check-interval 后连接终止。
-- 抓包不得出现 TLS ClientHello 或 X.509 证书；负载应是 Flux Noise 握手和 AES-GCM 密文，但不把这一点当作伪装能力。
+- 抓包不得出现 TLS ClientHello 或 X.509 证书；负载应是 L4Way Noise 握手和 AES-GCM 密文，但不把这一点当作伪装能力。
 - 跨节点验证 WireGuard 路径、MTU/MSS、回程和节点掉线恢复。
 
 自动 namespace 数据面验收：
@@ -701,17 +710,17 @@ Controller 的 `--management-plan-id` 必须与该文件的 `id` 相同。此后
 
 在线创建单文件备份：
 
-    flux-controller backup \
-      --database /var/lib/flux-controller/flux.db \
-      --controller-key /var/lib/flux-controller/controller-noise.key \
-      --out /backup/flux-2026-07-22.tar.gz
+    l4way-controller backup \
+      --database /var/lib/l4way-controller/l4way.db \
+      --controller-key /var/lib/l4way-controller/controller-noise.key \
+      --out /backup/l4way-2026-07-22.tar.gz
 
 将该 tar.gz 复制到新机器。为保证始终只有一个 Controller，先停止旧 Controller，再恢复：
 
-    flux-controller restore \
-      --in /backup/flux-2026-07-22.tar.gz \
-      --database /var/lib/flux-controller/flux.db \
-      --controller-key /var/lib/flux-controller/controller-noise.key
+    l4way-controller restore \
+      --in /backup/l4way-2026-07-22.tar.gz \
+      --database /var/lib/l4way-controller/l4way.db \
+      --controller-key /var/lib/l4way-controller/controller-noise.key
 
 restore 会：
 

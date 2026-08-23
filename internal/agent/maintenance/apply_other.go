@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-const MaintenanceServiceName = "flux-agent-maintenance.service"
+const MaintenanceServiceName = "l4way-agent-maintenance.service"
 
 func Apply(context.Context, string, string) error {
 	return errors.New("Agent maintenance is supported on Linux only")

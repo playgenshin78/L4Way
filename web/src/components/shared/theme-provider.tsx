@@ -9,7 +9,7 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-const STORAGE_KEY = "flux-theme";
+const STORAGE_KEY = "l4way-theme";
 
 function resolve(theme: Theme): "light" | "dark" {
   if (theme === "system") {

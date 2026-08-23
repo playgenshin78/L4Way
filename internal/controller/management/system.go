@@ -36,7 +36,7 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 	var lastBackup any
 	if backupConfigured {
 		if _, createdAt, _, err := latestBackup(s.config.BackupDirectory); err == nil && !createdAt.IsZero() {
-		lastBackup = createdAt
+			lastBackup = createdAt
 		}
 	}
 	writeData(writer, http.StatusOK, map[string]any{
@@ -49,9 +49,9 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 			"wal_enabled": true, "healthy": databaseHealthy,
 		},
 		"backup_configured": backupConfigured,
-		"last_backup_at": lastBackup,
-		"nodes_online":   online,
-		"nodes_total":    len(nodes),
+		"last_backup_at":    lastBackup,
+		"nodes_online":      online,
+		"nodes_total":       len(nodes),
 	})
 }
 
@@ -109,7 +109,7 @@ func (s *Server) handleSystemBackupDownload(writer http.ResponseWriter, request 
 
 func (s *Server) createSystemBackup(ctx context.Context) (string, string, time.Time, int64, error) {
 	now := s.config.Now().UTC()
-	backupID := "flux-backup-" + now.Format("20060102T150405.000000000Z")
+	backupID := "l4way-backup-" + now.Format("20060102T150405.000000000Z")
 	path := filepath.Join(s.config.BackupDirectory, backupID+".tar.gz")
 	if err := s.config.Backup(ctx, path); err != nil {
 		return "", "", time.Time{}, 0, err
@@ -136,7 +136,7 @@ func latestBackup(directory string) (string, time.Time, int64, error) {
 	}
 	var candidates []candidate
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "flux-backup-") || !strings.HasSuffix(entry.Name(), ".tar.gz") {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "l4way-backup-") || !strings.HasSuffix(entry.Name(), ".tar.gz") {
 			continue
 		}
 		info, err := entry.Info()

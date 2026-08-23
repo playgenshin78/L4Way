@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 umask 077
 
-PROGRAM_NAME="Flux 一键安装器"
+PROGRAM_NAME="L4Way 一键安装器"
 TEMP_DIR=""
 COMMITTED=0
 ROLLBACK_PATHS=()
@@ -15,10 +15,10 @@ IP_FORWARD_PREVIOUS=""
 CONTROLLER_USER_CREATED=0
 
 MODE=""
-DEFAULT_RELEASE_URL="https://github.com/playgenshin78/L4Way/releases/latest/download/flux-linux.tar.gz"
-DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="5Ems+WPiZbharjvCnyOv+AHZjz6CTPjZsOZgIrI3PD8"
-RELEASE_URL="${FLUX_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
-CHECKSUM_URL="${FLUX_CHECKSUM_URL:-}"
+DEFAULT_RELEASE_URL="https://github.com/playgenshin78/L4Way/releases/latest/download/l4way-linux.tar.gz"
+DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="45Kf45DQwrlSjL/RngyQBBG1aPHwFCoyoXozcME5PGQ"
+RELEASE_URL="${L4WAY_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
+CHECKSUM_URL="${L4WAY_CHECKSUM_URL:-}"
 ARCHIVE_PATH=""
 CHECKSUM_FILE=""
 SKIP_PACKAGES=0
@@ -34,7 +34,7 @@ ALLOW_TC_ROOT_REPLACE=0
 # installation. The Controller must distribute the same public key that signed
 # the published release; deriving a key from its own identity cannot verify an
 # independently built release archive.
-RELEASE_SIGNING_PUBLIC_KEY="${FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY:-${FLUX_RELEASE_SIGNING_PUBLIC_KEY:-${DEFAULT_RELEASE_SIGNING_PUBLIC_KEY}}}"
+RELEASE_SIGNING_PUBLIC_KEY="${L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY:-${L4WAY_RELEASE_SIGNING_PUBLIC_KEY:-${DEFAULT_RELEASE_SIGNING_PUBLIC_KEY}}}"
 
 PUBLIC_HOST=""
 MANAGEMENT_ACCESS="ssh"
@@ -47,26 +47,26 @@ INITIAL_NODE_ID=""
 INITIAL_NODE_IP=""
 COOKIE_SECURE="false"
 COOKIE_SECURE_SET=0
-NODE_INSTALLER_URL="${FLUX_NODE_INSTALLER_URL:-}"
-NODE_RELEASE_URL="${FLUX_NODE_RELEASE_URL:-}"
+NODE_INSTALLER_URL="${L4WAY_NODE_INSTALLER_URL:-}"
+NODE_RELEASE_URL="${L4WAY_NODE_RELEASE_URL:-}"
 DOCTOR_COMPONENT=""
 
 log() {
-  printf '[flux] %s\n' "$*"
+  printf '[l4way] %s\n' "$*"
 }
 
 warn() {
-  printf '[flux] 警告：%s\n' "$*" >&2
+  printf '[l4way] 警告：%s\n' "$*" >&2
 }
 
 die() {
-  printf '[flux] 错误：%s\n' "$*" >&2
+  printf '[l4way] 错误：%s\n' "$*" >&2
   exit 1
 }
 
 usage() {
   cat <<'EOF'
-Flux 一键安装器
+L4Way 一键安装器
 
 用法：
   sudo bash install.sh controller [选项]
@@ -101,7 +101,7 @@ Controller 选项：
 
 Agent 选项：
   --bundle-base64 VALUE   面板生成的一次性接入码；留空时交互粘贴
-  --enable-fabric         允许管理 Flux 自有隧道、路由和策略规则
+  --enable-fabric         允许管理 L4Way 自有隧道、路由和策略规则
   --public-interface IF   用于带宽整形的公网网卡
   --allow-tc-root-replace 与 --public-interface 同时使用，授权接管 root qdisc
 EOF
@@ -145,7 +145,7 @@ restore_changes() {
     sysctl -q -w "net.ipv4.ip_forward=${IP_FORWARD_PREVIOUS}" >/dev/null 2>&1 || true
   fi
   if [[ ${CONTROLLER_USER_CREATED} -eq 1 ]]; then
-    userdel flux-controller >/dev/null 2>&1 || warn "未能移除本次创建的 flux-controller 系统用户"
+    userdel l4way-controller >/dev/null 2>&1 || warn "未能移除本次创建的 l4way-controller 系统用户"
   fi
 }
 
@@ -354,7 +354,7 @@ install_packages() {
 controller_env_value() {
   local key="$1"
   local fallback="$2"
-  local file="/etc/flux-controller/flux-controller.env"
+  local file="/etc/l4way-controller/l4way-controller.env"
   local value=""
   if [[ -f "${file}" ]]; then
     value="$(awk -F= -v key="${key}" '$1 == key {sub(/^[^=]*=/, ""); print; exit}' "${file}")"
@@ -365,12 +365,12 @@ controller_env_value() {
 check_controller_ports() {
   command -v ss >/dev/null 2>&1 || die "缺少 ss，无法执行 Controller 端口预检"
   local service_pid="" address port output
-  if systemctl is-active --quiet flux-controller.service; then
-    service_pid="$(systemctl show --property MainPID --value flux-controller.service 2>/dev/null || true)"
+  if systemctl is-active --quiet l4way-controller.service; then
+    service_pid="$(systemctl show --property MainPID --value l4way-controller.service 2>/dev/null || true)"
   fi
   local -a addresses=(
-    "$(controller_env_value FLUX_ENROLL_ADDRESS ':8443')"
-    "$(controller_env_value FLUX_CONTROL_ADDRESS ':9443')"
+    "$(controller_env_value L4WAY_ENROLL_ADDRESS ':8443')"
+    "$(controller_env_value L4WAY_CONTROL_ADDRESS ':9443')"
     "127.0.0.1:8080"
   )
   for address in "${addresses[@]}"; do
@@ -425,7 +425,7 @@ prepare_release() {
   local role="$1"
   local arch="$2"
   local archive checksum binary_name binary release_root expected actual
-  TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t flux-install.XXXXXXXX)}"
+  TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t l4way-install.XXXXXXXX)}"
   archive="${ARCHIVE_PATH}"
   checksum="${CHECKSUM_FILE}"
   if [[ -n "${archive}" ]]; then
@@ -437,9 +437,9 @@ prepare_release() {
   else
     [[ -n "${RELEASE_URL}" ]] || die "请提供 --release-url 或 --archive"
     validate_https_url "${RELEASE_URL}" || die "--release-url 必须是 HTTPS 直链"
-    archive="${TEMP_DIR}/flux-release.tar.gz"
-    checksum="${TEMP_DIR}/flux-release.tar.gz.sha256"
-    log "下载 Flux 发行包"
+    archive="${TEMP_DIR}/l4way-release.tar.gz"
+    checksum="${TEMP_DIR}/l4way-release.tar.gz.sha256"
+    log "下载 L4Way 发行包"
     download_file "${RELEASE_URL}" "${archive}"
     download_file "${CHECKSUM_URL:-${RELEASE_URL}.sha256}" "${checksum}"
   fi
@@ -447,7 +447,7 @@ prepare_release() {
   verify_archive "${archive}" "${checksum}"
   mkdir -p "${TEMP_DIR}/release"
   tar --extract --gzip --file "${archive}" --directory "${TEMP_DIR}/release" --no-same-owner --no-same-permissions
-  binary_name="flux-${role}-linux-${arch}"
+  binary_name="l4way-${role}-linux-${arch}"
   binary="$(find "${TEMP_DIR}/release" -type f -path "*/bin/${binary_name}" -print -quit)"
   [[ -n "${binary}" && -f "${binary}" ]] || die "发行包中缺少 ${binary_name}"
   release_root="$(dirname "$(dirname "${binary}")")"
@@ -461,8 +461,8 @@ prepare_release() {
 }
 
 enable_ipv4_forwarding() {
-  printf '%s\n' 'net.ipv4.ip_forward=1' >"${TEMP_DIR}/90-flux-forwarding.conf"
-  install -m 0644 "${TEMP_DIR}/90-flux-forwarding.conf" /etc/sysctl.d/90-flux-forwarding.conf
+  printf '%s\n' 'net.ipv4.ip_forward=1' >"${TEMP_DIR}/90-l4way-forwarding.conf"
+  install -m 0644 "${TEMP_DIR}/90-l4way-forwarding.conf" /etc/sysctl.d/90-l4way-forwarding.conf
   sysctl -q -w net.ipv4.ip_forward=1
 }
 
@@ -484,7 +484,7 @@ set_env_value() {
 }
 
 run_as_controller() {
-  runuser -u flux-controller -- "$@"
+  runuser -u l4way-controller -- "$@"
 }
 
 configure_controller_inputs() {
@@ -548,41 +548,45 @@ configure_controller_inputs() {
 }
 
 write_controller_env() {
-  local destination="/etc/flux-controller/flux-controller.env"
-  mkdir -p /etc/flux-controller
+  local destination="/etc/l4way-controller/l4way-controller.env"
+  local node_release_signing_public_key=""
+  if [[ -n "${PUBLIC_HOST}" ]]; then
+    node_release_signing_public_key="${RELEASE_SIGNING_PUBLIC_KEY}"
+  fi
+  mkdir -p /etc/l4way-controller
   if [[ ! -f "${destination}" ]]; then
-    cat >"${TEMP_DIR}/flux-controller.env" <<EOF
-FLUX_ENROLL_ADDRESS=:8443
-FLUX_CONTROL_ADDRESS=:9443
-FLUX_PUBLIC_ENROLL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:8443}
-FLUX_PUBLIC_CONTROL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:9443}
-FLUX_NODE_INSTALLER_URL=${NODE_INSTALLER_URL}
-FLUX_NODE_RELEASE_URL=${NODE_RELEASE_URL}
-FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY=${RELEASE_SIGNING_PUBLIC_KEY}
-FLUX_MANAGEMENT_COOKIE_SECURE=${COOKIE_SECURE}
-FLUX_MANAGEMENT_SESSION_TTL=24h
-FLUX_MANAGEMENT_PLAN_ID=${PLAN_ID}
-FLUX_WEB_ROOT=/opt/flux/web
-FLUX_SNAPSHOT_POLL_INTERVAL=5s
-FLUX_PING_INTERVAL=30s
-FLUX_AUTH_CHECK_INTERVAL=30s
-FLUX_HEARTBEAT_TIMEOUT=95s
+    cat >"${TEMP_DIR}/l4way-controller.env" <<EOF
+L4WAY_ENROLL_ADDRESS=:8443
+L4WAY_CONTROL_ADDRESS=:9443
+L4WAY_PUBLIC_ENROLL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:8443}
+L4WAY_PUBLIC_CONTROL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:9443}
+L4WAY_NODE_INSTALLER_URL=${NODE_INSTALLER_URL}
+L4WAY_NODE_RELEASE_URL=${NODE_RELEASE_URL}
+L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY=${node_release_signing_public_key}
+L4WAY_MANAGEMENT_COOKIE_SECURE=${COOKIE_SECURE}
+L4WAY_MANAGEMENT_SESSION_TTL=24h
+L4WAY_MANAGEMENT_PLAN_ID=${PLAN_ID}
+L4WAY_WEB_ROOT=/opt/l4way/web
+L4WAY_SNAPSHOT_POLL_INTERVAL=5s
+L4WAY_PING_INTERVAL=30s
+L4WAY_AUTH_CHECK_INTERVAL=30s
+L4WAY_HEARTBEAT_TIMEOUT=95s
 EOF
-    install -m 0600 "${TEMP_DIR}/flux-controller.env" "${destination}"
+    install -m 0600 "${TEMP_DIR}/l4way-controller.env" "${destination}"
   else
-    set_env_value "${destination}" FLUX_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:8443}"
-    set_env_value "${destination}" FLUX_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:9443}"
-    set_env_value "${destination}" FLUX_NODE_INSTALLER_URL "${NODE_INSTALLER_URL}"
-    set_env_value "${destination}" FLUX_NODE_RELEASE_URL "${NODE_RELEASE_URL}"
-    set_env_value "${destination}" FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY "${RELEASE_SIGNING_PUBLIC_KEY}"
-    set_env_value "${destination}" FLUX_MANAGEMENT_COOKIE_SECURE "${COOKIE_SECURE}"
-    set_env_value "${destination}" FLUX_MANAGEMENT_PLAN_ID "${PLAN_ID}"
-    set_env_value "${destination}" FLUX_WEB_ROOT /opt/flux/web
+    set_env_value "${destination}" L4WAY_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:8443}"
+    set_env_value "${destination}" L4WAY_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:9443}"
+    set_env_value "${destination}" L4WAY_NODE_INSTALLER_URL "${NODE_INSTALLER_URL}"
+    set_env_value "${destination}" L4WAY_NODE_RELEASE_URL "${NODE_RELEASE_URL}"
+    set_env_value "${destination}" L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY "${node_release_signing_public_key}"
+    set_env_value "${destination}" L4WAY_MANAGEMENT_COOKIE_SECURE "${COOKIE_SECURE}"
+    set_env_value "${destination}" L4WAY_MANAGEMENT_PLAN_ID "${PLAN_ID}"
+    set_env_value "${destination}" L4WAY_WEB_ROOT /opt/l4way/web
   fi
 }
 
 create_initial_plan() {
-  local plan_file="/var/lib/flux-controller/.initial-plan.tmp"
+  local plan_file="/var/lib/l4way-controller/.initial-plan.tmp"
   cat >"${TEMP_DIR}/initial-plan.json" <<EOF
 {
   "schema_version": 1,
@@ -603,10 +607,10 @@ create_initial_plan() {
   "forwards": []
 }
 EOF
-  /usr/local/bin/flux-controller plan-validate --file "${TEMP_DIR}/initial-plan.json" >/dev/null
-  install -m 0600 -o flux-controller -g flux-controller "${TEMP_DIR}/initial-plan.json" "${plan_file}"
-  run_as_controller /usr/local/bin/flux-controller plan-apply \
-    --database /var/lib/flux-controller/flux.db \
+  /usr/local/bin/l4way-controller plan-validate --file "${TEMP_DIR}/initial-plan.json" >/dev/null
+  install -m 0600 -o l4way-controller -g l4way-controller "${TEMP_DIR}/initial-plan.json" "${plan_file}"
+  run_as_controller /usr/local/bin/l4way-controller plan-apply \
+    --database /var/lib/l4way-controller/l4way.db \
     --file "${plan_file}" \
     --actor installer >/dev/null
   rm -f "${plan_file}"
@@ -617,41 +621,41 @@ install_controller() {
   require_linux_systemd
   configure_controller_inputs
   install_packages controller
-  SERVICE_NAME="flux-controller.service"
+  SERVICE_NAME="l4way-controller.service"
   SERVICE_WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true)"
   SERVICE_WAS_ENABLED="$(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || true)"
   check_controller_ports
   local arch fresh_database=0 generated_password="" password_source="" owner_result=""
   arch="$(detect_arch)"
   prepare_release controller "${arch}"
-  [[ -f "${RELEASE_ROOT}/deploy/systemd/flux-controller.service" ]] ||
+  [[ -f "${RELEASE_ROOT}/deploy/systemd/l4way-controller.service" ]] ||
     die "发行包缺少 Controller systemd 单元"
   [[ -f "${RELEASE_ROOT}/web/index.html" ]] || die "发行包缺少 Web 控制台"
   command -v runuser >/dev/null 2>&1 || die "缺少 runuser"
 
-  if [[ ! -f /var/lib/flux-controller/flux.db ]]; then
+  if [[ ! -f /var/lib/l4way-controller/l4way.db ]]; then
     fresh_database=1
   fi
-  TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t flux-install.XXXXXXXX)}"
-  backup_path /usr/local/bin/flux-controller
-  backup_path /etc/systemd/system/flux-controller.service
-  backup_path /etc/flux-controller/flux-controller.env
-  backup_path /opt/flux/web
-  backup_path /var/lib/flux-controller
+  TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t l4way-install.XXXXXXXX)}"
+  backup_path /usr/local/bin/l4way-controller
+  backup_path /etc/systemd/system/l4way-controller.service
+  backup_path /etc/l4way-controller/l4way-controller.env
+  backup_path /opt/l4way/web
+  backup_path /var/lib/l4way-controller
 
   log "安装 Controller 和 Web 控制台"
-  if ! getent passwd flux-controller >/dev/null 2>&1; then
-    useradd --system --home-dir /var/lib/flux-controller --shell /usr/sbin/nologin flux-controller
+  if ! getent passwd l4way-controller >/dev/null 2>&1; then
+    useradd --system --home-dir /var/lib/l4way-controller --shell /usr/sbin/nologin l4way-controller
     CONTROLLER_USER_CREATED=1
   fi
-  install -d -m 0750 -o flux-controller -g flux-controller /var/lib/flux-controller
-  install -d -m 0750 -o flux-controller -g flux-controller /var/lib/flux-controller/backups
-  chown -R flux-controller:flux-controller /var/lib/flux-controller
+  install -d -m 0750 -o l4way-controller -g l4way-controller /var/lib/l4way-controller
+  install -d -m 0750 -o l4way-controller -g l4way-controller /var/lib/l4way-controller/backups
+  chown -R l4way-controller:l4way-controller /var/lib/l4way-controller
   if [[ ${fresh_database} -eq 1 ]]; then
-    install -m 0600 -o flux-controller -g flux-controller /dev/null /var/lib/flux-controller/.needs-owner-init
+    install -m 0600 -o l4way-controller -g l4way-controller /dev/null /var/lib/l4way-controller/.needs-owner-init
   fi
-  install -d -m 0755 /opt/flux
-  install -m 0755 "${RELEASE_BINARY}" /usr/local/bin/flux-controller
+  install -d -m 0755 /opt/l4way
+  install -m 0755 "${RELEASE_BINARY}" /usr/local/bin/l4way-controller
   rm -rf -- "${TEMP_DIR}/web-new"
   install -d -m 0755 "${TEMP_DIR}/web-new"
   cp -a "${RELEASE_ROOT}/web/." "${TEMP_DIR}/web-new/"
@@ -660,17 +664,17 @@ install_controller() {
   # restored before they are installed outside the protected state directory.
   find "${TEMP_DIR}/web-new" -type d -exec chmod 0755 {} +
   find "${TEMP_DIR}/web-new" -type f -exec chmod 0644 {} +
-  rm -rf -- /opt/flux/web
-  mv "${TEMP_DIR}/web-new" /opt/flux/web
-  install -m 0644 "${RELEASE_ROOT}/deploy/systemd/flux-controller.service" /etc/systemd/system/flux-controller.service
+  rm -rf -- /opt/l4way/web
+  mv "${TEMP_DIR}/web-new" /opt/l4way/web
+  install -m 0644 "${RELEASE_ROOT}/deploy/systemd/l4way-controller.service" /etc/systemd/system/l4way-controller.service
   write_controller_env
 
-  if [[ ! -f /var/lib/flux-controller/controller-noise.key ]]; then
-    run_as_controller /usr/local/bin/flux-controller key-init --dir /var/lib/flux-controller >/dev/null
+  if [[ ! -f /var/lib/l4way-controller/controller-noise.key ]]; then
+    run_as_controller /usr/local/bin/l4way-controller key-init --dir /var/lib/l4way-controller >/dev/null
   fi
-  run_as_controller /usr/local/bin/flux-controller migrate --database /var/lib/flux-controller/flux.db >/dev/null
+  run_as_controller /usr/local/bin/l4way-controller migrate --database /var/lib/l4way-controller/l4way.db >/dev/null
 
-  if [[ -f /var/lib/flux-controller/.needs-owner-init ]]; then
+  if [[ -f /var/lib/l4way-controller/.needs-owner-init ]]; then
     if [[ -n "${OWNER_PASSWORD_FILE}" ]]; then
       [[ -f "${OWNER_PASSWORD_FILE}" ]] || die "找不到管理员密码文件"
       password_source="${OWNER_PASSWORD_FILE}"
@@ -679,18 +683,18 @@ install_controller() {
       password_source="${TEMP_DIR}/owner-password"
       printf '%s\n' "${generated_password}" >"${password_source}"
     fi
-    install -m 0600 -o flux-controller -g flux-controller "${password_source}" /var/lib/flux-controller/.owner-password.tmp
-    if ! owner_result="$(run_as_controller /usr/local/bin/flux-controller owner-init \
-      --database /var/lib/flux-controller/flux.db \
+    install -m 0600 -o l4way-controller -g l4way-controller "${password_source}" /var/lib/l4way-controller/.owner-password.tmp
+    if ! owner_result="$(run_as_controller /usr/local/bin/l4way-controller owner-init \
+      --database /var/lib/l4way-controller/l4way.db \
       --username "${OWNER_USERNAME}" \
       --display-name "${OWNER_DISPLAY_NAME}" \
-      --password-file /var/lib/flux-controller/.owner-password.tmp \
+      --password-file /var/lib/l4way-controller/.owner-password.tmp \
       --if-missing)"; then
-      rm -f /var/lib/flux-controller/.owner-password.tmp
+      rm -f /var/lib/l4way-controller/.owner-password.tmp
       die "管理员账号初始化失败"
     fi
-    rm -f /var/lib/flux-controller/.owner-password.tmp
-    rm -f /var/lib/flux-controller/.needs-owner-init
+    rm -f /var/lib/l4way-controller/.owner-password.tmp
+    rm -f /var/lib/l4way-controller/.needs-owner-init
     if [[ -n "${generated_password}" && "${owner_result}" == *'"created": true'* ]]; then
       printf '\n管理员账号：%s\n管理员初始密码：%s\n' "${OWNER_USERNAME}" "${generated_password}"
       printf '此密码只显示一次，请立即保存并在首次登录后修改。\n\n'
@@ -699,11 +703,11 @@ install_controller() {
     fi
   fi
   if [[ -n "${INITIAL_NODE_ID}" ]]; then
-    if ! run_as_controller /usr/local/bin/flux-controller plan-status \
-      --database /var/lib/flux-controller/flux.db \
+    if ! run_as_controller /usr/local/bin/l4way-controller plan-status \
+      --database /var/lib/l4way-controller/l4way.db \
       --plan-id "${PLAN_ID}" >/dev/null 2>&1; then
-      run_as_controller /usr/local/bin/flux-controller ensure-node \
-        --database /var/lib/flux-controller/flux.db \
+      run_as_controller /usr/local/bin/l4way-controller ensure-node \
+        --database /var/lib/l4way-controller/l4way.db \
         --node-id "${INITIAL_NODE_ID}" >/dev/null
       create_initial_plan
     fi
@@ -737,10 +741,10 @@ install_controller() {
     printf '下一步：在面板“节点”页生成一次性安装命令，节点上线后完成节点配置，再创建线路。\n'
   fi
   printf '\n忘记 Owner 密码时，按以下离线流程恢复（会吊销该 Owner 的全部登录会话）：\n'
-  printf '  sudo systemctl stop flux-controller.service\n'
-  printf '  sudo install -m 0600 -o flux-controller -g flux-controller <新密码文件> /var/lib/flux-controller/.owner-recovery-password\n'
-  printf '  sudo -u flux-controller /usr/local/bin/flux-controller owner-reset-password --database /var/lib/flux-controller/flux.db --password-file /var/lib/flux-controller/.owner-recovery-password --yes\n'
-  printf '  sudo rm -f /var/lib/flux-controller/.owner-recovery-password && sudo systemctl start flux-controller.service\n'
+  printf '  sudo systemctl stop l4way-controller.service\n'
+  printf '  sudo install -m 0600 -o l4way-controller -g l4way-controller <新密码文件> /var/lib/l4way-controller/.owner-recovery-password\n'
+  printf '  sudo -u l4way-controller /usr/local/bin/l4way-controller owner-reset-password --database /var/lib/l4way-controller/l4way.db --password-file /var/lib/l4way-controller/.owner-recovery-password --yes\n'
+  printf '  sudo rm -f /var/lib/l4way-controller/.owner-recovery-password && sudo systemctl start l4way-controller.service\n'
 }
 
 install_agent() {
@@ -763,22 +767,22 @@ install_agent() {
   fi
   install_packages agent
   prepare_release agent "${arch}"
-  backup_path /etc/sysctl.d/90-flux-forwarding.conf
+  backup_path /etc/sysctl.d/90-l4way-forwarding.conf
   if [[ -r /proc/sys/net/ipv4/ip_forward ]]; then
     IP_FORWARD_PREVIOUS="$(< /proc/sys/net/ipv4/ip_forward)"
   fi
   enable_ipv4_forwarding
 
-  SERVICE_NAME="flux-agent.service"
+  SERVICE_NAME="l4way-agent.service"
   SERVICE_WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true)"
   SERVICE_WAS_ENABLED="$(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || true)"
-  backup_path /usr/local/bin/flux-agent
-  backup_path /etc/systemd/system/flux-agent.service
-  backup_path /etc/systemd/system/flux-agent-maintenance.service
-  # `flux-agent install` creates its durable state before contacting the
+  backup_path /usr/local/bin/l4way-agent
+  backup_path /etc/systemd/system/l4way-agent.service
+  backup_path /etc/systemd/system/l4way-agent-maintenance.service
+  # `l4way-agent install` creates its durable state before contacting the
   # Controller. Keep that directory in the rollback set so a failed initial
   # enrollment leaves no incomplete local identity or state behind.
-  backup_path /var/lib/flux-agent
+  backup_path /var/lib/l4way-agent
   local -a arguments=(install --bundle-base64 "${BUNDLE_BASE64}")
 	if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
 	  arguments+=(--release-signing-public-key "${RELEASE_SIGNING_PUBLIC_KEY}")
@@ -792,9 +796,9 @@ install_agent() {
   chmod 0755 "${RELEASE_BINARY}"
   log "安装并接入 Agent"
   if ! "${RELEASE_BINARY}" "${arguments[@]}"; then
-    if [[ -s /var/lib/flux-agent/identity/identity.json ]]; then
+    if [[ -s /var/lib/l4way-agent/identity/identity.json ]]; then
       COMMITTED=1
-      die "节点身份已接入，但 systemd 启动失败；已保留程序和身份，请查看 systemctl status flux-agent"
+      die "节点身份已接入，但 systemd 启动失败；已保留程序和身份，请查看 systemctl status l4way-agent"
     fi
     die "Agent 安装或接入失败"
   fi
@@ -812,19 +816,19 @@ doctor() {
   local failures=0 command service component="${DOCTOR_COMPONENT}"
   [[ -z "${component}" || "${component}" == "controller" || "${component}" == "agent" ]] ||
     die "doctor 的 --component 只能是 controller 或 agent"
-  printf 'Flux 环境检查\n'
+  printf 'L4Way 环境检查\n'
   printf '  系统：%s %s\n' "$(uname -s)" "$(uname -r)"
   printf '  架构：%s\n' "$(uname -m)"
   local -a commands services
   if [[ "${component}" == "controller" ]]; then
     commands=(systemctl sha256sum tar)
-    services=(flux-controller.service)
+    services=(l4way-controller.service)
   elif [[ "${component}" == "agent" ]]; then
     commands=(systemctl ip nft tc conntrack sha256sum tar)
-    services=(flux-agent.service)
+    services=(l4way-agent.service)
   else
     commands=(systemctl ip nft tc conntrack sha256sum tar)
-    services=(flux-controller.service flux-agent.service)
+    services=(l4way-controller.service l4way-agent.service)
   fi
   for command in "${commands[@]}"; do
     if command -v "${command}" >/dev/null 2>&1; then
@@ -857,7 +861,7 @@ verify_release() {
   local arch
   arch="$(detect_arch)"
   prepare_release controller "${arch}"
-  [[ -f "${RELEASE_ROOT}/deploy/systemd/flux-controller.service" ]] ||
+  [[ -f "${RELEASE_ROOT}/deploy/systemd/l4way-controller.service" ]] ||
     die "发行包缺少 Controller systemd 单元"
   [[ -f "${RELEASE_ROOT}/web/index.html" ]] || die "发行包缺少 Web 控制台"
   prepare_release agent "${arch}"
@@ -875,28 +879,28 @@ confirm_purge() {
 	[[ "${answer}" == "DELETE" ]] || die "已取消"
 }
 
-purge_managed_flux_nft_table() {
+purge_managed_l4way_nft_table() {
   if ! command -v nft >/dev/null 2>&1; then
     warn "未找到 nft；无法验证内核表归属"
     return 1
   fi
   local table
-  if ! table="$(nft list table inet flux 2>/dev/null)"; then
+  if ! table="$(nft list table inet l4way 2>/dev/null)"; then
     return 0
   fi
-  if ! grep -Eq 'counter[[:space:]]+flux_generation_[1-9][0-9]*' <<<"${table}" ||
-    ! grep -Eq 'counter[[:space:]]+flux_desired_[0-9a-f]{64}' <<<"${table}" ||
-    ! grep -Eq 'counter[[:space:]]+flux_program_[0-9a-f]{64}' <<<"${table}"; then
-    warn "检测到未标记为 Flux 管理的 inet flux 表，已拒绝删除"
+  if ! grep -Eq 'counter[[:space:]]+l4way_generation_[1-9][0-9]*' <<<"${table}" ||
+    ! grep -Eq 'counter[[:space:]]+l4way_desired_[0-9a-f]{64}' <<<"${table}" ||
+    ! grep -Eq 'counter[[:space:]]+l4way_program_[0-9a-f]{64}' <<<"${table}"; then
+    warn "检测到未标记为 L4Way 管理的 inet l4way 表，已拒绝删除"
     return 1
   fi
-  if ! nft delete table inet flux; then
-    warn "删除 Flux nftables 表失败"
+  if ! nft delete table inet l4way; then
+    warn "删除 L4Way nftables 表失败"
     return 1
   fi
 }
 
-uninstall_flux() {
+uninstall_l4way() {
   require_root
   require_linux_systemd
   local component="${UNINSTALL_COMPONENT}"
@@ -907,29 +911,29 @@ uninstall_flux() {
     die "请使用 --component controller 或 --component agent"
   confirm_purge
   if [[ "${component}" == "controller" ]]; then
-    systemctl disable --now flux-controller.service 2>/dev/null || true
-    rm -f /etc/systemd/system/flux-controller.service /usr/local/bin/flux-controller
+    systemctl disable --now l4way-controller.service 2>/dev/null || true
+    rm -f /etc/systemd/system/l4way-controller.service /usr/local/bin/l4way-controller
     if [[ ${PURGE} -eq 1 ]]; then
-      rm -rf -- /var/lib/flux-controller /etc/flux-controller /opt/flux/web
+      rm -rf -- /var/lib/l4way-controller /etc/l4way-controller /opt/l4way/web
     fi
   else
     warn "停止 Agent 不会主动清空 last-known-good 转发；请先在面板移除转发并等待节点同步"
     local agent_was_active
-    agent_was_active="$(systemctl is-active flux-agent.service 2>/dev/null || true)"
+    agent_was_active="$(systemctl is-active l4way-agent.service 2>/dev/null || true)"
     if [[ ${PURGE} -eq 1 ]]; then
-      systemctl stop flux-agent.service 2>/dev/null || true
-      if ! purge_managed_flux_nft_table; then
+      systemctl stop l4way-agent.service 2>/dev/null || true
+      if ! purge_managed_l4way_nft_table; then
         if [[ "${agent_was_active}" == "active" ]]; then
-          systemctl start flux-agent.service 2>/dev/null || true
+          systemctl start l4way-agent.service 2>/dev/null || true
         fi
-        die "未能安全清理 Flux nftables 表，已取消卸载"
+        die "未能安全清理 L4Way nftables 表，已取消卸载"
       fi
     fi
-    systemctl disable --now flux-agent.service 2>/dev/null || true
-    rm -f /etc/systemd/system/flux-agent.service /etc/systemd/system/flux-agent-maintenance.service /usr/local/bin/flux-agent
+    systemctl disable --now l4way-agent.service 2>/dev/null || true
+    rm -f /etc/systemd/system/l4way-agent.service /etc/systemd/system/l4way-agent-maintenance.service /usr/local/bin/l4way-agent
     if [[ ${PURGE} -eq 1 ]]; then
-      rm -rf -- /var/lib/flux-agent
-      rm -f /etc/sysctl.d/90-flux-forwarding.conf
+      rm -rf -- /var/lib/l4way-agent
+      rm -f /etc/sysctl.d/90-l4way-forwarding.conf
     fi
   fi
   systemctl daemon-reload
@@ -949,7 +953,7 @@ main() {
     agent) install_agent ;;
     verify) verify_release ;;
     doctor) doctor ;;
-    uninstall) uninstall_flux ;;
+    uninstall) uninstall_l4way ;;
     help|-h|--help) usage ;;
     *) usage; die "不支持的操作：${MODE}" ;;
   esac

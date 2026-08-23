@@ -33,7 +33,7 @@ func (f *fakeRunner) Run(_ context.Context, path string, args []string, stdin []
 }
 
 func TestInspectRecognizesManagedTable(t *testing.T) {
-	runner := &fakeRunner{stdout: []byte(`{"nftables":[{"metainfo":{"json_schema_version":1}},{"table":{"family":"inet","name":"flux","comment":"managed-by=flux;generation=9;desired=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;program=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}`)}
+	runner := &fakeRunner{stdout: []byte(`{"nftables":[{"metainfo":{"json_schema_version":1}},{"table":{"family":"inet","name":"l4way","comment":"managed-by=l4way;generation=9;desired=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;program=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}]}`)}
 	executor, err := NewExecutor("nft", runner)
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +47,8 @@ func TestInspectRecognizesManagedTable(t *testing.T) {
 	}
 }
 
-func TestInspectTreatsUnmarkedFluxTableAsForeign(t *testing.T) {
-	runner := &fakeRunner{stdout: []byte(`{"nftables":[{"table":{"family":"inet","name":"flux"}}]}`)}
+func TestInspectTreatsUnmarkedL4WayTableAsForeign(t *testing.T) {
+	runner := &fakeRunner{stdout: []byte(`{"nftables":[{"table":{"family":"inet","name":"l4way"}}]}`)}
 	executor, _ := NewExecutor("nft", runner)
 	installed, err := executor.Inspect(context.Background())
 	if err != nil {
@@ -61,8 +61,8 @@ func TestInspectTreatsUnmarkedFluxTableAsForeign(t *testing.T) {
 
 func TestInspectRecognizesMetadataCountersWithoutTableComments(t *testing.T) {
 	runner := &fakeRunner{outputs: [][]byte{
-		[]byte(`{"nftables":[{"table":{"family":"inet","name":"flux"}}]}`),
-		[]byte(`{"nftables":[{"counter":{"family":"inet","table":"flux","name":"flux_generation_11","packets":0,"bytes":0}},{"counter":{"family":"inet","table":"flux","name":"flux_desired_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","packets":0,"bytes":0}},{"counter":{"family":"inet","table":"flux","name":"flux_program_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packets":0,"bytes":0}}]}`),
+		[]byte(`{"nftables":[{"table":{"family":"inet","name":"l4way"}}]}`),
+		[]byte(`{"nftables":[{"counter":{"family":"inet","table":"l4way","name":"l4way_generation_11","packets":0,"bytes":0}},{"counter":{"family":"inet","table":"l4way","name":"l4way_desired_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","packets":0,"bytes":0}},{"counter":{"family":"inet","table":"l4way","name":"l4way_program_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","packets":0,"bytes":0}}]}`),
 	}}
 	executor, _ := NewExecutor("nft", runner)
 	installed, err := executor.Inspect(context.Background())
@@ -77,15 +77,15 @@ func TestInspectRecognizesMetadataCountersWithoutTableComments(t *testing.T) {
 func TestCheckAndApplyUseWholeScriptOnStdin(t *testing.T) {
 	runner := &fakeRunner{}
 	executor, _ := NewExecutor("/usr/sbin/nft", runner)
-	if err := executor.Check(context.Background(), "table inet flux {}\n"); err != nil {
+	if err := executor.Check(context.Background(), "table inet l4way {}\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := executor.Apply(context.Background(), "table inet flux {}\n"); err != nil {
+	if err := executor.Apply(context.Background(), "table inet l4way {}\n"); err != nil {
 		t.Fatal(err)
 	}
 	want := []runnerCall{
-		{path: "/usr/sbin/nft", args: []string{"-c", "-f", "-"}, stdin: "table inet flux {}\n"},
-		{path: "/usr/sbin/nft", args: []string{"-f", "-"}, stdin: "table inet flux {}\n"},
+		{path: "/usr/sbin/nft", args: []string{"-c", "-f", "-"}, stdin: "table inet l4way {}\n"},
+		{path: "/usr/sbin/nft", args: []string{"-f", "-"}, stdin: "table inet l4way {}\n"},
 	}
 	if !reflect.DeepEqual(runner.calls, want) {
 		t.Fatalf("calls = %#v, want %#v", runner.calls, want)
@@ -93,7 +93,7 @@ func TestCheckAndApplyUseWholeScriptOnStdin(t *testing.T) {
 }
 
 func TestReadCountersParsesOnlyOwnedTable(t *testing.T) {
-	runner := &fakeRunner{stdout: []byte(`{"nftables":[{"counter":{"family":"inet","table":"flux","name":"c_one_t","packets":2,"bytes":120}},{"counter":{"family":"ip","table":"other","name":"ignored","packets":3,"bytes":42}}]}`)}
+	runner := &fakeRunner{stdout: []byte(`{"nftables":[{"counter":{"family":"inet","table":"l4way","name":"c_one_t","packets":2,"bytes":120}},{"counter":{"family":"ip","table":"other","name":"ignored","packets":3,"bytes":42}}]}`)}
 	executor, _ := NewExecutor("nft", runner)
 	counters, err := executor.ReadCounters(context.Background())
 	if err != nil {

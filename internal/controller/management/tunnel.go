@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/spec"
 )
 
 // tunnelInput keeps the historic Go type and storage name, but its public API

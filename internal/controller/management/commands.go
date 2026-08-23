@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/cluster"
-	controllercontrol "flux.local/flux/internal/controller/control"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/spec"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/cluster"
+	controllercontrol "l4way.local/l4way/internal/controller/control"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/spec"
 )
 
 func (s *Server) handleForwardTCPCheck(writer http.ResponseWriter, request *http.Request) {

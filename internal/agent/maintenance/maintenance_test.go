@@ -13,19 +13,19 @@ import (
 	"strings"
 	"testing"
 
-	"flux.local/flux/internal/release"
+	"l4way.local/l4way/internal/release"
 )
 
 func TestExtractAgentVerifiesReleaseLayout(t *testing.T) {
 	root := t.TempDir()
 	archivePath := filepath.Join(root, "release.tar.gz")
-	binaryName := "flux-agent-linux-" + runtime.GOARCH
+	binaryName := "l4way-agent-linux-" + runtime.GOARCH
 	binary := []byte("test-agent-binary")
 	checksum := sha256.Sum256(binary)
 	entries := map[string][]byte{
-		"flux-test/bin/" + binaryName: binary,
-		"flux-test/SHA256SUMS":        []byte(fmt.Sprintf("%x  bin/%s\n", checksum, binaryName)),
-		"flux-test/VERSION":           []byte("beta.test\n"),
+		"l4way-test/bin/" + binaryName: binary,
+		"l4way-test/SHA256SUMS":        []byte(fmt.Sprintf("%x  bin/%s\n", checksum, binaryName)),
+		"l4way-test/VERSION":           []byte("beta.test\n"),
 	}
 	writeTestArchive(t, archivePath, entries)
 
@@ -57,13 +57,13 @@ func TestRequestIsRestrictedToStandardInstallationPaths(t *testing.T) {
 	request := Request{
 		Version:               RequestVersion,
 		Action:                ActionUninstall,
-		DestinationExecutable: "/tmp/flux-agent",
+		DestinationExecutable: "/tmp/l4way-agent",
 		AgentUnitPath:         DefaultAgentUnitPath,
 		MaintenanceUnitPath:   DefaultMaintenanceUnitPath,
 		IdentityDirectory:     DefaultIdentityDirectory,
 		StateDirectory:        DefaultStateDirectory,
 	}
-	if err := request.Validate(); err == nil || !strings.Contains(err.Error(), "standard Flux installation paths") {
+	if err := request.Validate(); err == nil || !strings.Contains(err.Error(), "standard L4Way installation paths") {
 		t.Fatalf("error=%v", err)
 	}
 }

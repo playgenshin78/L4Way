@@ -12,13 +12,13 @@ import (
 	"strconv"
 	"strings"
 
-	"flux.local/flux/internal/agent/maintenance"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/agent/maintenance"
+	"l4way.local/l4way/internal/spec"
 )
 
 const (
-	ServiceName            = "flux-agent.service"
-	MaintenanceServiceName = "flux-agent-maintenance.service"
+	ServiceName            = "l4way-agent.service"
+	MaintenanceServiceName = "l4way-agent-maintenance.service"
 )
 
 var interfaceNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,15}$`)
@@ -83,7 +83,7 @@ func RenderUnit(config Config) (string, error) {
 		arguments = append(arguments, "--public-interface="+config.PublicInterface, "--allow-tc-root-replace")
 	}
 	unit := `[Unit]
-Description=Flux Linux forwarding node agent
+Description=L4Way Linux forwarding node agent
 After=network-online.target
 Wants=network-online.target
 
@@ -123,7 +123,7 @@ func RenderMaintenanceUnit(config Config) (string, error) {
 		return "", err
 	}
 	unit := `[Unit]
-Description=Flux Agent privileged maintenance helper
+Description=L4Way Agent privileged maintenance helper
 After=network-online.target
 
 [Service]
@@ -216,7 +216,7 @@ func copyAtomic(sourcePath, destinationPath string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".flux-agent-*")
+	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".l4way-agent-*")
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func writeAtomic(destinationPath string, content []byte, mode os.FileMode) error
 	if err := os.MkdirAll(filepath.Dir(destinationPath), 0o755); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".flux-unit-*")
+	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".l4way-unit-*")
 	if err != nil {
 		return err
 	}

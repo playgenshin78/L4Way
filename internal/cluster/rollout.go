@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"sort"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 var ErrUnsafeRollout = errors.New("cluster rollout cannot preserve the active path")

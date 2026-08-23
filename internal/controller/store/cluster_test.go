@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/health"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/health"
+	"l4way.local/l4way/internal/spec"
 )
 
 func TestNextAvailableVIPSkipsReservedAndUsedAddresses(t *testing.T) {

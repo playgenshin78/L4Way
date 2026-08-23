@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"flux.local/flux/internal/dataplane/nft"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/dataplane/nft"
+	"l4way.local/l4way/internal/spec"
 )
 
 const CompilerABI = "tc-phase4-v1"

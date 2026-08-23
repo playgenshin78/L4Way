@@ -12,7 +12,7 @@ import (
 func TestRenderUnitUsesNoiseControlAndRestrictedCapabilities(t *testing.T) {
 	root := t.TempDir()
 	config := Config{
-		SourceExecutable: filepath.Join(root, "source"), DestinationExecutable: filepath.Join(root, "bin", "flux-agent"),
+		SourceExecutable: filepath.Join(root, "source"), DestinationExecutable: filepath.Join(root, "bin", "l4way-agent"),
 		UnitPath: filepath.Join(root, "systemd", ServiceName), MaintenanceUnitPath: filepath.Join(root, "systemd", MaintenanceServiceName),
 		IdentityDirectory: filepath.Join(root, "state", "identity"),
 		StateDirectory:    filepath.Join(root, "state"), ControllerAddress: "controller.example:9443", NodeID: "node-a",
@@ -36,7 +36,7 @@ func TestRenderUnitUsesNoiseControlAndRestrictedCapabilities(t *testing.T) {
 func TestRenderMaintenanceUnitUsesFixedOneShotHelper(t *testing.T) {
 	root := t.TempDir()
 	config := Config{
-		SourceExecutable: filepath.Join(root, "source"), DestinationExecutable: filepath.Join(root, "bin", "flux-agent"),
+		SourceExecutable: filepath.Join(root, "source"), DestinationExecutable: filepath.Join(root, "bin", "l4way-agent"),
 		UnitPath: filepath.Join(root, "systemd", ServiceName), MaintenanceUnitPath: filepath.Join(root, "systemd", MaintenanceServiceName),
 		IdentityDirectory: filepath.Join(root, "state", "identity"), StateDirectory: filepath.Join(root, "state"),
 		ControllerAddress: "controller.example:9443", NodeID: "node-a",
@@ -60,7 +60,7 @@ func TestRenderMaintenanceUnitUsesFixedOneShotHelper(t *testing.T) {
 
 func TestInstallFilesCopiesExecutableAndWritesUnit(t *testing.T) {
 	root := t.TempDir()
-	source := filepath.Join(root, "source", "flux-agent")
+	source := filepath.Join(root, "source", "l4way-agent")
 	if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestInstallFilesCopiesExecutableAndWritesUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := Config{
-		SourceExecutable: source, DestinationExecutable: filepath.Join(root, "bin", "flux-agent"),
+		SourceExecutable: source, DestinationExecutable: filepath.Join(root, "bin", "l4way-agent"),
 		UnitPath: filepath.Join(root, "systemd", ServiceName), MaintenanceUnitPath: filepath.Join(root, "systemd", MaintenanceServiceName),
 		IdentityDirectory: filepath.Join(root, "state", "identity"),
 		StateDirectory:    filepath.Join(root, "state"), ControllerAddress: "127.0.0.1:9443", NodeID: "node-a",
@@ -81,11 +81,11 @@ func TestInstallFilesCopiesExecutableAndWritesUnit(t *testing.T) {
 		t.Fatalf("installed executable=%q err=%v", installed, err)
 	}
 	unit, err := os.ReadFile(config.UnitPath)
-	if err != nil || !strings.Contains(string(unit), "flux-agent run") {
+	if err != nil || !strings.Contains(string(unit), "l4way-agent run") {
 		t.Fatalf("installed unit=%q err=%v", unit, err)
 	}
 	maintenanceUnit, err := os.ReadFile(config.MaintenanceUnitPath)
-	if err != nil || !strings.Contains(string(maintenanceUnit), "flux-agent maintenance") {
+	if err != nil || !strings.Contains(string(maintenanceUnit), "l4way-agent maintenance") {
 		t.Fatalf("installed maintenance unit=%q err=%v", maintenanceUnit, err)
 	}
 }

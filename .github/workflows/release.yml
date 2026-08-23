@@ -1,4 +1,4 @@
-name: Publish release
+name: Prepare release draft
 
 on:
   push:
@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Build, verify, and publish
+  prepare:
+    name: Build, verify, and prepare draft
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -48,36 +48,36 @@ jobs:
       - name: Load release signing identity
         shell: bash
         env:
-          SIGNING_IDENTITY_B64: ${{ secrets.FLUX_RELEASE_SIGNING_CONTROLLER_KEY_B64 }}
+          SIGNING_IDENTITY_B64: ${{ secrets.L4WAY_RELEASE_SIGNING_CONTROLLER_KEY_B64 }}
         run: |
           set -euo pipefail
           [[ -n "${SIGNING_IDENTITY_B64}" ]] || {
-            echo "Repository secret FLUX_RELEASE_SIGNING_CONTROLLER_KEY_B64 is required" >&2
+            echo "Repository secret L4WAY_RELEASE_SIGNING_CONTROLLER_KEY_B64 is required" >&2
             exit 2
           }
           umask 077
-          signing_identity="${RUNNER_TEMP}/flux-release-signing-identity.json"
+          signing_identity="${RUNNER_TEMP}/l4way-release-signing-identity.json"
           printf '%s' "${SIGNING_IDENTITY_B64}" | base64 --decode > "${signing_identity}"
           [[ -s "${signing_identity}" ]]
-          printf 'FLUX_RELEASE_SIGNING_CONTROLLER_KEY=%s\n' "${signing_identity}" >> "${GITHUB_ENV}"
+          printf 'L4WAY_RELEASE_SIGNING_CONTROLLER_KEY=%s\n' "${signing_identity}" >> "${GITHUB_ENV}"
 
       - name: Build and test Linux release
         env:
-          FLUX_REQUIRE_RELEASE_SIGNATURE: "1"
+          L4WAY_REQUIRE_RELEASE_SIGNATURE: "1"
         run: bash hack/build-release.sh "${{ steps.version.outputs.value }}"
 
       - name: Verify release asset set
         shell: bash
         env:
-          EXPECTED_SIGNING_PUBLIC_KEY: ${{ vars.FLUX_RELEASE_SIGNING_PUBLIC_KEY }}
+          EXPECTED_SIGNING_PUBLIC_KEY: ${{ vars.L4WAY_RELEASE_SIGNING_PUBLIC_KEY }}
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
           [[ "${EXPECTED_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] || {
-            echo "Repository variable FLUX_RELEASE_SIGNING_PUBLIC_KEY is required and must be a base64 Ed25519 public key" >&2
+            echo "Repository variable L4WAY_RELEASE_SIGNING_PUBLIC_KEY is required and must be a base64 Ed25519 public key" >&2
             exit 2
           }
-          archive="dist/flux-${VERSION}.tar.gz"
+          archive="dist/l4way-${VERSION}.tar.gz"
           for asset in \
             "${archive}" \
             "${archive}.sha256" \
@@ -89,15 +89,15 @@ jobs:
               exit 1
             }
           done
-          (cd dist && sha256sum --check "flux-${VERSION}.tar.gz.sha256")
+          (cd dist && sha256sum --check "l4way-${VERSION}.tar.gz.sha256")
           actual_signing_public_key="$(tr -d '\r\n' < "${archive}.sha256.pub")"
           [[ "${actual_signing_public_key}" == "${EXPECTED_SIGNING_PUBLIC_KEY}" ]] || {
-            echo "Release signing key does not match FLUX_RELEASE_SIGNING_PUBLIC_KEY; refusing an implicit key rotation" >&2
+            echo "Release signing key does not match L4WAY_RELEASE_SIGNING_PUBLIC_KEY; refusing an implicit key rotation" >&2
             exit 1
           }
           installer_signing_public_key="$(sed -nE 's/^DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="([^"]+)"$/\1/p' dist/install.sh)"
           [[ "${installer_signing_public_key}" == "${EXPECTED_SIGNING_PUBLIC_KEY}" ]] || {
-            echo "Installer pinned key does not match FLUX_RELEASE_SIGNING_PUBLIC_KEY" >&2
+            echo "Installer pinned key does not match L4WAY_RELEASE_SIGNING_PUBLIC_KEY" >&2
             exit 1
           }
 
@@ -107,13 +107,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          archive="dist/flux-${VERSION}.tar.gz"
-          cp "${archive}" dist/flux-linux.tar.gz
-          (cd dist && sha256sum flux-linux.tar.gz > flux-linux.tar.gz.sha256)
-          cp "${archive}.sha256.sig" dist/flux-linux.tar.gz.sha256.sig
-          cp "${archive}.sha256.pub" dist/flux-linux.tar.gz.sha256.pub
+          archive="dist/l4way-${VERSION}.tar.gz"
+          cp "${archive}" dist/l4way-linux.tar.gz
+          (cd dist && sha256sum l4way-linux.tar.gz > l4way-linux.tar.gz.sha256)
+          cp "${archive}.sha256.sig" dist/l4way-linux.tar.gz.sha256.sig
+          cp "${archive}.sha256.pub" dist/l4way-linux.tar.gz.sha256.pub
 
-      - name: Create release and upload files
+      - name: Create release draft and upload files
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -121,21 +121,22 @@ jobs:
         run: |
           set -euo pipefail
           release_flags=()
-          release_notes="Flux Linux 正式发行版：Controller、Agent、Web 控制台与签名安装/升级链路。"
+          release_notes="L4Way Linux 正式发行版：Controller、Agent、Web 控制台与签名安装/升级链路。"
           if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             release_flags+=(--prerelease)
-            release_notes="Flux Linux 发布候选版，用于生产前验证。"
+            release_notes="L4Way Linux 发布候选版，用于生产前验证。"
           fi
           gh release create "${TAG}" \
-            "dist/flux-${VERSION}.tar.gz" \
-            "dist/flux-${VERSION}.tar.gz.sha256" \
-            "dist/flux-${VERSION}.tar.gz.sha256.sig" \
-            "dist/flux-${VERSION}.tar.gz.sha256.pub" \
-            "dist/flux-linux.tar.gz" \
-            "dist/flux-linux.tar.gz.sha256" \
-            "dist/flux-linux.tar.gz.sha256.sig" \
-            "dist/flux-linux.tar.gz.sha256.pub" \
+            "dist/l4way-${VERSION}.tar.gz" \
+            "dist/l4way-${VERSION}.tar.gz.sha256" \
+            "dist/l4way-${VERSION}.tar.gz.sha256.sig" \
+            "dist/l4way-${VERSION}.tar.gz.sha256.pub" \
+            "dist/l4way-linux.tar.gz" \
+            "dist/l4way-linux.tar.gz.sha256" \
+            "dist/l4way-linux.tar.gz.sha256.sig" \
+            "dist/l4way-linux.tar.gz.sha256.pub" \
             "dist/install.sh#install.sh" \
+            --draft \
             --title "L4Way ${TAG}" \
             --notes "${release_notes}" \
             "${release_flags[@]}"

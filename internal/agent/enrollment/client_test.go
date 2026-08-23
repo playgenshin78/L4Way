@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	controllerenrollment "flux.local/flux/internal/controller/enrollment"
-	"flux.local/flux/internal/controller/store"
-	"flux.local/flux/internal/securechannel"
+	controllerenrollment "l4way.local/l4way/internal/controller/enrollment"
+	"l4way.local/l4way/internal/controller/store"
+	"l4way.local/l4way/internal/securechannel"
 )
 
 type enrollmentRepository struct {

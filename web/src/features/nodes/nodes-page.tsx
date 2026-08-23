@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMe } from "@/features/auth/hooks";
 import { useLines } from "@/features/tunnels/hooks";
-import type { FluxNode } from "@/lib/api/types";
+import type { L4WayNode } from "@/lib/api/types";
 import { useOnline } from "@/lib/hooks/use-online";
 import { formatRelative } from "@/lib/utils";
 import { useNodes } from "./hooks";
@@ -22,7 +22,7 @@ import { FabricConnectionsCard } from "./fabric-connections-card";
 import { InstallCommandDialog } from "./install-command-dialog";
 import { NodeDetailSheet } from "./node-detail-sheet";
 
-function SyncBadge({ node }: { node: FluxNode }) {
+function SyncBadge({ node }: { node: L4WayNode }) {
   if (node.status === "pending") return <span className="text-xs text-muted-foreground">—</span>;
   if (node.status === "needs_configuration") return <span className="text-xs font-medium text-warning">等待配置</span>;
   if (node.desired_generation > node.applied_generation) {
@@ -39,7 +39,7 @@ export function NodesPage() {
   const [pageSize, setPageSize] = useState(10);
   const nodes = useNodes({ page, page_size: pageSize });
   const lines = useLines(Boolean(isOwner));
-  const [detail, setDetail] = useState<FluxNode | null>(null);
+  const [detail, setDetail] = useState<L4WayNode | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
   const items = nodes.data?.items ?? [];

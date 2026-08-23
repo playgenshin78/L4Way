@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/controller/iam"
+	"l4way.local/l4way/internal/controller/iam"
 )
 
 type usageSeriesPoint struct {

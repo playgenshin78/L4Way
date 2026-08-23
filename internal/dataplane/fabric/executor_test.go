@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 type runnerCall struct {
@@ -20,8 +20,8 @@ type recordingRunner struct{ calls []runnerCall }
 
 func (r *recordingRunner) Run(_ context.Context, path string, args []string, stdin []byte) ([]byte, []byte, error) {
 	r.calls = append(r.calls, runnerCall{path: path, args: append([]string(nil), args...), stdin: string(stdin)})
-	if strings.Contains(strings.Join(args, " "), "link show dev fluxwg0") {
-		return []byte(`[{"ifname":"fluxwg0","mtu":1420,"ifalias":"managed-by=flux;fabric=fabric-ab","linkinfo":{"info_kind":"wireguard"}}]`), nil, nil
+	if strings.Contains(strings.Join(args, " "), "link show dev l4waywg0") {
+		return []byte(`[{"ifname":"l4waywg0","mtu":1420,"ifalias":"managed-by=l4way;fabric=fabric-ab","linkinfo":{"info_kind":"wireguard"}}]`), nil, nil
 	}
 	return nil, nil, nil
 }
@@ -44,7 +44,7 @@ func TestVerifyWireGuardAcceptsStandardEightFieldPeerDump(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := LinkPlan{
-		Interface: "fluxwg0",
+		Interface: "l4waywg0",
 		WireGuard: &spec.WireGuardPeerSpec{
 			PeerPublicKey: "peer-key", Endpoint: "192.0.2.10:51820", ListenPort: 51820, PersistentKeepaliveSeconds: 25,
 		},
@@ -69,12 +69,12 @@ func TestRoutesTreatsMissingPolicyTableAsEmpty(t *testing.T) {
 func TestRouteMatchesNumericProtocolAndBareHostDestination(t *testing.T) {
 	installed := routeJSON{
 		Destination: "10.250.0.0",
-		Device:      "fluxwg0",
+		Device:      "l4waywg0",
 		Protocol:    []byte(`"186"`),
 	}
 	expected := RoutePlan{
 		Destination: netip.MustParsePrefix("10.250.0.0/32"),
-		Interface:   "fluxwg0",
+		Interface:   "l4waywg0",
 		Protocol:    RouteProtocol,
 	}
 	if !routeMatches(installed, expected) {
@@ -103,10 +103,10 @@ func TestCleanupDeletesOnlyOwnedRoutesRulesAndManagedLinks(t *testing.T) {
 	previous := Program{
 		Active: true,
 		Links: []LinkPlan{
-			{ID: "fabric-ab", Interface: "fluxwg0", Transport: spec.FabricWireGuard},
+			{ID: "fabric-ab", Interface: "l4waywg0", Transport: spec.FabricWireGuard},
 			{Interface: "eth1", Transport: spec.FabricDirectL3},
 		},
-		Routes: []RoutePlan{{Destination: netip.MustParsePrefix("10.253.0.10/32"), Interface: "fluxwg0", Gateway: &gateway, Table: 254, Protocol: RouteProtocol}},
+		Routes: []RoutePlan{{Destination: netip.MustParsePrefix("10.253.0.10/32"), Interface: "l4waywg0", Gateway: &gateway, Table: 254, Protocol: RouteProtocol}},
 		Rules:  []RulePlan{{Mark: 0x47000064, Mask: 0xffffffff, Table: 47100, Priority: 20100}},
 	}
 	if err := executor.Cleanup(context.Background(), previous, Program{}); err != nil {
@@ -116,7 +116,7 @@ func TestCleanupDeletesOnlyOwnedRoutesRulesAndManagedLinks(t *testing.T) {
 		t.Fatalf("calls = %+v", runner.calls)
 	}
 	batch := runner.calls[1].stdin
-	for _, want := range []string{"route del 10.253.0.10/32 via 10.250.0.2 dev fluxwg0 table 254 proto 186", "rule del priority 20100 fwmark 0x47000064/0xffffffff lookup 47100", "link del dev fluxwg0"} {
+	for _, want := range []string{"route del 10.253.0.10/32 via 10.250.0.2 dev l4waywg0 table 254 proto 186", "rule del priority 20100 fwmark 0x47000064/0xffffffff lookup 47100", "link del dev l4waywg0"} {
 		if !strings.Contains(batch, want) {
 			t.Errorf("cleanup batch does not contain %q:\n%s", want, batch)
 		}

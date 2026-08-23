@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"flux.local/flux/internal/cluster"
-	"flux.local/flux/internal/controller/iam"
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/cluster"
+	"l4way.local/l4way/internal/controller/iam"
+	"l4way.local/l4way/internal/spec"
 )
 
 // EnforceTenantForwardPolicies turns non-compliant tenant traffic into a hard

@@ -49,7 +49,7 @@ export function SidebarBrand() {
         <Waypoints className="h-4 w-4" aria-hidden />
       </div>
       <div className="leading-tight">
-        <p className="text-sm font-semibold leading-5">Flux</p>
+        <p className="text-sm font-semibold leading-5">L4Way</p>
         <p className="text-xs leading-5 text-muted-foreground">四层转发控制台</p>
       </div>
     </div>

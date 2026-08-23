@@ -1,4 +1,4 @@
-module flux.local/flux
+module l4way.local/l4way
 
 go 1.25.14
 

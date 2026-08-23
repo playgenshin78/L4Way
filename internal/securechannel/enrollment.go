@@ -10,7 +10,7 @@ import (
 	"github.com/flynn/noise"
 )
 
-const enrollmentPrologue = "flux/enrollment/noise-aesgcm/v1"
+const enrollmentPrologue = "l4way/enrollment/noise-aesgcm/v1"
 
 // EnrollClient performs a responder-authenticated Noise_NK handshake. The
 // request and response payloads are both protected with AES-256-GCM; the

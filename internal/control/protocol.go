@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"sort"
 
-	controlv1 "flux.local/flux/gen/control/v1"
-	"flux.local/flux/internal/spec"
+	controlv1 "l4way.local/l4way/gen/control/v1"
+	"l4way.local/l4way/internal/spec"
 )
 
 const (

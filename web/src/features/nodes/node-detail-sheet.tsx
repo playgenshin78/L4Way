@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import type { FluxNode, NodeProtocolBlocks } from "@/lib/api/types";
+import type { L4WayNode, NodeProtocolBlocks } from "@/lib/api/types";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 import { NodeStatusBadge } from "@/components/shared/status-badge";
 import { useDeletePendingNode, useRevokeNode, useUninstallNode, useUpdateNodeProtocolBlocks, useUpgradeNode } from "./hooks";
@@ -26,7 +26,7 @@ export function NodeDetailSheet({
   onOpenChange,
   isOwner,
 }: {
-  node: FluxNode | null;
+  node: L4WayNode | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isOwner: boolean;

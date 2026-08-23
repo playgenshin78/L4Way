@@ -8,19 +8,19 @@ import (
 	"sync"
 	"time"
 
-	dpfabric "flux.local/flux/internal/dataplane/fabric"
-	"flux.local/flux/internal/dataplane/nft"
-	dptc "flux.local/flux/internal/dataplane/tc"
-	"flux.local/flux/internal/meter"
-	"flux.local/flux/internal/spec"
-	"flux.local/flux/internal/usage"
+	dpfabric "l4way.local/l4way/internal/dataplane/fabric"
+	"l4way.local/l4way/internal/dataplane/nft"
+	dptc "l4way.local/l4way/internal/dataplane/tc"
+	"l4way.local/l4way/internal/meter"
+	"l4way.local/l4way/internal/spec"
+	"l4way.local/l4way/internal/usage"
 )
 
 var (
 	ErrStaleGeneration           = errors.New("desired generation is stale")
 	ErrGenerationConflict        = errors.New("same generation has a different checksum")
 	ErrNodeIdentity              = errors.New("desired state node identity changed")
-	ErrForeignTable              = errors.New("table inet flux exists but is not managed by Flux")
+	ErrForeignTable              = errors.New("table inet l4way exists but is not managed by L4Way")
 	ErrKernelAhead               = errors.New("installed generation is newer than local durable state")
 	ErrTrafficControlUnavailable = errors.New("rate limiting requested but tc backend is not configured")
 	ErrUsageUnavailable          = errors.New("nft counter reader is not configured")
@@ -227,7 +227,7 @@ func (r *Reconciler) Refresh(ctx context.Context) (Result, error) {
 	return r.converge(ctx, record, *record.Applied, false, false)
 }
 
-// Purge removes every Flux-owned kernel resource without inventing or
+// Purge removes every L4Way-owned kernel resource without inventing or
 // persisting a new Controller generation. It is used only during a confirmed
 // Agent uninstall. Keeping the durable record unchanged means a failed
 // uninstall can still restore the previous last-known-good state.
@@ -319,37 +319,37 @@ func (r *Reconciler) Purge(ctx context.Context, nodeID string) error {
 		mutated = true
 	}
 	if installed.Exists {
-		if err := r.backend.Apply(ctx, "delete table inet flux\n"); err != nil {
-			return rollback(fmt.Errorf("remove Flux nft table: %w", err))
+		if err := r.backend.Apply(ctx, "delete table inet l4way\n"); err != nil {
+			return rollback(fmt.Errorf("remove L4Way nft table: %w", err))
 		}
 		mutated = true
 	}
 	if r.tcBackend != nil {
 		if err := r.tcBackend.Apply(ctx, tcProgram); err != nil {
-			return rollback(fmt.Errorf("remove Flux tc state: %w", err))
+			return rollback(fmt.Errorf("remove L4Way tc state: %w", err))
 		}
 		mutated = true
 	}
 	if r.fabricBackend != nil {
 		if err := r.fabricBackend.Cleanup(ctx, previousFabric, cleanFabric); err != nil {
-			return rollback(fmt.Errorf("remove Flux fabric state: %w", err))
+			return rollback(fmt.Errorf("remove L4Way fabric state: %w", err))
 		}
 	}
 	verified, err := r.backend.Inspect(ctx)
 	if err != nil {
-		return rollback(fmt.Errorf("verify Flux nft removal: %w", err))
+		return rollback(fmt.Errorf("verify L4Way nft removal: %w", err))
 	}
 	if verified.Exists {
-		return rollback(errors.New("verify Flux nft removal: table inet flux still exists"))
+		return rollback(errors.New("verify L4Way nft removal: table inet l4way still exists"))
 	}
 	if r.tcBackend != nil {
 		if err := r.tcBackend.Verify(ctx, tcProgram); err != nil {
-			return rollback(fmt.Errorf("verify Flux tc removal: %w", err))
+			return rollback(fmt.Errorf("verify L4Way tc removal: %w", err))
 		}
 	}
 	if r.fabricBackend != nil {
 		if err := r.fabricBackend.Verify(ctx, cleanFabric); err != nil {
-			return rollback(fmt.Errorf("verify Flux fabric removal: %w", err))
+			return rollback(fmt.Errorf("verify L4Way fabric removal: %w", err))
 		}
 	}
 	return nil
@@ -603,7 +603,7 @@ func (r *Reconciler) rollbackDataplane(ctx context.Context, record StateRecord, 
 		} else if err := r.backend.Apply(ctx, program.Script); err != nil {
 			rollbackErrors = append(rollbackErrors, fmt.Errorf("apply nft rollback: %w", err))
 		}
-	} else if err := r.backend.Apply(ctx, "delete table inet flux\n"); err != nil {
+	} else if err := r.backend.Apply(ctx, "delete table inet l4way\n"); err != nil {
 		rollbackErrors = append(rollbackErrors, fmt.Errorf("remove first-generation nft table: %w", err))
 	}
 	if r.tcCompiler != nil && r.tcBackend != nil {

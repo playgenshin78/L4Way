@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"flux.local/flux/internal/spec"
+	"l4way.local/l4way/internal/spec"
 )
 
 var (

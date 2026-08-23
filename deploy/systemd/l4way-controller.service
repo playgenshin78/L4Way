@@ -1,0 +1,55 @@
+[Unit]
+Description=L4Way single-controller service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=l4way-controller
+Group=l4way-controller
+UMask=0077
+EnvironmentFile=/etc/l4way-controller/l4way-controller.env
+StateDirectory=l4way-controller
+RuntimeDirectory=l4way-controller
+WorkingDirectory=/var/lib/l4way-controller
+ExecStart=/usr/local/bin/l4way-controller serve \
+  --database=/var/lib/l4way-controller/l4way.db \
+  --controller-key=/var/lib/l4way-controller/controller-noise.key \
+  --lock-file=/run/l4way-controller/controller.lock \
+  --enroll-address=${L4WAY_ENROLL_ADDRESS} \
+  --control-address=${L4WAY_CONTROL_ADDRESS} \
+  --public-enroll-address=${L4WAY_PUBLIC_ENROLL_ADDRESS} \
+  --public-control-address=${L4WAY_PUBLIC_CONTROL_ADDRESS} \
+  --node-installer-url=${L4WAY_NODE_INSTALLER_URL} \
+  --node-release-url=${L4WAY_NODE_RELEASE_URL} \
+  --node-release-signing-public-key=${L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY} \
+  --management-address=127.0.0.1:8080 \
+  --management-cookie-secure=${L4WAY_MANAGEMENT_COOKIE_SECURE} \
+  --management-session-ttl=${L4WAY_MANAGEMENT_SESSION_TTL} \
+  --management-plan-id=${L4WAY_MANAGEMENT_PLAN_ID} \
+  --management-backup-directory=/var/lib/l4way-controller/backups \
+  --web-root=${L4WAY_WEB_ROOT} \
+  --snapshot-poll-interval=${L4WAY_SNAPSHOT_POLL_INTERVAL} \
+  --ping-interval=${L4WAY_PING_INTERVAL} \
+  --auth-check-interval=${L4WAY_AUTH_CHECK_INTERVAL} \
+  --heartbeat-timeout=${L4WAY_HEARTBEAT_TIMEOUT}
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectKernelModules=true
+ProtectKernelTunables=true
+LockPersonality=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/l4way-controller /run/l4way-controller
+
+[Install]
+WantedBy=multi-user.target
