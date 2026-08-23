@@ -1,0 +1,404 @@
+import { ArrowLeft, Cable, Info, KeyRound, ShieldAlert } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router";
+
+import { ErrorState } from "@/components/shared/error-state";
+import { PageHeader } from "@/components/shared/page-header";
+import { TenantStatusBadge } from "@/components/shared/status-badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { ApiError } from "@/lib/api/client";
+import type { TenantPolicy } from "@/lib/api/types";
+import { formatDateTime } from "@/lib/utils";
+import { useLines } from "@/features/tunnels/hooks";
+import { useTenant, useTenantPolicy, useUpdateTenant, useUpdateTenantPolicy } from "./hooks";
+import { ResetTenantPasswordDialog } from "./reset-tenant-password-dialog";
+
+const BPS_PER_MBPS = 1_000_000;
+const BYTES_PER_GB = 2 ** 30;
+
+function isIPv4CIDR(value: string) {
+  const [address, prefixLength, ...rest] = value.split("/");
+  if (rest.length !== 0 || !address || !/^(?:0|[1-9]\d*)$/.test(prefixLength ?? "")) return false;
+  const octets = address.split(".");
+  return octets.length === 4 && Number(prefixLength) <= 32 && octets.every((octet) => /^(?:0|[1-9]\d*)$/.test(octet) && Number(octet) <= 255);
+}
+
+function parseCidrs(text: string): string[] {
+  return text
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function invalidCidrLines(text: string): string[] {
+  return parseCidrs(text).filter((value) => !isIPv4CIDR(value));
+}
+
+export function TenantDetailPage() {
+  const { id = "" } = useParams();
+  const tenantQuery = useTenant(id);
+  const policyQuery = useTenantPolicy(id);
+  const updatePolicy = useUpdateTenantPolicy(id);
+  const updateTenant = useUpdateTenant(id);
+  const linesQuery = useLines();
+
+  const tenant = tenantQuery.data;
+
+  const [draft, setDraft] = useState<TenantPolicy | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
+
+  useEffect(() => {
+    if (policyQuery.data) setDraft(policyQuery.data.policy);
+  }, [policyQuery.data]);
+
+  const dirty = useMemo(
+    () => draft !== null && policyQuery.data !== undefined && JSON.stringify(draft) !== JSON.stringify(policyQuery.data.policy),
+    [draft, policyQuery.data],
+  );
+
+  if (policyQuery.isPending || tenantQuery.isPending) {
+    return (
+      <div className="space-y-4" aria-busy="true">
+        <Skeleton className="h-8 w-48" />
+        <Skeleton className="h-64 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+
+  if (policyQuery.isError || tenantQuery.isError || !draft || !tenant) {
+    return <ErrorState error={policyQuery.error ?? tenantQuery.error} onRetry={() => {
+      void policyQuery.refetch();
+      void tenantQuery.refetch();
+    }} />;
+  }
+
+  const patch = (p: Partial<TenantPolicy>) => {
+    setDraft((d) => (d ? { ...d, ...p } : d));
+    setSaveError(null);
+  };
+
+  function toggle<T>(list: T[], value: T, on: boolean): T[] {
+    return on ? [...new Set([...list, value])] : list.filter((v) => v !== value);
+  }
+
+  const deniedCidrText = draft.denied_target_cidrs.join("\n");
+  const badDenied = invalidCidrLines(deniedCidrText);
+  const assignedLines = (linesQuery.data ?? []).filter((line) => line.tenant_ids?.includes(tenant.id));
+
+  async function save() {
+    if (!draft || !policyQuery.data) return;
+    setSaveError(null);
+    try {
+      await updatePolicy.mutateAsync({ resource_version: policyQuery.data.resource_version, policy: draft });
+    } catch (e) {
+      if (e instanceof ApiError && e.isConflict) {
+        setSaveError("数据已变化，请刷新后再编辑。");
+      } else {
+        setSaveError(e instanceof ApiError ? e.message : "保存失败，请稍后重试");
+      }
+    }
+  }
+
+  return (
+    <div>
+      <div className="mb-4">
+        <Button asChild variant="ghost" size="sm" className="-ml-2">
+          <Link to="/tenants">
+            <ArrowLeft aria-hidden />
+            返回租户列表
+          </Link>
+        </Button>
+      </div>
+
+      <PageHeader
+        title={tenant.display_name}
+        description={`@${tenant.username} · 创建于 ${formatDateTime(tenant.created_at)}`}
+        actions={<TenantStatusBadge status={tenant.status} />}
+      />
+
+      {saveError ? (
+        <p role="alert" className="mb-4 flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {saveError}
+          <Button variant="outline" size="sm" onClick={() => policyQuery.refetch()}>
+            刷新数据
+          </Button>
+        </p>
+      ) : null}
+
+      <div className="mb-4 flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-xs leading-5 text-muted-foreground">
+        <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
+        <p className="min-w-0">禁用账号、账号到期或收紧权限时，不再符合要求的转发会自动暂停；放宽权限后需由租户手动恢复。</p>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>账号</CardTitle>
+              <CardDescription>账号状态和有效期的修改会立即生效</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <Label htmlFor="tenant-enabled" className="text-sm font-medium">
+                    启用账号
+                  </Label>
+                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">禁用后该租户无法登录，现有转发会自动暂停</p>
+                </div>
+                <Switch
+                  id="tenant-enabled"
+                  checked={tenant.status === "active"}
+                  disabled={updateTenant.isPending}
+                  onCheckedChange={(v) =>
+                    updateTenant.mutate({ status: v ? "active" : "disabled", resource_version: tenant.resource_version })
+                  }
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tenant-expires">账号有效期</Label>
+                <p className="text-xs leading-5 text-muted-foreground">留空表示长期有效</p>
+                <div className="flex gap-2">
+                  <Input
+                    id="tenant-expires"
+                    type="date"
+                    value={tenant.expires_at ? tenant.expires_at.slice(0, 10) : ""}
+                    disabled={updateTenant.isPending}
+                    onChange={(e) =>
+                      updateTenant.mutate({
+                        expires_at: e.target.value ? new Date(`${e.target.value}T23:59:59`).toISOString() : null,
+                        resource_version: tenant.resource_version,
+                      })
+                    }
+                  />
+                </div>
+              </div>
+              <div className="border-t pt-4">
+                <Button type="button" variant="outline" size="sm" onClick={() => setResetPasswordOpen(true)}>
+                  <KeyRound aria-hidden />
+                  重置登录密码
+                </Button>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">新密码会立即生效，请通过安全渠道发送给租户。</p>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2"><Cable className="size-4 text-primary" aria-hidden />已分配线路</CardTitle>
+              <CardDescription>租户只能在这些允许新建的线路上创建转发。</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {linesQuery.isPending ? <Skeleton className="h-10 w-full" /> : linesQuery.isError ? (
+                <p className="text-sm text-muted-foreground">线路列表暂时无法读取。请稍后重试。</p>
+              ) : assignedLines.length ? (
+                <div className="space-y-2">
+                  {assignedLines.map((line) => (
+                    <div key={line.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
+                      <span className="min-w-0 truncate font-medium">{line.name}</span>
+                      <span className={line.allow_new_forwards ? "shrink-0 text-xs text-success" : "shrink-0 text-xs text-muted-foreground"}>
+                        {line.allow_new_forwards ? "可新建" : "暂停新建"}
+                      </span>
+                    </div>
+                  ))}
+                  <Button asChild variant="link" size="sm" className="-ml-3 mt-1 px-3"><Link to="/lines">管理线路分配</Link></Button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-sm leading-6 text-muted-foreground">尚未分配线路。租户无法创建转发，但已有转发不会因此改变。</p>
+                  <Button asChild variant="outline" size="sm"><Link to="/lines">前往分配线路</Link></Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+        </div>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>可用协议</CardTitle>
+              <CardDescription>线路决定连接地址和路径；这里仅限制租户可以创建的协议。</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium">允许的协议</legend>
+                <div className="flex gap-4">
+                  {(["tcp", "udp"] as const).map((p) => (
+                    <label key={p} className="flex cursor-pointer items-center gap-2 text-sm uppercase">
+                      <Checkbox
+                        checked={draft.allowed_protocols.includes(p)}
+                        onCheckedChange={(v) => patch({ allowed_protocols: toggle(draft.allowed_protocols, p, v === true) })}
+                        aria-label={`协议 ${p}`}
+                      />
+                      {p}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>限额</CardTitle>
+              <CardDescription>流量和带宽限制对该账号下全部转发生效；流量始终按两个方向之和计费。</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="max-forwards">可创建转发数上限（条）</Label>
+                  <Input
+                    id="max-forwards"
+                    type="number"
+                    min={0}
+                    max={1_000_000}
+                    value={draft.max_forwards === 0 ? "" : draft.max_forwards}
+                    placeholder="不限"
+                    onChange={(e) => patch({ max_forwards: e.target.value === "" ? 0 : Number(e.target.value) })}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="quota-mode">流量额度周期</Label>
+                  <Select
+                    value={draft.traffic_quota_mode}
+                    onValueChange={(value) => {
+                      const mode = value as TenantPolicy["traffic_quota_mode"];
+                      patch({
+                        traffic_quota_mode: mode,
+                        traffic_quota_bytes: mode === "unlimited" ? null : draft.traffic_quota_bytes ?? 100 * BYTES_PER_GB,
+                      });
+                    }}
+                  >
+                    <SelectTrigger id="quota-mode"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="monthly">每自然月</SelectItem>
+                      <SelectItem value="lifetime">累计总额</SelectItem>
+                      <SelectItem value="unlimited">不限</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="quota-gb">{draft.traffic_quota_mode === "monthly" ? "每月额度（GB）" : "累计额度（GB）"}</Label>
+                  <Input
+                    id="quota-gb"
+                    type="number"
+                    min={1}
+                    disabled={draft.traffic_quota_mode === "unlimited"}
+                    value={draft.traffic_quota_bytes !== null ? Math.round(draft.traffic_quota_bytes / BYTES_PER_GB) : ""}
+                    onChange={(e) =>
+                      patch({ traffic_quota_bytes: e.target.value === "" ? null : Number(e.target.value) * BYTES_PER_GB })
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ingress-rate">入口带宽上限（Mbps）</Label>
+                  <Input
+                    id="ingress-rate"
+                    type="number"
+                    min={1}
+                    value={draft.ingress_rate_limit_bps !== null ? draft.ingress_rate_limit_bps / BPS_PER_MBPS : ""}
+                    onChange={(e) =>
+                      patch({ ingress_rate_limit_bps: e.target.value === "" ? null : Number(e.target.value) * BPS_PER_MBPS })
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="egress-rate">出口带宽上限（Mbps）</Label>
+                  <Input
+                    id="egress-rate"
+                    type="number"
+                    min={1}
+                    value={draft.egress_rate_limit_bps !== null ? draft.egress_rate_limit_bps / BPS_PER_MBPS : ""}
+                    onChange={(e) =>
+                      patch({ egress_rate_limit_bps: e.target.value === "" ? null : Number(e.target.value) * BPS_PER_MBPS })
+                    }
+                  />
+                </div>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {draft.traffic_quota_mode === "monthly"
+                  ? "每月按 UTC 自然月重新计算；额度达到后，该账号下的转发会暂停并在下月自动恢复。"
+                  : draft.traffic_quota_mode === "lifetime"
+                    ? "累计额度不会自动重置；达到后需要管理员确认后恢复转发。"
+                    : "不限流量；系统仍完整记录客户端→目标与目标→客户端两个方向。"}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>目标地址限制</CardTitle>
+              <CardDescription>默认允许公网 IPv4；内网访问需要单独授权，禁止网段始终优先。</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3">
+                <Checkbox
+                  checked={draft.allow_private_targets}
+                  onCheckedChange={(checked) => patch({ allow_private_targets: checked === true })}
+                  aria-label="允许访问内网目标"
+                />
+                <span className="space-y-1">
+                  <span className="block text-sm font-medium">允许访问内网目标</span>
+                  <span className="block text-xs leading-5 text-muted-foreground">
+                    仅在该租户确实需要访问 10/8、172.16/12 或 192.168/16 服务时开启。
+                  </span>
+                </span>
+              </label>
+              <div className="space-y-1.5">
+                <Label htmlFor="denied-cidrs">禁止的目标网段</Label>
+                <Textarea
+                  id="denied-cidrs"
+                  value={deniedCidrText}
+                  onChange={(e) => patch({ denied_target_cidrs: parseCidrs(e.target.value) })}
+                  rows={3}
+                  className="font-mono text-xs"
+                  placeholder={"10.255.0.0/16"}
+                />
+                {badDenied.length > 0 ? <p className="text-xs text-destructive">格式不正确：{badDenied.join("、")}</p> : null}
+              </div>
+              <p className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
+                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
+                平台始终阻止回环、链路本地、多播和保留地址；禁止网段留空表示不再追加黑名单。
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      <div className="sticky bottom-4 mt-6 flex justify-end">
+        <div className="flex items-center gap-2 rounded-xl border bg-card p-2 shadow-lift">
+          {dirty ? <span className="px-2 text-xs text-muted-foreground">有未保存的修改</span> : null}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!dirty || updatePolicy.isPending}
+            onClick={() => {
+              setDraft(policyQuery.data.policy);
+              setSaveError(null);
+            }}
+          >
+            放弃修改
+          </Button>
+          <Button
+            size="sm"
+            disabled={!dirty || badDenied.length > 0 || updatePolicy.isPending}
+            onClick={save}
+          >
+            {updatePolicy.isPending ? "保存中…" : "保存设置"}
+          </Button>
+        </div>
+      </div>
+      <ResetTenantPasswordDialog tenant={tenant} open={resetPasswordOpen} onOpenChange={setResetPasswordOpen} />
+    </div>
+  );
+}

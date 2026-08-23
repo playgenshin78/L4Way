@@ -1,0 +1,142 @@
+name: Prepare release draft
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Build, verify, and prepare draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Derive release version
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [[ "${version}" =~ ^[A-Za-z0-9._-]+$ ]]
+          printf 'value=%s\n' "${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Load release signing identity
+        shell: bash
+        env:
+          SIGNING_IDENTITY_B64: ${{ secrets.L4WAY_RELEASE_SIGNING_CONTROLLER_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          [[ -n "${SIGNING_IDENTITY_B64}" ]] || {
+            echo "Repository secret L4WAY_RELEASE_SIGNING_CONTROLLER_KEY_B64 is required" >&2
+            exit 2
+          }
+          umask 077
+          signing_identity="${RUNNER_TEMP}/l4way-release-signing-identity.json"
+          printf '%s' "${SIGNING_IDENTITY_B64}" | base64 --decode > "${signing_identity}"
+          [[ -s "${signing_identity}" ]]
+          printf 'L4WAY_RELEASE_SIGNING_CONTROLLER_KEY=%s\n' "${signing_identity}" >> "${GITHUB_ENV}"
+
+      - name: Build and test Linux release
+        env:
+          L4WAY_REQUIRE_RELEASE_SIGNATURE: "1"
+        run: bash hack/build-release.sh "${{ steps.version.outputs.value }}"
+
+      - name: Verify release asset set
+        shell: bash
+        env:
+          EXPECTED_SIGNING_PUBLIC_KEY: ${{ vars.L4WAY_RELEASE_SIGNING_PUBLIC_KEY }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          [[ "${EXPECTED_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] || {
+            echo "Repository variable L4WAY_RELEASE_SIGNING_PUBLIC_KEY is required and must be a base64 Ed25519 public key" >&2
+            exit 2
+          }
+          archive="dist/l4way-${VERSION}.tar.gz"
+          for asset in \
+            "${archive}" \
+            "${archive}.sha256" \
+            "${archive}.sha256.sig" \
+            "${archive}.sha256.pub" \
+            "dist/install.sh"; do
+            [[ -s "${asset}" ]] || {
+              echo "Required release asset is missing or empty: ${asset}" >&2
+              exit 1
+            }
+          done
+          (cd dist && sha256sum --check "l4way-${VERSION}.tar.gz.sha256")
+          actual_signing_public_key="$(tr -d '\r\n' < "${archive}.sha256.pub")"
+          [[ "${actual_signing_public_key}" == "${EXPECTED_SIGNING_PUBLIC_KEY}" ]] || {
+            echo "Release signing key does not match L4WAY_RELEASE_SIGNING_PUBLIC_KEY; refusing an implicit key rotation" >&2
+            exit 1
+          }
+          installer_signing_public_key="$(sed -nE 's/^DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="([^"]+)"$/\1/p' dist/install.sh)"
+          [[ "${installer_signing_public_key}" == "${EXPECTED_SIGNING_PUBLIC_KEY}" ]] || {
+            echo "Installer pinned key does not match L4WAY_RELEASE_SIGNING_PUBLIC_KEY" >&2
+            exit 1
+          }
+
+      - name: Create stable asset aliases
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          archive="dist/l4way-${VERSION}.tar.gz"
+          cp "${archive}" dist/l4way-linux.tar.gz
+          (cd dist && sha256sum l4way-linux.tar.gz > l4way-linux.tar.gz.sha256)
+          cp "${archive}.sha256.sig" dist/l4way-linux.tar.gz.sha256.sig
+          cp "${archive}.sha256.pub" dist/l4way-linux.tar.gz.sha256.pub
+
+      - name: Create release draft and upload files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          release_flags=()
+          release_notes="L4Way Linux 正式发行版：Controller、Agent、Web 控制台与签名安装/升级链路。"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            release_flags+=(--prerelease)
+            release_notes="L4Way Linux 发布候选版，用于生产前验证。"
+          fi
+          gh release create "${TAG}" \
+            "dist/l4way-${VERSION}.tar.gz" \
+            "dist/l4way-${VERSION}.tar.gz.sha256" \
+            "dist/l4way-${VERSION}.tar.gz.sha256.sig" \
+            "dist/l4way-${VERSION}.tar.gz.sha256.pub" \
+            "dist/l4way-linux.tar.gz" \
+            "dist/l4way-linux.tar.gz.sha256" \
+            "dist/l4way-linux.tar.gz.sha256.sig" \
+            "dist/l4way-linux.tar.gz.sha256.pub" \
+            "dist/install.sh#install.sh" \
+            --draft \
+            --title "L4Way ${TAG}" \
+            --notes "${release_notes}" \
+            "${release_flags[@]}"
