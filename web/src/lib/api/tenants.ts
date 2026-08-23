@@ -3,6 +3,7 @@ import type {
   Paginated,
   Tenant,
   TenantCreateInput,
+  TenantPasswordResetInput,
   TenantPolicyResponse,
   TenantPolicyUpdate,
   TenantUpdateInput,
@@ -23,18 +24,21 @@ interface RawTenant {
 interface RawPolicy {
   tenant_id: string;
   resource_version: number;
-  allowed_ingress_nodes: string[] | null;
-  allowed_exit_nodes: string[] | null;
-  allowed_listen_ips: string[] | null;
-  allowed_port_ranges: TenantPolicyResponse["policy"]["allowed_port_ranges"] | null;
   allowed_protocols: TenantPolicyResponse["policy"]["allowed_protocols"] | null;
-  allow_via_exit: boolean | null;
   max_forwards: number | null;
   ingress_rate_limit_bps: number | null;
   egress_rate_limit_bps: number | null;
   traffic_quota_bytes: number | null;
-  allowed_target_cidrs: string[] | null;
+  traffic_quota_mode?: TenantPolicyResponse["policy"]["traffic_quota_mode"] | null;
+  allow_private_targets?: boolean | null;
   denied_target_cidrs: string[] | null;
+}
+
+function quotaMode(raw: RawPolicy): TenantPolicyResponse["policy"]["traffic_quota_mode"] {
+  if (raw.traffic_quota_mode === "unlimited" || raw.traffic_quota_mode === "lifetime" || raw.traffic_quota_mode === "monthly") {
+    return raw.traffic_quota_mode;
+  }
+  return raw.traffic_quota_bytes ? "lifetime" : "unlimited";
 }
 
 function toTenant(raw: RawTenant): Tenant {
@@ -55,17 +59,13 @@ function toPolicy(raw: RawPolicy): TenantPolicyResponse {
     tenant_id: raw.tenant_id,
     resource_version: raw.resource_version,
     policy: {
-      allowed_ingress_nodes: raw.allowed_ingress_nodes ?? [],
-      allowed_exit_nodes: raw.allowed_exit_nodes ?? [],
-      allowed_listen_ips: raw.allowed_listen_ips ?? [],
-      allowed_port_ranges: raw.allowed_port_ranges ?? [],
       allowed_protocols: raw.allowed_protocols ?? [],
-      allow_via_exit: raw.allow_via_exit ?? false,
       max_forwards: raw.max_forwards ?? 0,
       ingress_rate_limit_bps: raw.ingress_rate_limit_bps || null,
       egress_rate_limit_bps: raw.egress_rate_limit_bps || null,
       traffic_quota_bytes: raw.traffic_quota_bytes || null,
-      allowed_target_cidrs: raw.allowed_target_cidrs ?? [],
+      traffic_quota_mode: quotaMode(raw),
+      allow_private_targets: raw.allow_private_targets ?? false,
       denied_target_cidrs: raw.denied_target_cidrs ?? [],
     },
   };
@@ -78,14 +78,35 @@ function fromPolicy(resourceVersion: number, policy: TenantPolicyResponse["polic
     ingress_rate_limit_bps: policy.ingress_rate_limit_bps ?? 0,
     egress_rate_limit_bps: policy.egress_rate_limit_bps ?? 0,
     traffic_quota_bytes: policy.traffic_quota_bytes ?? 0,
+    traffic_quota_mode: policy.traffic_quota_mode,
   };
 }
 
-export async function listTenants(): Promise<Paginated<Tenant>> {
-  if (apiConfig.USE_MOCK) return request<Paginated<Tenant>>("/tenants");
-  const raw = await request<{ items: RawTenant[]; total?: number }>("/tenants?limit=200");
+export interface TenantListQuery {
+  page?: number;
+  page_size?: number;
+}
+
+export async function listTenants(query: TenantListQuery = {}): Promise<Paginated<Tenant>> {
+  const page = Math.max(1, Math.floor(query.page ?? 1));
+  const pageSize = Math.min(200, Math.max(1, Math.floor(query.page_size ?? 20)));
+  if (apiConfig.USE_MOCK) {
+    return request<Paginated<Tenant>>(`/tenants?page=${page}&page_size=${pageSize}`);
+  }
+  const offset = (page - 1) * pageSize;
+  const raw = await request<{ items: RawTenant[]; total?: number }>(`/tenants?limit=${pageSize}&offset=${offset}`);
   const items = raw.items.map(toTenant);
-  return { items, total: raw.total ?? items.length, page: 1, page_size: 200 };
+  return { items, total: raw.total ?? offset + items.length, page, page_size: pageSize };
+}
+
+export async function listAllTenants(): Promise<Tenant[]> {
+  const first = await listTenants({ page: 1, page_size: 200 });
+  const pageCount = Math.ceil(first.total / first.page_size);
+  if (pageCount <= 1) return first.items;
+  const remaining = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) => listTenants({ page: index + 2, page_size: first.page_size })),
+  );
+  return [first, ...remaining].flatMap((page) => page.items);
 }
 
 export async function getTenant(id: string) {
@@ -106,6 +127,10 @@ export async function createTenant(input: TenantCreateInput, idempotencyKey = ma
 
 export async function updateTenant(id: string, input: TenantUpdateInput) {
   return toTenant(await request<RawTenant>(`/tenants/${id}`, { method: "PATCH", body: input }));
+}
+
+export async function resetTenantPassword(id: string, input: TenantPasswordResetInput) {
+  return request<void>(`/tenants/${id}/password-reset`, { method: "POST", body: input });
 }
 
 export async function getTenantPolicy(id: string) {

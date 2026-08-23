@@ -1,6 +1,6 @@
-import { ArrowLeft, Info, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import { ArrowLeft, Cable, Info, KeyRound, ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router";
 
 import { ErrorState } from "@/components/shared/error-state";
 import { PageHeader } from "@/components/shared/page-header";
@@ -10,18 +10,26 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
 import type { TenantPolicy } from "@/lib/api/types";
-import { useNodes } from "@/features/nodes/hooks";
 import { formatDateTime } from "@/lib/utils";
+import { useLines } from "@/features/tunnels/hooks";
 import { useTenant, useTenantPolicy, useUpdateTenant, useUpdateTenantPolicy } from "./hooks";
+import { ResetTenantPasswordDialog } from "./reset-tenant-password-dialog";
 
-const CIDR_RE = /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
 const BPS_PER_MBPS = 1_000_000;
 const BYTES_PER_GB = 2 ** 30;
+
+function isIPv4CIDR(value: string) {
+  const [address, prefixLength, ...rest] = value.split("/");
+  if (rest.length !== 0 || !address || !/^(?:0|[1-9]\d*)$/.test(prefixLength ?? "")) return false;
+  const octets = address.split(".");
+  return octets.length === 4 && Number(prefixLength) <= 32 && octets.every((octet) => /^(?:0|[1-9]\d*)$/.test(octet) && Number(octet) <= 255);
+}
 
 function parseCidrs(text: string): string[] {
   return text
@@ -31,21 +39,22 @@ function parseCidrs(text: string): string[] {
 }
 
 function invalidCidrLines(text: string): string[] {
-  return parseCidrs(text).filter((s) => !CIDR_RE.test(s));
+  return parseCidrs(text).filter((value) => !isIPv4CIDR(value));
 }
 
 export function TenantDetailPage() {
   const { id = "" } = useParams();
   const tenantQuery = useTenant(id);
-  const nodes = useNodes();
   const policyQuery = useTenantPolicy(id);
   const updatePolicy = useUpdateTenantPolicy(id);
   const updateTenant = useUpdateTenant(id);
+  const linesQuery = useLines();
 
   const tenant = tenantQuery.data;
 
   const [draft, setDraft] = useState<TenantPolicy | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [resetPasswordOpen, setResetPasswordOpen] = useState(false);
 
   useEffect(() => {
     if (policyQuery.data) setDraft(policyQuery.data.policy);
@@ -82,14 +91,9 @@ export function TenantDetailPage() {
     return on ? [...new Set([...list, value])] : list.filter((v) => v !== value);
   }
 
-  const allowedCidrText = draft.allowed_target_cidrs.join("\n");
   const deniedCidrText = draft.denied_target_cidrs.join("\n");
-  const badAllowed = invalidCidrLines(allowedCidrText);
   const badDenied = invalidCidrLines(deniedCidrText);
-
-  const invalidRanges = draft.allowed_port_ranges.some(
-    (r) => !Number.isInteger(r.start) || !Number.isInteger(r.end) || r.start < 1 || r.end > 65535 || r.start > r.end,
-  );
+  const assignedLines = (linesQuery.data ?? []).filter((line) => line.tenant_ids?.includes(tenant.id));
 
   async function save() {
     if (!draft || !policyQuery.data) return;
@@ -178,137 +182,52 @@ export function TenantDetailPage() {
                   />
                 </div>
               </div>
+              <div className="border-t pt-4">
+                <Button type="button" variant="outline" size="sm" onClick={() => setResetPasswordOpen(true)}>
+                  <KeyRound aria-hidden />
+                  重置登录密码
+                </Button>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">新密码会立即生效，请通过安全渠道发送给租户。</p>
+              </div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>节点与监听</CardTitle>
-              <CardDescription>设置租户可用的入口节点、出口节点、监听地址和端口范围</CardDescription>
+              <CardTitle className="flex items-center gap-2"><Cable className="size-4 text-primary" aria-hidden />已分配线路</CardTitle>
+              <CardDescription>租户只能在这些允许新建的线路上创建转发。</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5">
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium">可用入口节点</legend>
+            <CardContent>
+              {linesQuery.isPending ? <Skeleton className="h-10 w-full" /> : linesQuery.isError ? (
+                <p className="text-sm text-muted-foreground">线路列表暂时无法读取。请稍后重试。</p>
+              ) : assignedLines.length ? (
                 <div className="space-y-2">
-                  {(nodes.data?.items ?? [])
-                    .filter((n) => n.status !== "revoked")
-                    .map((n) => (
-                      <label key={n.id} className="flex cursor-pointer items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={draft.allowed_ingress_nodes.includes(n.id)}
-                          onCheckedChange={(v) => patch({ allowed_ingress_nodes: toggle(draft.allowed_ingress_nodes, n.id, v === true) })}
-                          aria-label={`入口节点 ${n.id}`}
-                        />
-                        <span className="font-mono text-xs">{n.id}</span>
-                        <span className="text-xs text-muted-foreground">（{n.listen_ips.join("、") || "无可用地址"}）</span>
-                      </label>
-                    ))}
-                </div>
-              </fieldset>
-
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium">可用出口节点</legend>
-                <div className="space-y-2">
-                  {(nodes.data?.items ?? [])
-                    .filter((n) => n.status !== "revoked")
-                    .map((n) => (
-                      <label key={n.id} className="flex cursor-pointer items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={draft.allowed_exit_nodes.includes(n.id)}
-                          onCheckedChange={(v) => patch({ allowed_exit_nodes: toggle(draft.allowed_exit_nodes, n.id, v === true) })}
-                          aria-label={`出口节点 ${n.id}`}
-                        />
-                        <span className="font-mono text-xs">{n.id}</span>
-                      </label>
-                    ))}
-                </div>
-              </fieldset>
-
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium">可监听地址</legend>
-                <div className="flex flex-wrap gap-x-4 gap-y-2">
-                  {(nodes.data?.items ?? [])
-                    .filter((n) => draft.allowed_ingress_nodes.includes(n.id))
-                    .flatMap((n) => n.listen_ips)
-                    .map((ip) => (
-                      <label key={ip} className="flex cursor-pointer items-center gap-2 font-mono text-sm">
-                        <Checkbox
-                          checked={draft.allowed_listen_ips.includes(ip)}
-                          onCheckedChange={(v) => patch({ allowed_listen_ips: toggle(draft.allowed_listen_ips, ip, v === true) })}
-                        aria-label={`监听地址 ${ip}`}
-                        />
-                        {ip}
-                      </label>
-                    ))}
-                  {draft.allowed_ingress_nodes.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">先选择入口节点</p>
-                  ) : null}
-                </div>
-              </fieldset>
-
-              <fieldset>
-                <legend className="mb-2 text-sm font-medium">可用端口范围</legend>
-                <div className="space-y-2">
-                  {draft.allowed_port_ranges.map((r, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <Input
-                        type="number"
-                        value={r.start}
-                        min={1}
-                        max={65535}
-                        aria-label={`端口范围 ${i + 1} 起始`}
-                        className="w-28"
-                        onChange={(e) => {
-                          const next = [...draft.allowed_port_ranges];
-                          next[i] = { ...r, start: Number(e.target.value) };
-                          patch({ allowed_port_ranges: next });
-                        }}
-                      />
-                      <span className="text-muted-foreground">–</span>
-                      <Input
-                        type="number"
-                        value={r.end}
-                        min={1}
-                        max={65535}
-                        aria-label={`端口范围 ${i + 1} 结束`}
-                        className="w-28"
-                        onChange={(e) => {
-                          const next = [...draft.allowed_port_ranges];
-                          next[i] = { ...r, end: Number(e.target.value) };
-                          patch({ allowed_port_ranges: next });
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`删除端口范围 ${i + 1}`}
-                        onClick={() => patch({ allowed_port_ranges: draft.allowed_port_ranges.filter((_, j) => j !== i) })}
-                      >
-                        <Trash2 aria-hidden />
-                      </Button>
+                  {assignedLines.map((line) => (
+                    <div key={line.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
+                      <span className="min-w-0 truncate font-medium">{line.name}</span>
+                      <span className={line.allow_new_forwards ? "shrink-0 text-xs text-success" : "shrink-0 text-xs text-muted-foreground"}>
+                        {line.allow_new_forwards ? "可新建" : "暂停新建"}
+                      </span>
                     </div>
                   ))}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => patch({ allowed_port_ranges: [...draft.allowed_port_ranges, { start: 30000, end: 30100 }] })}
-                  >
-                    <Plus aria-hidden />
-                    添加范围
-                  </Button>
-                  {invalidRanges ? <p className="text-xs text-destructive">端口范围需在 1-65535 内且起始不大于结束</p> : null}
+                  <Button asChild variant="link" size="sm" className="-ml-3 mt-1 px-3"><Link to="/lines">管理线路分配</Link></Button>
                 </div>
-              </fieldset>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-sm leading-6 text-muted-foreground">尚未分配线路。租户无法创建转发，但已有转发不会因此改变。</p>
+                  <Button asChild variant="outline" size="sm"><Link to="/lines">前往分配线路</Link></Button>
+                </div>
+              )}
             </CardContent>
           </Card>
+
         </div>
 
         <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>协议与转发类型</CardTitle>
+              <CardTitle>可用协议</CardTitle>
+              <CardDescription>线路决定连接地址和路径；这里仅限制租户可以创建的协议。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <fieldset>
@@ -326,45 +245,55 @@ export function TenantDetailPage() {
                   ))}
                 </div>
               </fieldset>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <Label htmlFor="allow-via-exit" className="text-sm font-medium">
-                    允许隧道转发
-                  </Label>
-                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">开启后，租户可以通过另一台节点转发到目标</p>
-                </div>
-                <Switch
-                  id="allow-via-exit"
-                  checked={draft.allow_via_exit}
-                  onCheckedChange={(v) => patch({ allow_via_exit: v })}
-                />
-              </div>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>限额</CardTitle>
-              <CardDescription>留空表示不限制</CardDescription>
+              <CardDescription>流量和带宽限制对该账号下全部转发生效；流量始终按两个方向之和计费。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="max-forwards">转发数量上限（条）</Label>
+                  <Label htmlFor="max-forwards">可创建转发数上限（条）</Label>
                   <Input
                     id="max-forwards"
                     type="number"
                     min={0}
-                    value={draft.max_forwards}
-                    onChange={(e) => patch({ max_forwards: Number(e.target.value) })}
+                    max={1_000_000}
+                    value={draft.max_forwards === 0 ? "" : draft.max_forwards}
+                    placeholder="不限"
+                    onChange={(e) => patch({ max_forwards: e.target.value === "" ? 0 : Number(e.target.value) })}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="quota-gb">流量配额（GB）</Label>
+                  <Label htmlFor="quota-mode">流量额度周期</Label>
+                  <Select
+                    value={draft.traffic_quota_mode}
+                    onValueChange={(value) => {
+                      const mode = value as TenantPolicy["traffic_quota_mode"];
+                      patch({
+                        traffic_quota_mode: mode,
+                        traffic_quota_bytes: mode === "unlimited" ? null : draft.traffic_quota_bytes ?? 100 * BYTES_PER_GB,
+                      });
+                    }}
+                  >
+                    <SelectTrigger id="quota-mode"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="monthly">每自然月</SelectItem>
+                      <SelectItem value="lifetime">累计总额</SelectItem>
+                      <SelectItem value="unlimited">不限</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="quota-gb">{draft.traffic_quota_mode === "monthly" ? "每月额度（GB）" : "累计额度（GB）"}</Label>
                   <Input
                     id="quota-gb"
                     type="number"
                     min={1}
+                    disabled={draft.traffic_quota_mode === "unlimited"}
                     value={draft.traffic_quota_bytes !== null ? Math.round(draft.traffic_quota_bytes / BYTES_PER_GB) : ""}
                     onChange={(e) =>
                       patch({ traffic_quota_bytes: e.target.value === "" ? null : Number(e.target.value) * BYTES_PER_GB })
@@ -396,29 +325,37 @@ export function TenantDetailPage() {
                   />
                 </div>
               </div>
+              <p className="text-xs leading-5 text-muted-foreground">
+                {draft.traffic_quota_mode === "monthly"
+                  ? "每月按 UTC 自然月重新计算；额度达到后，该账号下的转发会暂停并在下月自动恢复。"
+                  : draft.traffic_quota_mode === "lifetime"
+                    ? "累计额度不会自动重置；达到后需要管理员确认后恢复转发。"
+                    : "不限流量；系统仍完整记录客户端→目标与目标→客户端两个方向。"}
+              </p>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader className="pb-3">
-              <CardTitle>目标网段</CardTitle>
-              <CardDescription>每行填写一个网段，例如 10.0.0.0/8</CardDescription>
+              <CardTitle>目标地址限制</CardTitle>
+              <CardDescription>默认允许公网 IPv4；内网访问需要单独授权，禁止网段始终优先。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="allowed-cidrs">允许的目标网段</Label>
-                <Textarea
-                  id="allowed-cidrs"
-                  value={allowedCidrText}
-                  onChange={(e) => patch({ allowed_target_cidrs: parseCidrs(e.target.value) })}
-                  rows={3}
-                  className="font-mono text-xs"
-                  placeholder={"10.0.0.0/8\n192.168.0.0/16"}
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3">
+                <Checkbox
+                  checked={draft.allow_private_targets}
+                  onCheckedChange={(checked) => patch({ allow_private_targets: checked === true })}
+                  aria-label="允许访问内网目标"
                 />
-                {badAllowed.length > 0 ? <p className="text-xs text-destructive">格式不正确：{badAllowed.join("、")}</p> : null}
-              </div>
+                <span className="space-y-1">
+                  <span className="block text-sm font-medium">允许访问内网目标</span>
+                  <span className="block text-xs leading-5 text-muted-foreground">
+                    仅在该租户确实需要访问 10/8、172.16/12 或 192.168/16 服务时开启。
+                  </span>
+                </span>
+              </label>
               <div className="space-y-1.5">
-                <Label htmlFor="denied-cidrs">禁止的目标网段（优先生效）</Label>
+                <Label htmlFor="denied-cidrs">禁止的目标网段</Label>
                 <Textarea
                   id="denied-cidrs"
                   value={deniedCidrText}
@@ -431,7 +368,7 @@ export function TenantDetailPage() {
               </div>
               <p className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
                 <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
-                平台会自动阻止管理网络、本机地址、链路本地地址和云平台元数据地址，无需手动填写。
+                平台始终阻止回环、链路本地、多播和保留地址；禁止网段留空表示不再追加黑名单。
               </p>
             </CardContent>
           </Card>
@@ -454,13 +391,14 @@ export function TenantDetailPage() {
           </Button>
           <Button
             size="sm"
-            disabled={!dirty || invalidRanges || badAllowed.length > 0 || badDenied.length > 0 || updatePolicy.isPending}
+            disabled={!dirty || badDenied.length > 0 || updatePolicy.isPending}
             onClick={save}
           >
             {updatePolicy.isPending ? "保存中…" : "保存设置"}
           </Button>
         </div>
       </div>
+      <ResetTenantPasswordDialog tenant={tenant} open={resetPasswordOpen} onOpenChange={setResetPasswordOpen} />
     </div>
   );
 }

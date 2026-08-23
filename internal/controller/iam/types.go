@@ -28,6 +28,16 @@ const (
 	StatusDisabled Status = "disabled"
 )
 
+// TrafficQuotaMode states which usage window an account-wide traffic quota
+// covers. A per-forward TrafficQuotaSpec remains an explicit lifetime cap.
+type TrafficQuotaMode string
+
+const (
+	TrafficQuotaUnlimited TrafficQuotaMode = "unlimited"
+	TrafficQuotaLifetime  TrafficQuotaMode = "lifetime"
+	TrafficQuotaMonthly   TrafficQuotaMode = "monthly"
+)
+
 var usernamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 
 var (
@@ -77,35 +87,25 @@ func (a Account) Available(now time.Time) error {
 	return nil
 }
 
-type PortRange struct {
-	Start uint16 `json:"start"`
-	End   uint16 `json:"end"`
-}
-
 type Policy struct {
-	TenantID            string          `json:"tenant_id"`
-	AllowedIngressNodes []string        `json:"allowed_ingress_nodes"`
-	AllowedExitNodes    []string        `json:"allowed_exit_nodes"`
-	AllowedListenIPs    []string        `json:"allowed_listen_ips"`
-	AllowedPortRanges   []PortRange     `json:"allowed_port_ranges"`
-	AllowedProtocols    []spec.Protocol `json:"allowed_protocols"`
-	AllowViaExit        bool            `json:"allow_via_exit"`
-	MaxForwards         uint32          `json:"max_forwards"`
-	IngressRateLimitBPS uint64          `json:"ingress_rate_limit_bps"`
-	EgressRateLimitBPS  uint64          `json:"egress_rate_limit_bps"`
-	TrafficQuotaBytes   uint64          `json:"traffic_quota_bytes"`
-	AllowedTargetCIDRs  []string        `json:"allowed_target_cidrs"`
-	DeniedTargetCIDRs   []string        `json:"denied_target_cidrs"`
-	ResourceVersion     uint64          `json:"resource_version"`
-	CreatedAt           time.Time       `json:"created_at"`
-	UpdatedAt           time.Time       `json:"updated_at"`
+	TenantID            string           `json:"tenant_id"`
+	AllowedProtocols    []spec.Protocol  `json:"allowed_protocols"`
+	MaxForwards         uint32           `json:"max_forwards"`
+	IngressRateLimitBPS uint64           `json:"ingress_rate_limit_bps"`
+	EgressRateLimitBPS  uint64           `json:"egress_rate_limit_bps"`
+	TrafficQuotaBytes   uint64           `json:"traffic_quota_bytes"`
+	TrafficQuotaMode    TrafficQuotaMode `json:"traffic_quota_mode"`
+	AllowPrivateTargets bool             `json:"allow_private_targets"`
+	DeniedTargetCIDRs   []string         `json:"denied_target_cidrs"`
+	ResourceVersion     uint64           `json:"resource_version"`
+	CreatedAt           time.Time        `json:"created_at"`
+	UpdatedAt           time.Time        `json:"updated_at"`
 }
 
 func EmptyPolicy(tenantID string) Policy {
 	return Policy{
-		TenantID: tenantID, AllowedIngressNodes: []string{}, AllowedExitNodes: []string{},
-		AllowedListenIPs: []string{}, AllowedPortRanges: []PortRange{}, AllowedProtocols: []spec.Protocol{},
-		AllowedTargetCIDRs: []string{}, DeniedTargetCIDRs: []string{}, ResourceVersion: 1,
+		TenantID: tenantID, AllowedProtocols: []spec.Protocol{spec.ProtocolTCP, spec.ProtocolUDP},
+		TrafficQuotaMode: TrafficQuotaUnlimited, DeniedTargetCIDRs: []string{}, ResourceVersion: 1,
 	}
 }
 

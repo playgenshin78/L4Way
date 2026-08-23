@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { RefreshCw, Trash2, Unplug } from "lucide-react";
+import { RefreshCw, Settings2, ShieldOff, Trash2, Unplug } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,8 @@ import { Switch } from "@/components/ui/switch";
 import type { FluxNode, NodeProtocolBlocks } from "@/lib/api/types";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 import { NodeStatusBadge } from "@/components/shared/status-badge";
-import { useDeletePendingNode, useUninstallNode, useUpdateNodeProtocolBlocks, useUpgradeNode } from "./hooks";
+import { useDeletePendingNode, useRevokeNode, useUninstallNode, useUpdateNodeProtocolBlocks, useUpgradeNode } from "./hooks";
+import { NodeConfigurationDialog } from "./node-configuration-dialog";
 
 const protocolOptions: Array<{ key: keyof NodeProtocolBlocks; label: string; description: string }> = [
   { key: "http", label: "HTTP", description: "拦截 GET、POST 等明文网页请求" },
@@ -33,10 +34,13 @@ export function NodeDetailSheet({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmUpgrade, setConfirmUpgrade] = useState(false);
   const [confirmUninstall, setConfirmUninstall] = useState(false);
+  const [confirmRevoke, setConfirmRevoke] = useState(false);
+  const [configurationOpen, setConfigurationOpen] = useState(false);
   const deleteNode = useDeletePendingNode();
   const updateProtocolBlocks = useUpdateNodeProtocolBlocks();
   const upgradeNode = useUpgradeNode();
   const uninstallNode = useUninstallNode();
+  const revokeNode = useRevokeNode();
   if (!node) return null;
   const synced = node.desired_generation === node.applied_generation;
   const canDelete =
@@ -44,8 +48,10 @@ export function NodeDetailSheet({
     !node.agent_version &&
     node.desired_generation === 0 &&
     node.applied_generation === 0;
-  const canUpgrade = node.status === "online" && Boolean(node.agent_version);
+  const canConfigure = Boolean(node.agent_version) && node.status !== "revoked";
+  const canUpgrade = (node.status === "online" || node.status === "needs_configuration") && Boolean(node.agent_version);
   const canUninstall = canUpgrade && node.forwards_count === 0 && synced;
+  const canRevokeOffline = node.status === "offline" && node.forwards_count === 0;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -81,6 +87,32 @@ export function NodeDetailSheet({
 
           <Separator />
 
+          <section>
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h3 className="text-sm font-medium text-foreground">节点配置</h3>
+              {isOwner ? (
+                <Button type="button" variant="outline" size="sm" disabled={!canConfigure} onClick={() => setConfigurationOpen(true)}>
+                  <Settings2 aria-hidden />
+                  {node.configured ? "编辑" : "完成配置"}
+                </Button>
+              ) : null}
+            </div>
+            {!node.configured ? (
+              <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-sm leading-6 text-muted-foreground">
+                节点已接入，但还没有角色、可监听地址和容量配置。完成配置后才可创建线路。
+              </p>
+            ) : (
+              <dl className="space-y-1.5 text-sm">
+                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">角色</dt><dd>{node.roles.map((role) => (role === "ingress" ? "入口" : "出口")).join("、") || "—"}</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">故障域</dt><dd className="font-mono text-xs">{node.failure_domain || "—"}</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-muted-foreground">最大转发</dt><dd className="tabular-nums">{node.capacity.max_forwards || "—"}</dd></div>
+              </dl>
+            )}
+            {!canConfigure && node.status !== "revoked" ? <p className="mt-2 text-xs leading-5 text-muted-foreground">请等待节点完成安装并上线后再配置。</p> : null}
+          </section>
+
+          <Separator />
+
           {isOwner ? (
             <>
               <section>
@@ -97,7 +129,7 @@ export function NodeDetailSheet({
                       </div>
                       <Switch
                         checked={node.protocol_blocks[option.key]}
-                        disabled={updateProtocolBlocks.isPending || node.status === "pending" || node.status === "revoked"}
+                        disabled={updateProtocolBlocks.isPending || !node.configured || node.status === "revoked"}
                         aria-label={`拦截 ${option.label}`}
                         onCheckedChange={(checked) =>
                           updateProtocolBlocks.mutate({
@@ -112,8 +144,8 @@ export function NodeDetailSheet({
                     </div>
                   ))}
                 </div>
-                {node.status === "pending" ? (
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">节点完成接入后即可设置。</p>
+                {node.status === "pending" || node.status === "needs_configuration" ? (
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">先完成节点配置后即可设置。</p>
                 ) : null}
               </section>
               <Separator />
@@ -205,9 +237,26 @@ export function NodeDetailSheet({
                       <Unplug aria-hidden />
                       卸载 Agent
                     </Button>
+                    {node.status === "offline" ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="w-full border-destructive/40 text-destructive hover:text-destructive"
+                        disabled={!canRevokeOffline || revokeNode.isPending}
+                        onClick={() => setConfirmRevoke(true)}
+                      >
+                        <ShieldOff aria-hidden />
+                        吊销离线节点身份
+                      </Button>
+                    ) : null}
                     {!canUninstall ? (
                       <p className="text-xs leading-5 text-muted-foreground">
-                        卸载前需要节点在线、配置已同步，并且不再承载任何入口或隧道转发。
+                        卸载前需要节点在线、配置已同步，并且不再承载任何转发或线路。
+                      </p>
+                    ) : null}
+                    {node.status === "offline" ? (
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        节点永久丢失时可只吊销身份；这不会清理远端服务器上的 Agent、文件或内核规则。
                       </p>
                     ) : null}
                   </>
@@ -256,7 +305,7 @@ export function NodeDetailSheet({
         open={confirmUninstall}
         onOpenChange={setConfirmUninstall}
         title={`卸载 ${node.id} 的 Agent？`}
-        description="将清理 Flux 管理的转发、限速和隧道资源，删除 Agent 程序与节点身份，并永久吊销该节点。"
+        description="会清理此节点上的管理规则并删除 Agent 程序、永久吊销节点身份。若节点仍被任何转发或线路使用，请先处理相关配置。"
         confirmLabel="确认卸载"
         loading={uninstallNode.isPending}
         onConfirm={async () => {
@@ -269,6 +318,24 @@ export function NodeDetailSheet({
           }
         }}
       />
+      <ConfirmDialog
+        open={confirmRevoke}
+        onOpenChange={setConfirmRevoke}
+        title={`吊销 ${node.id} 的身份？`}
+        description="仅用于已经丢失或无法再连接的节点。Controller 会永久拒绝该节点身份，但不会清理远端 Agent、文件或内核规则；若服务器仍可访问，请优先恢复上线后使用“卸载 Agent”。"
+        confirmLabel="确认吊销身份"
+        loading={revokeNode.isPending}
+        onConfirm={async () => {
+          try {
+            await revokeNode.mutateAsync(node.id);
+            setConfirmRevoke(false);
+            onOpenChange(false);
+          } catch {
+            // 错误提示由 mutation 统一处理。
+          }
+        }}
+      />
+      <NodeConfigurationDialog node={node} open={configurationOpen} onOpenChange={setConfigurationOpen} />
     </Sheet>
   );
 }

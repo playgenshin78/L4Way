@@ -122,6 +122,7 @@
     {
       "id": "web",
       "user_id": "user-a",
+      "tunnel_id": "line-example",
       "protocols": [
         "tcp"
       ],

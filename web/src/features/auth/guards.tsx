@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router";
 
 import { ForbiddenPage } from "@/components/shared/forbidden";
 import { Skeleton } from "@/components/ui/skeleton";

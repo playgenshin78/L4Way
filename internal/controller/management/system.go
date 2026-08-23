@@ -32,9 +32,12 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 			databaseSize = info.Size()
 		}
 	}
+	backupConfigured := s.config.Backup != nil && strings.TrimSpace(s.config.BackupDirectory) != ""
 	var lastBackup any
-	if _, createdAt, _, err := latestBackup(s.config.BackupDirectory); err == nil && !createdAt.IsZero() {
+	if backupConfigured {
+		if _, createdAt, _, err := latestBackup(s.config.BackupDirectory); err == nil && !createdAt.IsZero() {
 		lastBackup = createdAt
+		}
 	}
 	writeData(writer, http.StatusOK, map[string]any{
 		"controller_version": s.config.ControllerVersion,
@@ -45,6 +48,7 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 			"path": s.config.DatabasePath, "size_bytes": databaseSize,
 			"wal_enabled": true, "healthy": databaseHealthy,
 		},
+		"backup_configured": backupConfigured,
 		"last_backup_at": lastBackup,
 		"nodes_online":   online,
 		"nodes_total":    len(nodes),

@@ -23,7 +23,7 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var migrationCount int
-	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM flux_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 2 {
+	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM flux_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 7 {
 		t.Fatalf("migration count = %d, err = %v", migrationCount, err)
 	}
 
@@ -57,18 +57,11 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 		t.Fatalf("tenant=%+v account=%+v policy=%+v", tenant, tenantAccount, policy)
 	}
 
-	for _, nodeID := range []string{"node-a", "node-b"} {
-		if _, _, err := repository.CreateEnrollmentToken(ctx, nodeID, 10*time.Minute); err != nil {
-			t.Fatal(err)
-		}
-	}
 	initialPolicy := iam.EmptyPolicy("")
-	initialPolicy.AllowedIngressNodes = []string{"node-a"}
-	initialPolicy.AllowedListenIPs = []string{"198.51.100.20"}
-	initialPolicy.AllowedPortRanges = []iam.PortRange{{Start: 30000, End: 30100}}
 	initialPolicy.AllowedProtocols = []spec.Protocol{spec.ProtocolTCP}
 	initialPolicy.MaxForwards = 2
-	initialPolicy.AllowedTargetCIDRs = []string{"192.0.2.0/24"}
+	initialPolicy.AllowPrivateTargets = true
+	initialPolicy.DeniedTargetCIDRs = []string{"192.0.2.0/24"}
 	initialTenant, initialAccount, createdPolicy, err := repository.CreateTenant(ctx, TenantCreate{
 		ID: "tenant-b", Name: "Tenant B", Username: "tenant-b", DisplayName: "Tenant B",
 		PasswordHash: tenantHash, InitialPolicy: &initialPolicy,
@@ -77,22 +70,21 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if createdPolicy.TenantID != initialTenant.ID || createdPolicy.MaxForwards != 2 ||
-		len(createdPolicy.AllowedIngressNodes) != 1 || initialAccount.TenantID != initialTenant.ID {
+		!createdPolicy.AllowPrivateTargets || len(createdPolicy.DeniedTargetCIDRs) != 1 || initialAccount.TenantID != initialTenant.ID {
 		t.Fatalf("atomic initial tenant policy was not preserved: tenant=%+v account=%+v policy=%+v", initialTenant, initialAccount, createdPolicy)
 	}
-	policy.AllowedIngressNodes = []string{"node-a"}
-	policy.AllowedExitNodes = []string{"node-b"}
-	policy.AllowedListenIPs = []string{"198.51.100.10"}
-	policy.AllowedPortRanges = []iam.PortRange{{Start: 10000, End: 20000}}
+	if count, err := repository.CountTenants(ctx); err != nil || count != 2 {
+		t.Fatalf("tenant count = %d, err = %v", count, err)
+	}
 	policy.AllowedProtocols = []spec.Protocol{spec.ProtocolUDP, spec.ProtocolTCP}
-	policy.AllowViaExit = true
 	policy.MaxForwards = 4
-	policy.AllowedTargetCIDRs = []string{"10.0.0.0/8"}
+	policy.AllowPrivateTargets = true
+	policy.DeniedTargetCIDRs = []string{"10.0.0.0/8"}
 	updatedPolicy, err := repository.UpdateTenantPolicy(ctx, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updatedPolicy.ResourceVersion != 2 || updatedPolicy.AllowedProtocols[0] != spec.ProtocolTCP {
+	if updatedPolicy.ResourceVersion != 2 || updatedPolicy.AllowedProtocols[0] != spec.ProtocolTCP || !updatedPolicy.AllowPrivateTargets {
 		t.Fatalf("updated policy = %+v", updatedPolicy)
 	}
 	if _, err := repository.UpdateTenantPolicy(ctx, policy); !errors.Is(err, iam.ErrConflict) {
@@ -160,5 +152,59 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 	locked, err := repository.AccountByID(ctx, owner.ID)
 	if err != nil || locked.LockedUntil == nil || locked.Available(time.Now().UTC()) == nil {
 		t.Fatalf("locked account = %+v, err = %v", locked, err)
+	}
+}
+
+func TestPrivateTargetMigrationPreservesExistingTenantsButNewTenantsDefaultDenied(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if _, err := repository.pool.Exec(ctx, `CREATE TABLE flux_schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		t.Fatal(err)
+	}
+	legacyPaths := []string{
+		"migrations/001_sqlite.sql", "migrations/002_identity.sql", "migrations/003_tunnels.sql",
+		"migrations/004_direct_lines.sql", "migrations/005_line_only_tenant_policy.sql", "migrations/006_tenant_quota_windows.sql",
+	}
+	for index, path := range legacyPaths {
+		script, err := migrations.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repository.pool.Exec(ctx, string(script)); err != nil {
+			t.Fatalf("apply legacy migration %s: %v", path, err)
+		}
+		if _, err := repository.pool.Exec(ctx, `INSERT INTO flux_schema_migrations(version) VALUES ($1)`, index+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := repository.pool.Exec(ctx, `INSERT INTO tenants(id,name,status) VALUES ('tenant-legacy','Legacy','active')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.pool.Exec(ctx, `INSERT INTO tenant_policies(tenant_id,allowed_protocols) VALUES ('tenant-legacy','["tcp"]')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := repository.TenantPolicy(ctx, "tenant-legacy")
+	if err != nil || !legacy.AllowPrivateTargets {
+		t.Fatalf("legacy private-target access was not preserved: policy=%+v err=%v", legacy, err)
+	}
+	passwordHash, err := iam.HashPassword("new-tenant-password-for-tests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, created, err := repository.CreateTenant(ctx, TenantCreate{
+		ID: "tenant-new", Name: "New", Username: "tenant-new", DisplayName: "New", PasswordHash: passwordHash,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.AllowPrivateTargets {
+		t.Fatalf("new tenant unexpectedly received private-target access: %+v", created)
 	}
 }

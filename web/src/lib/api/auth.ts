@@ -1,5 +1,5 @@
 import { request } from "./client";
-import type { LoginRequest, SessionPayload } from "./types";
+import type { ChangePasswordRequest, LoginRequest, SessionPayload } from "./types";
 
 function normalizeSession(payload: SessionPayload): SessionPayload {
   return {
@@ -22,4 +22,9 @@ export function logout() {
 
 export async function me() {
   return normalizeSession(await request<SessionPayload>("/auth/me", { skipUnauthorizedHandler: true }));
+}
+
+/** 修改密码后 Controller 会立即使当前会话失效。 */
+export function changePassword(input: ChangePasswordRequest) {
+  return request<void>("/auth/password", { method: "POST", body: input });
 }

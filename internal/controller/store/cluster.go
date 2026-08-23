@@ -670,23 +670,21 @@ func (s *Store) schedulePlanTx(ctx context.Context, tx *transaction, plan cluste
 			SchemaVersion: spec.CurrentSchemaVersion, NodeID: nodeID, Generation: 1,
 		}
 	}
-	changed := force || len(retired) != 0 || !placementsEqual(previous, placed.Placements)
-	metadataChanged := action != "health_reconcile" || len(retired) != 0 || !placementsEqual(previous, placed.Placements)
+	metadataChanged := force || action != "health_reconcile" || len(retired) != 0 || !placementsEqual(previous, placed.Placements)
 	result := ClusterApplyResult{PlanID: plan.ID, Revision: plan.Revision, Placements: placed.Placements, Alerts: placed.Alerts, PreviousRevision: previousRevision}
 	if err := syncClusterAlerts(ctx, tx, plan, actor, placed.Alerts); err != nil {
 		return ClusterApplyResult{}, err
 	}
-	if !changed {
-		if _, err := tx.Exec(ctx, `UPDATE cluster_plans SET last_scheduled_at=$2,last_error=NULL,reconcile_after=$3,updated_at=now() WHERE id=$1`, plan.ID, now, now.Add(5*time.Second)); err != nil {
-			return ClusterApplyResult{}, fmt.Errorf("record unchanged cluster schedule: %w", err)
-		}
-		return result, nil
-	}
+	// Placement equality is not enough to prove that node state is current. A
+	// Controller upgrade can intentionally change compiler output without
+	// changing the plan revision or any placement, so every reconciliation must
+	// compare the compiled state with the last state published to each node.
 	currentStates, err := loadCurrentDesiredStates(ctx, tx, currents)
 	if err != nil {
 		return ClusterApplyResult{}, err
 	}
 	preserveRuntimeLifecycles(currentStates, compiled)
+	preserveCompletedForceDeletes(currentStates, compiled)
 	rolloutStrategy := plan.EffectiveRolloutStrategy()
 	stages, canaryForwards, err := cluster.BuildRolloutStages(plan.ID, rolloutStrategy, currentStates, compiled)
 	if err != nil {
@@ -842,6 +840,31 @@ func preserveRuntimeLifecycles(current, target map[string]spec.DesiredState) {
 			forward.DrainDeadline = runtime.drainDeadline
 			forward.ResourceVersion = runtime.version
 		}
+		target[nodeID] = state.Canonical()
+	}
+}
+
+// preserveCompletedForceDeletes keeps the Agent's post-ACK cleanup generation
+// authoritative until FinalizeClusterDeletes removes the durable plan intent.
+// Otherwise the periodic reconciler would repeatedly republish a
+// force_deleting forward after every node had already removed it.
+func preserveCompletedForceDeletes(current, target map[string]spec.DesiredState) {
+	present := make(map[string]struct{})
+	for _, state := range current {
+		for _, forward := range state.Forwards {
+			present[forward.ID] = struct{}{}
+		}
+	}
+	for nodeID, state := range target {
+		kept := make([]spec.ForwardSpec, 0, len(state.Forwards))
+		for _, forward := range state.Forwards {
+			_, stillPresent := present[forward.ID]
+			if forward.Lifecycle == spec.LifecycleForceDeleting && !stillPresent {
+				continue
+			}
+			kept = append(kept, forward)
+		}
+		state.Forwards = kept
 		target[nodeID] = state.Canonical()
 	}
 }

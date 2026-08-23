@@ -120,8 +120,11 @@ type BackendPool struct {
 }
 
 type Forward struct {
-	ID                  string                 `json:"id"`
-	UserID              string                 `json:"user_id"`
+	ID     string `json:"id"`
+	UserID string `json:"user_id"`
+	// TunnelID is internal control-plane metadata for an Owner-defined reusable
+	// line. The scheduler resolves the line into ordinary node fields below.
+	TunnelID            string                 `json:"tunnel_id,omitempty"`
 	Protocols           []spec.Protocol        `json:"protocols"`
 	Listen              spec.Endpoint          `json:"listen"`
 	PathMode            spec.PathMode          `json:"path_mode"`
@@ -133,10 +136,15 @@ type Forward struct {
 	Reservation         Reservation            `json:"reservation,omitempty"`
 	RateLimit           *spec.RateLimitSpec    `json:"rate_limit,omitempty"`
 	TrafficQuota        *spec.TrafficQuotaSpec `json:"traffic_quota,omitempty"`
-	ExpiresAt           *time.Time             `json:"expires_at,omitempty"`
-	DrainDeadline       *time.Time             `json:"drain_deadline,omitempty"`
-	Lifecycle           spec.Lifecycle         `json:"lifecycle"`
-	ResourceVersion     uint64                 `json:"resource_version"`
+	// QuotaPausePeriodStart is controller-only metadata. A non-nil value means
+	// this forward was paused by the tenant's monthly quota and may be resumed
+	// at the next UTC calendar-month boundary. It is never compiled into node
+	// Desired State.
+	QuotaPausePeriodStart *time.Time     `json:"quota_pause_period_start,omitempty"`
+	ExpiresAt             *time.Time     `json:"expires_at,omitempty"`
+	DrainDeadline         *time.Time     `json:"drain_deadline,omitempty"`
+	Lifecycle             spec.Lifecycle `json:"lifecycle"`
+	ResourceVersion       uint64         `json:"resource_version"`
 }
 
 type Plan struct {

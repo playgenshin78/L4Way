@@ -3,16 +3,24 @@ import { toast } from "sonner";
 
 import * as api from "@/lib/api/tenants";
 import { ApiError } from "@/lib/api/client";
-import type { TenantCreateInput, TenantPolicyUpdate, TenantUpdateInput } from "@/lib/api/types";
+import type { TenantCreateInput, TenantPasswordResetInput, TenantPolicyUpdate, TenantUpdateInput } from "@/lib/api/types";
 
 export const tenantKeys = {
   all: ["tenants"] as const,
+  list: (page: number, pageSize: number) => ["tenants", "list", page, pageSize] as const,
+  options: ["tenants", "options"] as const,
   detail: (id: string) => ["tenants", id] as const,
   policy: (id: string) => ["tenants", id, "policy"] as const,
 };
 
-export function useTenants(enabled = true) {
-  return useQuery({ queryKey: tenantKeys.all, queryFn: api.listTenants, enabled });
+export function useTenants(enabled = true, query: api.TenantListQuery = {}) {
+  const page = query.page ?? 1;
+  const pageSize = query.page_size ?? 20;
+  return useQuery({ queryKey: tenantKeys.list(page, pageSize), queryFn: () => api.listTenants({ page, page_size: pageSize }), enabled });
+}
+
+export function useAllTenants(enabled = true) {
+  return useQuery({ queryKey: tenantKeys.options, queryFn: api.listAllTenants, enabled });
 }
 
 export function useTenant(id: string, enabled = true) {
@@ -52,6 +60,14 @@ export function useUpdateTenant(id: string) {
       void qc.invalidateQueries({ queryKey: tenantKeys.all });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "操作失败"),
+  });
+}
+
+export function useResetTenantPassword(id: string) {
+  return useMutation({
+    mutationFn: (input: TenantPasswordResetInput) => api.resetTenantPassword(id, input),
+    onSuccess: () => toast.success("租户登录密码已重置"),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "重置密码失败"),
   });
 }
 

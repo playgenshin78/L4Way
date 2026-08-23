@@ -98,6 +98,34 @@ func TestPreserveRuntimeLifecyclesSurvivesPlacementChangeButHonorsNewerIntent(t 
 	}
 }
 
+func TestPreserveCompletedForceDeletesDoesNotResurrectCleanedForward(t *testing.T) {
+	cleaned := map[string]spec.DesiredState{
+		"node-a": {SchemaVersion: spec.CurrentSchemaVersion, NodeID: "node-a", Generation: 1},
+		"node-b": {SchemaVersion: spec.CurrentSchemaVersion, NodeID: "node-b", Generation: 1},
+	}
+	target := map[string]spec.DesiredState{
+		"node-a": directStateForStoreTest("node-a", spec.LifecycleForceDeleting, 2),
+		"node-b": directStateForStoreTest("node-b", spec.LifecycleForceDeleting, 2),
+	}
+	preserveCompletedForceDeletes(cleaned, target)
+	if len(target["node-a"].Forwards) != 0 || len(target["node-b"].Forwards) != 0 {
+		t.Fatalf("completed force deletion was resurrected: %#v", target)
+	}
+
+	stillApplying := map[string]spec.DesiredState{
+		"node-a": directStateForStoreTest("node-a", spec.LifecycleForceDeleting, 2),
+		"node-b": {SchemaVersion: spec.CurrentSchemaVersion, NodeID: "node-b", Generation: 1},
+	}
+	target = map[string]spec.DesiredState{
+		"node-a": directStateForStoreTest("node-a", spec.LifecycleForceDeleting, 2),
+		"node-b": directStateForStoreTest("node-b", spec.LifecycleForceDeleting, 2),
+	}
+	preserveCompletedForceDeletes(stillApplying, target)
+	if len(target["node-a"].Forwards) != 1 || len(target["node-b"].Forwards) != 1 {
+		t.Fatalf("incomplete force deletion was removed early: %#v", target)
+	}
+}
+
 func directStateForStoreTest(nodeID string, lifecycle spec.Lifecycle, resourceVersion uint64) spec.DesiredState {
 	return spec.DesiredState{
 		SchemaVersion: spec.CurrentSchemaVersion, NodeID: nodeID, Generation: 1, ManagementDomain: "cluster:edge",

@@ -637,12 +637,24 @@ func outputOnlyMissing(stderr []byte) bool {
 	if text == "" {
 		return false
 	}
+	sawMissing := false
 	for _, line := range strings.Split(text, "\n") {
-		if !strings.Contains(line, "no such process") && !strings.Contains(line, "cannot find device") && !strings.Contains(line, "does not exist") {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "no such process") || strings.Contains(line, "cannot find device") || strings.Contains(line, "does not exist") {
+			sawMissing = true
+			continue
+		}
+		// ip -force -batch adds this bookkeeping line after a failed command.
+		// The accompanying kernel diagnostic determines whether the failure is
+		// an idempotent missing-resource result.
+		if strings.HasPrefix(line, "command failed -:") {
+			continue
+		}
+		if line != "" {
 			return false
 		}
 	}
-	return true
+	return sawMissing
 }
 
 func commandError(operation string, stderr []byte, err error) error {

@@ -361,7 +361,6 @@ func Compile(plan Plan, result Result, serviceVIPs map[string]netip.Addr, runtim
 	for _, pool := range plan.BackendPools {
 		pools[pool.ID] = pool
 	}
-	neededLinks := make(map[string]map[string]struct{}, len(nodes))
 	ingressUsers := make(map[string]map[string]struct{}, len(nodes))
 	healthKeys := make(map[string]map[string]struct{}, len(nodes))
 	for _, placement := range result.Placements {
@@ -406,14 +405,6 @@ func Compile(plan Plan, result Result, serviceVIPs map[string]netip.Addr, runtim
 			exitState := desired[placement.ExitID]
 			exitState.Forwards = append(exitState.Forwards, exitForward)
 			desired[placement.ExitID] = exitState
-			if neededLinks[placement.IngressID] == nil {
-				neededLinks[placement.IngressID] = make(map[string]struct{})
-			}
-			if neededLinks[placement.ExitID] == nil {
-				neededLinks[placement.ExitID] = make(map[string]struct{})
-			}
-			neededLinks[placement.IngressID][placement.FabricInID] = struct{}{}
-			neededLinks[placement.ExitID][placement.FabricOutID] = struct{}{}
 		}
 		if pool.Health != nil {
 			probeNode := placement.IngressID
@@ -452,9 +443,6 @@ func Compile(plan Plan, result Result, serviceVIPs map[string]netip.Addr, runtim
 			}
 		}
 		for _, link := range nodes[nodeID].FabricLinks {
-			if _, used := neededLinks[nodeID][link.ID]; !used {
-				continue
-			}
 			compiled, err := compileLink(link, runtimes)
 			if err != nil {
 				return nil, fmt.Errorf("compile node %s fabric %s: %w", nodeID, link.ID, err)

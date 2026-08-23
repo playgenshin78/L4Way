@@ -1,4 +1,4 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet } from "react-router";
 
 import { OfflineBanner } from "@/components/shared/offline-banner";
 import { useMe } from "@/features/auth/hooks";

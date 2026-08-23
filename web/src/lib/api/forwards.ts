@@ -24,11 +24,13 @@ interface RawForward {
   id: string;
   tenant_id: string;
   tenant_name?: string;
+  line_id: string;
+  line_name: string;
   protocols: Forward["protocols"];
   listen: Forward["listen"];
   target: Forward["target"];
-  path_mode: Forward["path_mode"];
-  ingress_node_id: string;
+  path_mode?: Forward["path_mode"];
+  ingress_node_id?: string;
   ingress_node_name?: string;
   exit_node_id?: string;
   exit_node_name?: string;
@@ -75,15 +77,22 @@ function toForward(raw: RawForward): Forward {
   if ("status" in raw && "enabled" in raw) {
     return raw as unknown as Forward;
   }
+  if (!raw.line_id || !raw.line_name) {
+    throw new Error("Controller returned a forward without a line");
+  }
   const rate = raw.rate_limit
     ? Math.max(raw.rate_limit.ingress_bits_per_second, raw.rate_limit.egress_bits_per_second)
     : null;
   return {
     ...raw,
     tenant_name: raw.tenant_name ?? (raw.tenant_id === "owner" ? "管理员" : raw.tenant_id),
-    ingress_node_name: raw.ingress_node_name ?? raw.ingress_node_id,
-    exit_node_id: raw.exit_node_id ?? null,
-    exit_node_name: raw.exit_node_name ?? raw.exit_node_id ?? null,
+    line_id: raw.line_id,
+    line_name: raw.line_name,
+    path_mode: raw.path_mode,
+    ingress_node_id: raw.ingress_node_id,
+    ingress_node_name: raw.ingress_node_name,
+    exit_node_id: raw.exit_node_id,
+    exit_node_name: raw.exit_node_name,
     status: raw.lifecycle,
     enabled: raw.lifecycle === "active",
     rate_limit: rate,
@@ -111,13 +120,12 @@ function createBody(input: ForwardCreateInput) {
     protocols: input.protocols,
     listen: input.listen,
     target: input.target,
-    path_mode: input.path_mode,
-    ingress_node_id: input.ingress_node_id,
-    exit_node_id: input.exit_node_id ?? undefined,
-    rate_limit: rateLimit(input.rate_limit),
-    traffic_quota: quota(input.traffic_quota_bytes),
-    expires_at: input.expires_at,
-    enabled: input.enabled,
+    line_id: input.line_id,
+    auto_port: input.auto_port,
+    ...(input.rate_limit !== undefined ? { rate_limit: rateLimit(input.rate_limit) } : {}),
+    ...(input.traffic_quota_bytes !== undefined ? { traffic_quota: quota(input.traffic_quota_bytes) } : {}),
+    ...(input.expires_at !== undefined ? { expires_at: input.expires_at } : {}),
+    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
   };
 }
 
@@ -169,27 +177,28 @@ export async function updateForward(id: string, input: ForwardUpdateInput) {
   }
   const current = await getRawForward(id);
   const body = {
-    tenant_id: current.tenant_id,
     protocols: input.protocols ?? current.protocols,
     listen: input.listen ?? current.listen,
     target: input.target ?? current.target,
-    path_mode: current.path_mode,
-    ingress_node_id: current.ingress_node_id,
-    exit_node_id: current.exit_node_id,
-    rate_limit:
-      input.rate_limit === undefined ? current.rate_limit : rateLimit(input.rate_limit),
-    traffic_quota:
-      input.traffic_quota_bytes === undefined ? current.traffic_quota : quota(input.traffic_quota_bytes),
-    expires_at: input.expires_at === undefined ? current.expires_at : input.expires_at,
-    enabled: input.enabled,
+    auto_port: false,
     resource_version: input.resource_version,
+    ...(input.rate_limit !== undefined ? { rate_limit: rateLimit(input.rate_limit) } : {}),
+    ...(input.traffic_quota_bytes !== undefined ? { traffic_quota: quota(input.traffic_quota_bytes) } : {}),
+    ...(input.expires_at !== undefined ? { expires_at: input.expires_at } : {}),
+    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
   };
   return toMutation(await request<RawMutation>(`/forwards/${id}`, { method: "PATCH", body }));
 }
 
 /** 暂停 / 恢复通过 PATCH enabled 实现 */
 export function setForwardEnabled(id: string, enabled: boolean, resourceVersion: number) {
-  return updateForward(id, { enabled, resource_version: resourceVersion });
+	if (apiConfig.USE_MOCK) {
+		return request<Forward>(`/forwards/${id}`, { method: "PATCH", body: { enabled, resource_version: resourceVersion } });
+	}
+	return request<RawMutation>(`/forwards/${encodeURIComponent(id)}`, {
+		method: "PATCH",
+		body: { enabled, resource_version: resourceVersion },
+	}).then(toMutation);
 }
 
 export interface DeleteForwardParams {

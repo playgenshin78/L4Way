@@ -14,6 +14,7 @@ import (
 	controlv1 "flux.local/flux/gen/control/v1"
 	"flux.local/flux/internal/cluster"
 	shared "flux.local/flux/internal/control"
+	"flux.local/flux/internal/controller/iam"
 	"flux.local/flux/internal/securechannel"
 	"flux.local/flux/internal/spec"
 	"flux.local/flux/internal/usage"
@@ -24,6 +25,41 @@ func TestSQLiteQueryRewritePreservesNumberedParameterReuse(t *testing.T) {
 	want := `UPDATE sample SET first=?2,second=?2 WHERE id=?1 AND version=?3`
 	if actual := rewriteQuery(query); actual != want {
 		t.Fatalf("rewritten query = %q, want %q", actual, want)
+	}
+}
+
+func TestMigrateRemovesPreReleaseUnlinedForwards(t *testing.T) {
+	ctx := context.Background()
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "line-only.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	clean := cluster.Plan{
+		SchemaVersion: cluster.PlanSchemaVersionV1, ID: "default", Revision: 1, NodeOfflineAfterSeconds: 90,
+	}
+	if _, err := repository.ApplyClusterPlan(ctx, clean, "test:line-only"); err != nil {
+		t.Fatalf("apply empty plan: %v", err)
+	}
+	legacy := clean
+	legacy.BackendPools = []cluster.BackendPool{{ID: "pool-legacy"}}
+	legacy.Forwards = []cluster.Forward{{ID: "forward-legacy", UserID: "owner", BackendPoolID: "pool-legacy"}}
+	encoded, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repository.pool.Exec(ctx, `UPDATE cluster_plan_revisions SET plan=$1 WHERE plan_id='default' AND revision=1`, encoded); err != nil {
+		t.Fatalf("seed pre-release plan: %v", err)
+	}
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatalf("remove pre-release forward: %v", err)
+	}
+	active, err := repository.ActiveClusterPlan(ctx, "default")
+	if err != nil || active.Plan.Revision != 2 || len(active.Plan.Forwards) != 0 || len(active.Plan.BackendPools) != 0 {
+		t.Fatalf("cleaned active plan=%+v err=%v", active, err)
 	}
 }
 
@@ -102,8 +138,9 @@ func TestSQLiteStoreEnrollmentPublishUsageAndBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if summary.TotalBytes != 200 || len(summary.Series) != 1 || summary.Series[0].Bytes != 200 ||
-		len(summary.ByForward) != 1 || summary.ByForward[0].ForwardID != "web" {
+	if summary.TotalBytes != 200 || summary.UploadBytes != 200 || summary.DownloadBytes != 0 || len(summary.Series) != 1 || summary.Series[0].TotalBytes != 200 || summary.Series[0].UploadBytes != 200 ||
+		len(summary.ByForward) != 1 || summary.ByForward[0].ForwardID != "web" ||
+		len(summary.ByNode) != 1 || summary.ByNode[0].NodeID != "node-a" || summary.ByNode[0].TotalBytes != 200 || summary.ByNode[0].UploadBytes != 200 {
 		t.Fatalf("usage summary = %+v", summary)
 	}
 	events, err := repository.ClaimOutbox(ctx, "single-controller", 10, 15*time.Second)
@@ -272,6 +309,155 @@ func TestSQLiteClusterPlanScheduling(t *testing.T) {
 	}
 }
 
+func TestSQLiteClusterReconcilePublishesCompilerStateDriftWithoutPlacementChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "compiler-drift.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	capabilities, _ := json.Marshal(shared.DefaultCapabilities())
+	for _, nodeID := range []string{"node-a", "node-b"} {
+		token, _, err := repository.CreateEnrollmentToken(ctx, nodeID, 10*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		identity, err := securechannel.GenerateKeyPair()
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := repository.CompleteEnrollment(ctx, nodeID, token, identity.Public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.RecordHello(ctx, HelloRecord{
+			NodeID: nodeID, KeyFingerprint: record.Fingerprint, AgentVersion: "test",
+			Capabilities: capabilities, ObservedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	plan := cluster.Plan{
+		SchemaVersion: cluster.PlanSchemaVersionV1, ID: "compiler-drift", Revision: 1, NodeOfflineAfterSeconds: 90,
+		Nodes: []cluster.Node{
+			{
+				ID: "node-a", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleIngress}, FailureDomain: "zone-a",
+				Capacity: cluster.Capacity{MaxForwards: 100},
+				FabricLinks: []cluster.FabricLink{{
+					ID: "fabric-ab", PeerNodeID: "node-b", Transport: spec.FabricDirectL3, Interface: "fluxl3a",
+					LocalAddress: netip.MustParsePrefix("10.250.0.0/31"), PeerAddress: netip.MustParseAddr("10.250.0.1"),
+					MTU: 1500, RoutingID: 100, Trusted: true, ResourceVersion: 1,
+				}},
+			},
+			{
+				ID: "node-b", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleExit}, FailureDomain: "zone-b",
+				Capacity: cluster.Capacity{MaxForwards: 100},
+				FabricLinks: []cluster.FabricLink{{
+					ID: "fabric-ba", PeerNodeID: "node-a", Transport: spec.FabricDirectL3, Interface: "fluxl3b",
+					LocalAddress: netip.MustParsePrefix("10.250.0.1/31"), PeerAddress: netip.MustParseAddr("10.250.0.0"),
+					MTU: 1500, RoutingID: 101, Trusted: true, ResourceVersion: 1,
+				}},
+			},
+		},
+	}
+	initial, err := repository.ApplyClusterPlan(ctx, plan, "owner:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !initial.Scheduled || initial.RolloutID == 0 || len(initial.Placements) != 0 {
+		t.Fatalf("fabric-only plan was not scheduled as expected: %+v", initial)
+	}
+	completeStoreTestRollout(t, ctx, repository, initial.RolloutID)
+
+	// Simulate the state left by an older Controller compiler: the active plan
+	// and placements are unchanged, but the last published node snapshots do not
+	// contain the configured Fabric links.
+	for _, nodeID := range []string{"node-a", "node-b"} {
+		tx, err := repository.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var current int64
+		if err := tx.QueryRow(ctx, `SELECT desired_generation FROM nodes WHERE id=$1`, nodeID).Scan(&current); err != nil {
+			tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		stale := spec.DesiredState{
+			SchemaVersion: spec.CurrentSchemaVersion, NodeID: nodeID, Generation: 1,
+			ManagementDomain: "cluster:" + plan.ID,
+		}
+		snapshot, err := repository.publishDesiredTx(ctx, tx, nodeID, current, stale, nil)
+		if err != nil {
+			tx.Rollback(ctx)
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.RecordApplyResult(ctx, ApplyRecord{
+			NodeID: nodeID, Generation: snapshot.Generation, DesiredChecksum: snapshot.DesiredChecksum,
+			ProgramChecksum: strings.Repeat("a", 64), Status: "applied",
+			ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_NONE.String(), ObservedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Now().UTC()
+	if _, err := repository.pool.Exec(ctx, `UPDATE cluster_plans SET reconcile_after=$2 WHERE id=$1`, plan.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	published, err := repository.ReconcileClusterPlans(ctx, "single-controller", 10, now.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if published != 1 {
+		t.Fatalf("compiler state drift published %d rollouts, want 1", published)
+	}
+
+	var rolloutID int64
+	var action string
+	if err := repository.pool.QueryRow(ctx, `SELECT id,action FROM cluster_rollouts WHERE plan_id=$1 ORDER BY id DESC LIMIT 1`, plan.ID).Scan(&rolloutID, &action); err != nil {
+		t.Fatal(err)
+	}
+	if rolloutID == initial.RolloutID || action != "health_reconcile" {
+		t.Fatalf("unexpected compiler drift rollout: id=%d action=%q initial=%d", rolloutID, action, initial.RolloutID)
+	}
+	rows, err := repository.pool.Query(ctx, `SELECT node_id,desired_state FROM cluster_rollout_nodes WHERE rollout_id=$1 ORDER BY node_id`, rolloutID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	found := 0
+	for rows.Next() {
+		var nodeID string
+		var encoded []byte
+		if err := rows.Scan(&nodeID, &encoded); err != nil {
+			t.Fatal(err)
+		}
+		desired, err := spec.DecodeDesiredJSON(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(desired.FabricLinks) != 1 {
+			t.Fatalf("reconciled node %s has no configured Fabric link: %+v", nodeID, desired)
+		}
+		found++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if found != 2 {
+		t.Fatalf("compiler drift rollout has %d node targets, want 2", found)
+	}
+}
+
 func TestSQLitePendingNodeCanBootstrapInitialClusterPlan(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -396,6 +582,120 @@ VALUES ('node-b','web','user-a','tcp','upload',1,40)`); err != nil {
 	forward := active.Plan.Forwards[0]
 	if forward.Lifecycle != spec.LifecyclePaused || forward.ResourceVersion != 2 {
 		t.Fatalf("active plan did not persist the quota pause: %+v", forward)
+	}
+}
+
+func TestMonthlyTrafficQuotaPausesAndResumesAtUTCBoundary(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "monthly-quota.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	passwordHash, err := iam.HashPassword("monthly-quota-tenant-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := iam.EmptyPolicy("")
+	policy.TrafficQuotaMode = iam.TrafficQuotaMonthly
+	policy.TrafficQuotaBytes = 100
+	if _, _, _, err := repository.CreateTenant(ctx, TenantCreate{
+		ID: "tenant-monthly", Name: "Monthly Tenant", Username: "monthly-tenant", DisplayName: "Monthly Tenant",
+		PasswordHash: passwordHash, InitialPolicy: &policy,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	token, _, err := repository.CreateEnrollmentToken(ctx, "node-a", 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, _ := securechannel.GenerateKeyPair()
+	record, err := repository.CompleteEnrollment(ctx, "node-a", token, identity.Public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capabilities, _ := json.Marshal(shared.DefaultCapabilities())
+	if err := repository.RecordHello(ctx, HelloRecord{
+		NodeID: "node-a", KeyFingerprint: record.Fingerprint, AgentVersion: "test", Capabilities: capabilities,
+		WireGuardPublicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=", ObservedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	plan := cluster.Plan{
+		SchemaVersion: cluster.PlanSchemaVersionV1, ID: "monthly-quota", Revision: 1, NodeOfflineAfterSeconds: 90,
+		Nodes: []cluster.Node{{
+			ID: "node-a", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleIngress},
+			ListenIPs: []netip.Addr{netip.MustParseAddr("198.51.100.10")}, FailureDomain: "test",
+			Capacity: cluster.Capacity{MaxForwards: 100},
+		}},
+		BackendPools: []cluster.BackendPool{{
+			ID: "pool-monthly", Backends: []cluster.Backend{{
+				ID: "primary", Target: spec.Endpoint{Address: netip.MustParseAddr("192.0.2.10"), Port: 443}, ResourceVersion: 1,
+			}}, ResourceVersion: 1,
+		}},
+		Forwards: []cluster.Forward{{
+			ID: "forward-monthly", UserID: "tenant-monthly", TunnelID: "line-monthly", Protocols: []spec.Protocol{spec.ProtocolTCP},
+			Listen: spec.Endpoint{Address: netip.MustParseAddr("198.51.100.10"), Port: 12000}, PathMode: spec.PathDirect,
+			Ingress: cluster.NodeSelector{NodeIDs: []string{"node-a"}}, BackendPoolID: "pool-monthly",
+			SNAT: spec.SNATSpec{Mode: spec.SNATMasquerade}, Lifecycle: spec.LifecycleActive, ResourceVersion: 1,
+		}},
+	}
+	result, err := repository.ApplyClusterPlan(ctx, plan, "owner:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	completeStoreTestRollout(t, ctx, repository, result.RolloutID)
+
+	var generation int64
+	if err := repository.pool.QueryRow(ctx, `SELECT desired_generation FROM nodes WHERE id='node-a'`).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	evaluatedAt := time.Now().UTC()
+	if err := repository.RecordUsageBatch(ctx, usage.Batch{
+		NodeID: "node-a", Epoch: strings.Repeat("f", 64), Sequence: 1, Generation: uint64(generation), ObservedAt: evaluatedAt,
+		Deltas: []usage.Delta{{
+			ForwardID: "forward-monthly", Protocol: spec.ProtocolTCP, Direction: spec.DirectionDownload,
+			ResourceVersion: 1, Packets: 1, Bytes: 100,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	paused, err := repository.EnforceTrafficQuotas(ctx, "system:test", 10, evaluatedAt)
+	if err != nil || paused != 1 {
+		t.Fatalf("monthly quota pause count=%d err=%v", paused, err)
+	}
+	active, err := repository.ActiveClusterPlan(ctx, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forward := active.Plan.Forwards[0]
+	periodStart, _ := quotaPeriodBounds(iam.TrafficQuotaMonthly, evaluatedAt)
+	if forward.Lifecycle != spec.LifecyclePaused || forward.QuotaPausePeriodStart == nil || !forward.QuotaPausePeriodStart.Equal(*periodStart) {
+		t.Fatalf("monthly quota pause = %+v, want a period-marked pause", forward)
+	}
+	var pauseRolloutID int64
+	if err := repository.pool.QueryRow(ctx, `SELECT id FROM cluster_rollouts WHERE plan_id=$1 ORDER BY id DESC LIMIT 1`, plan.ID).Scan(&pauseRolloutID); err != nil {
+		t.Fatal(err)
+	}
+	completeStoreTestRollout(t, ctx, repository, pauseRolloutID)
+
+	resumed, err := repository.EnforceTrafficQuotas(ctx, "system:test", 10, evaluatedAt.AddDate(0, 1, 0))
+	if err != nil || resumed != 0 {
+		t.Fatalf("monthly quota reset returned %d, err=%v", resumed, err)
+	}
+	active, err = repository.ActiveClusterPlan(ctx, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forward = active.Plan.Forwards[0]
+	if forward.Lifecycle != spec.LifecycleActive || forward.QuotaPausePeriodStart != nil || forward.ResourceVersion != 3 {
+		t.Fatalf("monthly quota did not resume at new UTC month: %+v", forward)
 	}
 }
 

@@ -102,24 +102,26 @@ export function SettingsPage() {
               </div>
               <p className="mt-3 text-xs leading-5 text-muted-foreground">
                 写入保护{status.data.sqlite.wal_enabled ? "已开启" : "未开启"} · 最近备份{" "}
-                {status.data.last_backup_at ? formatDateTime(status.data.last_backup_at) : "尚未创建"}
+                {status.data.backup_configured ? status.data.last_backup_at ? formatDateTime(status.data.last_backup_at) : "尚未创建" : "未配置"}
               </p>
               <div className="mt-4 grid grid-cols-2 gap-2">
-                <Button onClick={() => create.mutate()} disabled={create.isPending}>
+                <Button onClick={() => create.mutate()} disabled={create.isPending || !status.data.backup_configured}>
                   <Archive aria-hidden />
                   {create.isPending ? "正在创建…" : "创建备份"}
                 </Button>
                 <Button
                   variant="outline"
                   onClick={() => download.mutate()}
-                  disabled={download.isPending || !status.data.last_backup_at}
+                  disabled={download.isPending || !status.data.last_backup_at || !status.data.backup_configured}
                 >
                   <Download aria-hidden />
                   {download.isPending ? "正在下载…" : "下载最近备份"}
                 </Button>
               </div>
               <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                备份包含全部配置、账号和身份密钥。恢复前请先停止 Flux 服务。
+                {status.data.backup_configured
+                  ? "备份包含全部配置、账号和身份密钥。恢复前请先停止 Flux 服务。"
+                  : "当前部署未配置备份目录；请由管理员在 Controller 启动参数中设置 management-backup-directory。"}
               </p>
             </CardContent>
           </Card>

@@ -3,8 +3,10 @@ import type {
   AuditEvent,
   FluxNode,
   Forward,
+  FabricConnection,
   InstallCommand,
   Tenant,
+  Line,
 } from "../types";
 
 /**
@@ -47,6 +49,11 @@ export const nodes: FluxNode[] = [
     protocol_blocks: { http: false, https: false, socks: false, tls: false },
     created_at: iso(now - 92 * DAY),
     resource_version: 7,
+    configured: true,
+    enabled: true,
+    roles: ["ingress", "exit"],
+    failure_domain: "fra-zone-a",
+    capacity: { max_forwards: 1000, ingress_bits_per_second: 1_000_000_000, egress_bits_per_second: 1_000_000_000 },
   },
   {
     id: "fra-02",
@@ -61,6 +68,11 @@ export const nodes: FluxNode[] = [
     protocol_blocks: { http: true, https: false, socks: true, tls: false },
     created_at: iso(now - 60 * DAY),
     resource_version: 4,
+    configured: true,
+    enabled: true,
+    roles: ["ingress", "exit"],
+    failure_domain: "fra-zone-b",
+    capacity: { max_forwards: 1000, ingress_bits_per_second: 1_000_000_000, egress_bits_per_second: 1_000_000_000 },
   },
   {
     id: "nyc-01",
@@ -75,6 +87,11 @@ export const nodes: FluxNode[] = [
     protocol_blocks: { http: false, https: false, socks: false, tls: false },
     created_at: iso(now - 120 * DAY),
     resource_version: 11,
+    configured: true,
+    enabled: true,
+    roles: ["exit"],
+    failure_domain: "nyc-zone-a",
+    capacity: { max_forwards: 500 },
   },
   {
     id: "lon-01",
@@ -89,6 +106,31 @@ export const nodes: FluxNode[] = [
     protocol_blocks: { http: false, https: false, socks: false, tls: false },
     created_at: iso(now - 140 * DAY),
     resource_version: 3,
+    configured: true,
+    enabled: false,
+    roles: ["ingress"],
+    failure_domain: "lon-zone-a",
+    capacity: { max_forwards: 500 },
+  },
+];
+
+/* ------------------------------ 节点连接 ------------------------------ */
+
+/**
+ * Mock keeps the same product boundary as the real API: a relay line can use
+ * a pair only after an Owner creates one reciprocal Fabric connection.
+ */
+export const fabricConnections: FabricConnection[] = [
+  {
+    id: "fabric-fra-01-fra-02",
+    first_node_id: "fra-01",
+    second_node_id: "fra-02",
+    transport: "wireguard",
+    link_cidr: "10.250.0.0/31",
+    mtu: 1420,
+    persistent_keepalive_seconds: 25,
+    managed: true,
+    resource_version: 7,
   },
 ];
 
@@ -119,57 +161,129 @@ export const tenants: Tenant[] = [
 
 export const tenantPolicies: Record<string, import("../types").TenantPolicy> = {
   "t-acme": {
-    allowed_ingress_nodes: ["fra-01", "fra-02"],
-    allowed_exit_nodes: ["nyc-01"],
-    allowed_listen_ips: ["203.0.113.10", "203.0.113.11", "203.0.113.20"],
-    allowed_port_ranges: [
-      { start: 20000, end: 20100 },
-      { start: 30000, end: 30100 },
-    ],
     allowed_protocols: ["tcp", "udp"],
-    allow_via_exit: true,
     max_forwards: 12,
     ingress_rate_limit_bps: 500_000_000,
     egress_rate_limit_bps: 500_000_000,
     traffic_quota_bytes: 500 * 2 ** 30,
-    allowed_target_cidrs: ["10.0.0.0/8", "192.168.0.0/16"],
+    traffic_quota_mode: "monthly",
+    allow_private_targets: true,
     denied_target_cidrs: ["10.255.0.0/16"],
   },
   "t-orbital": {
-    allowed_ingress_nodes: ["fra-01", "nyc-01"],
-    allowed_exit_nodes: ["nyc-01"],
-    allowed_listen_ips: ["203.0.113.10", "198.51.100.10"],
-    allowed_port_ranges: [{ start: 40000, end: 40100 }],
     allowed_protocols: ["tcp"],
-    allow_via_exit: false,
     max_forwards: 8,
     ingress_rate_limit_bps: 1_000_000_000,
     egress_rate_limit_bps: 1_000_000_000,
     traffic_quota_bytes: 3 * 2 ** 40,
-    allowed_target_cidrs: ["10.20.0.0/16"],
+    traffic_quota_mode: "lifetime",
+    allow_private_targets: false,
     denied_target_cidrs: [],
   },
 };
+
+/* ---------------------------------- 线路 --------------------------------- */
+
+/** 开发数据也走同一条产品路径：租户只会看到线路，不会得到节点拓扑。 */
+export const lines: Line[] = [
+  {
+    id: "line-acme-eu",
+    name: "欧洲中转线路",
+    type: "relay",
+    ingress_node_id: "fra-01",
+    exit_node_id: "fra-02",
+    listen_address: "203.0.113.10",
+    port_start: 20000,
+    port_end: 20100,
+    allow_new_forwards: true,
+    tenant_ids: ["t-acme"],
+    resource_version: 1,
+    created_at: iso(now - 20 * DAY),
+    updated_at: iso(now - 1 * DAY),
+  },
+  {
+    id: "line-acme-direct",
+    name: "欧洲直连线路",
+    type: "direct",
+    ingress_node_id: "fra-01",
+    listen_address: "203.0.113.11",
+    port_start: 20200,
+    port_end: 20299,
+    allow_new_forwards: true,
+    tenant_ids: ["t-acme"],
+    resource_version: 1,
+    created_at: iso(now - 10 * DAY),
+    updated_at: iso(now - 1 * DAY),
+  },
+  {
+    id: "line-acme-backup",
+    name: "欧洲备用直连线路",
+    type: "direct",
+    ingress_node_id: "fra-02",
+    listen_address: "203.0.113.20",
+    port_start: 20000,
+    port_end: 30100,
+    allow_new_forwards: true,
+    tenant_ids: ["t-acme"],
+    resource_version: 1,
+    created_at: iso(now - 9 * DAY),
+    updated_at: iso(now - 1 * DAY),
+  },
+  {
+    id: "line-orbital-fra",
+    name: "法兰克福直连线路",
+    type: "direct",
+    ingress_node_id: "fra-01",
+    listen_address: "203.0.113.10",
+    port_start: 40000,
+    port_end: 40099,
+    allow_new_forwards: true,
+    tenant_ids: ["t-orbital"],
+    resource_version: 1,
+    created_at: iso(now - 14 * DAY),
+    updated_at: iso(now - 1 * DAY),
+  },
+  {
+    id: "line-orbital-nyc",
+    name: "纽约直连线路",
+    type: "direct",
+    ingress_node_id: "nyc-01",
+    listen_address: "198.51.100.10",
+    port_start: 40000,
+    port_end: 40100,
+    allow_new_forwards: true,
+    tenant_ids: ["t-orbital"],
+    resource_version: 1,
+    created_at: iso(now - 14 * DAY),
+    updated_at: iso(now - 1 * DAY),
+  },
+];
+
+// Internal adapter compatibility only; product UI imports Lines.
+export const tunnels = lines;
 
 /* --------------------------------- 转发 --------------------------------- */
 
 let fwdSeq = 0;
 function fwd(
-  partial: Partial<Forward> &
-    Pick<Forward, "tenant_id" | "protocols" | "listen" | "target" | "path_mode" | "ingress_node_id">,
+  partial: Omit<Partial<Forward>, "id" | "tenant_name" | "line_id" | "line_name" | "path_mode" | "ingress_node_id" | "ingress_node_name" | "exit_node_id" | "exit_node_name"> &
+    Pick<Forward, "tenant_id" | "protocols" | "listen" | "target">,
 ): Forward {
   fwdSeq += 1;
   const tenant = tenants.find((t) => t.id === partial.tenant_id)!;
-  const ingress = nodes.find((n) => n.id === partial.ingress_node_id)!;
-  const exit = partial.exit_node_id ? nodes.find((n) => n.id === partial.exit_node_id) ?? null : null;
+  const line = lines.find((item) =>
+    item.tenant_ids?.includes(partial.tenant_id!) &&
+    item.listen_address === partial.listen?.address &&
+    partial.listen.port >= (item.port_start ?? 0) &&
+    partial.listen.port <= (item.port_end ?? 0),
+  );
+  if (!line) throw new Error(`mock forward ${partial.tenant_id}:${partial.listen?.address}:${partial.listen?.port} has no line`);
+  const ingress = nodes.find((n) => n.id === line.ingress_node_id)!;
+  const exit = line.exit_node_id ? nodes.find((n) => n.id === line.exit_node_id) ?? null : null;
   const createdAgo = (fwdSeq * 3 + 2) * DAY;
   const id = `fw-${String(fwdSeq).padStart(4, "0")}`;
   return {
     id,
-    tenant_name: tenant.display_name,
-    exit_node_id: exit?.id ?? null,
-    exit_node_name: exit?.id ?? null,
-    ingress_node_name: ingress.id,
     status: "active",
     enabled: true,
     rate_limit: null,
@@ -181,24 +295,31 @@ function fwd(
     updated_at: iso(now - createdAgo / 2),
     resource_version: 1,
     ...partial,
+    tenant_name: tenant.display_name,
+    line_id: line.id,
+    line_name: line.name,
+    ingress_node_name: ingress.id,
+    ingress_node_id: ingress.id,
+    exit_node_id: exit?.id ?? null,
+    exit_node_name: exit?.id ?? null,
+    path_mode: line.type === "relay" ? "via_exit" : "direct",
   };
 }
 
 export const forwards: Forward[] = [
-  fwd({ tenant_id: "t-acme", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 20001 }, target: { address: "10.0.1.15", port: 25565 }, path_mode: "direct", ingress_node_id: "fra-01", rate_limit: 200_000_000, traffic_quota_bytes: 100 * 2 ** 30 }),
-  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.10", port: 20002 }, target: { address: "10.0.1.16", port: 19132 }, path_mode: "direct", ingress_node_id: "fra-01" }),
-  fwd({ tenant_id: "t-acme", protocols: ["udp", "tcp"], listen: { address: "203.0.113.11", port: 20010 }, target: { address: "10.0.2.30", port: 27015 }, path_mode: "via_exit", ingress_node_id: "fra-01", exit_node_id: "nyc-01", rate_limit: 300_000_000 }),
-  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.20", port: 20020 }, target: { address: "10.0.3.8", port: 9987 }, path_mode: "direct", ingress_node_id: "fra-02", status: "paused", enabled: false }),
-  fwd({ tenant_id: "t-acme", protocols: ["tcp"], listen: { address: "203.0.113.20", port: 20080 }, target: { address: "192.168.10.4", port: 8080 }, path_mode: "direct", ingress_node_id: "fra-02", expires_at: iso(now + 6 * DAY) }),
-  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.10", port: 20030 }, target: { address: "10.0.2.44", port: 28015 }, path_mode: "via_exit", ingress_node_id: "fra-01", exit_node_id: "nyc-01" }),
-  fwd({ tenant_id: "t-acme", protocols: ["tcp"], listen: { address: "203.0.113.11", port: 20022 }, target: { address: "192.168.10.2", port: 22 }, path_mode: "direct", ingress_node_id: "fra-01", status: "draining", enabled: false }),
-  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.20", port: 30001 }, target: { address: "10.0.4.9", port: 34197 }, path_mode: "direct", ingress_node_id: "fra-02" }),
-  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40001 }, target: { address: "10.20.0.12", port: 5000 }, path_mode: "direct", ingress_node_id: "fra-01", traffic_quota_bytes: 2 ** 40 }),
-  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40002 }, target: { address: "10.20.0.13", port: 443 }, path_mode: "direct", ingress_node_id: "fra-01", rate_limit: 800_000_000 }),
-  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40010 }, target: { address: "10.20.1.5", port: 8443 }, path_mode: "direct", ingress_node_id: "nyc-01" }),
-  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40011 }, target: { address: "10.20.1.6", port: 8443 }, path_mode: "direct", ingress_node_id: "nyc-01", status: "paused", enabled: false }),
-  // 来自手工 Cluster Plan 的转发：面板禁止编辑
-  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40099 }, target: { address: "10.20.9.1", port: 9000 }, path_mode: "direct", ingress_node_id: "fra-01", editable: false }),
+  fwd({ tenant_id: "t-acme", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 20001 }, target: { address: "10.0.1.15", port: 25565 }, rate_limit: 200_000_000, traffic_quota_bytes: 100 * 2 ** 30 }),
+  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.10", port: 20002 }, target: { address: "10.0.1.16", port: 19132 } }),
+  fwd({ tenant_id: "t-acme", protocols: ["udp", "tcp"], listen: { address: "203.0.113.11", port: 20210 }, target: { address: "10.0.2.30", port: 27015 }, rate_limit: 300_000_000 }),
+  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.20", port: 20020 }, target: { address: "10.0.3.8", port: 9987 }, status: "paused", enabled: false }),
+  fwd({ tenant_id: "t-acme", protocols: ["tcp"], listen: { address: "203.0.113.20", port: 20080 }, target: { address: "192.168.10.4", port: 8080 }, expires_at: iso(now + 6 * DAY) }),
+  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.10", port: 20030 }, target: { address: "10.0.2.44", port: 28015 } }),
+  fwd({ tenant_id: "t-acme", protocols: ["tcp"], listen: { address: "203.0.113.11", port: 20222 }, target: { address: "192.168.10.2", port: 22 }, status: "draining", enabled: false }),
+  fwd({ tenant_id: "t-acme", protocols: ["udp"], listen: { address: "203.0.113.20", port: 30001 }, target: { address: "10.0.4.9", port: 34197 } }),
+  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40001 }, target: { address: "10.20.0.12", port: 5000 }, traffic_quota_bytes: 2 ** 40 }),
+  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40002 }, target: { address: "10.20.0.13", port: 443 }, rate_limit: 800_000_000 }),
+  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40010 }, target: { address: "10.20.1.5", port: 8443 } }),
+  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40011 }, target: { address: "10.20.1.6", port: 8443 }, status: "paused", enabled: false }),
+  fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40099 }, target: { address: "10.20.9.1", port: 9000 } }),
 ];
 
 /* --------------------------------- 审计 --------------------------------- */
@@ -277,7 +398,7 @@ export function issueInstallCommand(nodeId: string, ttlSeconds: number): Install
   return {
     node_id: nodeId,
     token_id: tokenId,
-    command: `set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 'https://downloads.example/flux/install.sh' | sudo bash -s -- agent --release-url 'https://downloads.example/flux/flux-beta.tar.gz' --bundle-base64 '${bundle}' --enable-fabric`,
+    command: `set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 'https://downloads.example/flux/install.sh' | sudo bash -s -- agent --release-url 'https://downloads.example/flux/flux-beta.tar.gz' --bundle-base64 '${bundle}' --release-signing-public-key 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' --enable-fabric`,
     bundle_base64: bundle,
     expires_at: new Date(expiresAt).toISOString(),
   };

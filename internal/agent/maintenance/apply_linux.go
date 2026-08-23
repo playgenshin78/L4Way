@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -51,6 +52,9 @@ func Start(ctx context.Context, systemctlPath string) error {
 func RestartAgent(systemctlPath string) error {
 	command := exec.Command(systemctlPath, "restart", "--no-block", "flux-agent.service")
 	if output, err := command.CombinedOutput(); err != nil {
+		if serviceTransitionAccepted(err) {
+			return nil
+		}
 		return fmt.Errorf("restart Agent service: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil
@@ -59,9 +63,25 @@ func RestartAgent(systemctlPath string) error {
 func StopAgent(systemctlPath string) error {
 	command := exec.Command(systemctlPath, "stop", "--no-block", "flux-agent.service")
 	if output, err := command.CombinedOutput(); err != nil {
+		if serviceTransitionAccepted(err) {
+			return nil
+		}
 		return fmt.Errorf("stop Agent service: %w: %s", err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+// systemd may terminate systemctl together with the Agent cgroup immediately
+// after accepting a self-restart or self-stop job. SIGTERM is therefore an
+// expected successful transition here; every other launch or exit error still
+// propagates to the caller.
+func serviceTransitionAccepted(err error) bool {
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ProcessState == nil {
+		return false
+	}
+	status, ok := exitErr.ProcessState.Sys().(syscall.WaitStatus)
+	return ok && status.Signaled() && status.Signal() == syscall.SIGTERM
 }
 
 func applyUpgrade(ctx context.Context, request Request, requestPath string) error {
@@ -112,7 +132,14 @@ func applyUninstall(ctx context.Context, request Request, requestPath, systemctl
 	if output, err := daemonReload.CombinedOutput(); err != nil {
 		return fmt.Errorf("reload systemd after Agent uninstall: %w: %s", err, strings.TrimSpace(string(output)))
 	}
-	_ = os.Remove(requestPath)
+	// The Controller revokes the node immediately after receiving the success
+	// result. If that races with the command ACK, the Agent-side finalize hook
+	// may never run. Remove credentials and staged binaries in this privileged
+	// maintenance process so a successful uninstall never leaves sensitive
+	// state behind. The running Agent only stops itself after the ACK.
+	if err := os.RemoveAll(request.StateDirectory); err != nil {
+		return fmt.Errorf("remove Agent state directory: %w", err)
+	}
 	return nil
 }
 

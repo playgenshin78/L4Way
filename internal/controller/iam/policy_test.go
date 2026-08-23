@@ -14,15 +14,20 @@ func TestPolicyAuthorizeForward(t *testing.T) {
 	tenantExpiry := now.Add(24 * time.Hour)
 	forwardExpiry := now.Add(12 * time.Hour)
 	policy := Policy{
-		TenantID: "tenant-a", AllowedIngressNodes: []string{"node-a"}, AllowedExitNodes: []string{"node-b"},
-		AllowedListenIPs: []string{"198.51.100.10"}, AllowedPortRanges: []PortRange{{Start: 10000, End: 20000}},
-		AllowedProtocols: []spec.Protocol{spec.ProtocolTCP, spec.ProtocolUDP}, AllowViaExit: true, MaxForwards: 3,
-		IngressRateLimitBPS: 10_000_000, EgressRateLimitBPS: 20_000_000, TrafficQuotaBytes: 1_000_000_000,
-		AllowedTargetCIDRs: []string{"10.0.0.0/8", "203.0.113.0/24"}, DeniedTargetCIDRs: []string{"10.1.0.0/16"}, ResourceVersion: 1,
+		TenantID:            "tenant-a",
+		AllowedProtocols:    []spec.Protocol{spec.ProtocolTCP, spec.ProtocolUDP},
+		MaxForwards:         3,
+		IngressRateLimitBPS: 10_000_000,
+		EgressRateLimitBPS:  20_000_000,
+		TrafficQuotaBytes:   1_000_000_000,
+		AllowPrivateTargets: true,
+		DeniedTargetCIDRs:   []string{"10.1.0.0/16"},
+		ResourceVersion:     1,
 	}
 	forward := spec.ForwardSpec{
-		ID: "forward-a", UserID: "tenant-a", Protocols: []spec.Protocol{spec.ProtocolTCP}, IngressNodeID: "node-a",
-		ExitNodeID: "node-b", Listen: spec.Endpoint{Address: netip.MustParseAddr("198.51.100.10"), Port: 12000},
+		ID: "forward-a", UserID: "tenant-a", Protocols: []spec.Protocol{spec.ProtocolTCP},
+		IngressNodeID: "node-a", ExitNodeID: "node-b",
+		Listen: spec.Endpoint{Address: netip.MustParseAddr("198.51.100.10"), Port: 12000},
 		Target: spec.Endpoint{Address: netip.MustParseAddr("10.2.0.10"), Port: 443}, PathMode: spec.PathViaExit,
 		RateLimit:    &spec.RateLimitSpec{IngressBitsPerSecond: 5_000_000, EgressBitsPerSecond: 10_000_000, BurstBytes: 64 * 1024},
 		TrafficQuota: &spec.TrafficQuotaSpec{Bytes: 500_000_000, Policy: spec.QuotaPolicyPause}, ExpiresAt: &forwardExpiry,
@@ -55,8 +60,6 @@ func TestPolicyAuthorizeForward(t *testing.T) {
 		count  uint32
 	}{
 		{"wrong owner", func(value *spec.ForwardSpec) { value.UserID = "tenant-b" }, 1},
-		{"wrong ingress", func(value *spec.ForwardSpec) { value.IngressNodeID = "node-c" }, 1},
-		{"wrong port", func(value *spec.ForwardSpec) { value.Listen.Port = 80 }, 1},
 		{"protected target", func(value *spec.ForwardSpec) { value.Target.Address = netip.MustParseAddr("169.254.169.254") }, 1},
 		{"explicitly denied target", func(value *spec.ForwardSpec) { value.Target.Address = netip.MustParseAddr("10.1.1.1") }, 1},
 		{"rate exceeds", func(value *spec.ForwardSpec) { value.RateLimit.IngressBitsPerSecond = 11_000_000 }, 1},
@@ -76,13 +79,52 @@ func TestPolicyAuthorizeForward(t *testing.T) {
 	}
 }
 
-func TestEmptyPolicyGrantsNothing(t *testing.T) {
+func TestEmptyPolicyUsesDefaultAllowAndSystemProtections(t *testing.T) {
 	policy := EmptyPolicy("tenant-a")
 	if dataPlanePolicy, err := policy.DataPlanePolicy(); err != nil || dataPlanePolicy != nil {
 		t.Fatalf("empty data-plane policy = %+v, err = %v", dataPlanePolicy, err)
 	}
-	forward := spec.ForwardSpec{UserID: "tenant-a", IngressNodeID: "node-a"}
-	if err := policy.AuthorizeForward(forward, 0, nil, time.Now()); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("authorization error = %v, want ErrForbidden", err)
+	forward := spec.ForwardSpec{
+		UserID: "tenant-a", Protocols: []spec.Protocol{spec.ProtocolTCP}, PathMode: spec.PathDirect,
+		Target: spec.Endpoint{Address: netip.MustParseAddr("203.0.113.10"), Port: 443},
+	}
+	if err := policy.AuthorizeForward(forward, 0, nil, time.Now().UTC()); err != nil {
+		t.Fatalf("default policy rejected a valid public target: %v", err)
+	}
+	forward.Target.Address = netip.MustParseAddr("127.0.0.1")
+	if err := policy.AuthorizeForward(forward, 0, nil, time.Now().UTC()); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("protected target error = %v, want ErrForbidden", err)
+	}
+	forward.Target.Address = netip.MustParseAddr("10.2.0.10")
+	if err := policy.AuthorizeForward(forward, 0, nil, time.Now().UTC()); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("private target error = %v, want ErrForbidden", err)
+	}
+	policy.AllowPrivateTargets = true
+	if err := policy.AuthorizeForward(forward, 0, nil, time.Now().UTC()); err != nil {
+		t.Fatalf("explicit private-target permission was ignored: %v", err)
+	}
+}
+
+func TestPolicyAllowsLineResolvedDirectAndRelayPaths(t *testing.T) {
+	policy := Policy{
+		TenantID: "tenant-a", AllowedProtocols: []spec.Protocol{spec.ProtocolTCP},
+		DeniedTargetCIDRs: []string{"198.51.100.0/24"}, ResourceVersion: 1,
+	}
+	forward := spec.ForwardSpec{
+		UserID: "tenant-a", Protocols: []spec.Protocol{spec.ProtocolTCP}, IngressNodeID: "node-a", ExitNodeID: "node-b",
+		Listen: spec.Endpoint{Address: netip.MustParseAddr("198.51.100.10"), Port: 20000},
+		Target: spec.Endpoint{Address: netip.MustParseAddr("203.0.113.10"), Port: 443}, PathMode: spec.PathViaExit,
+	}
+	if err := policy.AuthorizeForward(forward, 0, nil, time.Now().UTC()); err != nil {
+		t.Fatalf("authorize relay line forward: %v", err)
+	}
+	forward.PathMode = spec.PathDirect
+	forward.ExitNodeID = ""
+	if err := policy.AuthorizeForward(forward, 0, nil, time.Now().UTC()); err != nil {
+		t.Fatalf("authorize direct line forward: %v", err)
+	}
+	policy.MaxForwards = 0
+	if err := policy.AuthorizeForward(forward, 99_999, nil, time.Now().UTC()); err != nil {
+		t.Fatalf("zero max_forwards must mean unlimited: %v", err)
 	}
 }

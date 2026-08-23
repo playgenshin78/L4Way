@@ -1,5 +1,5 @@
 import { screen } from "@testing-library/react";
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api/client";
@@ -51,10 +51,10 @@ describe("Tenant 权限边界", () => {
     expect(await screen.findByText("节点页面内容")).toBeInTheDocument();
   });
 
-  it("后端才是安全边界：tenant 只能读取授权节点，不能读取审计", async () => {
+  it("后端才是安全边界：tenant 不能读取节点拓扑或审计", async () => {
     await loginAs("alice");
-    const visibleNodes = await listNodes();
-    expect(visibleNodes.items.map((node) => node.id)).toEqual(["fra-01", "fra-02", "nyc-01"]);
+    await expect(listNodes()).rejects.toMatchObject({ status: 403 });
+    await expect(listNodes()).rejects.toBeInstanceOf(ApiError);
     await expect(listAudit({})).rejects.toMatchObject({ status: 403 });
     await expect(listAudit({})).rejects.toBeInstanceOf(ApiError);
   });

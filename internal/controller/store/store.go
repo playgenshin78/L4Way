@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"flux.local/flux/internal/cluster"
 	shared "flux.local/flux/internal/control"
 	"flux.local/flux/internal/spec"
 	"flux.local/flux/internal/targetdns"
@@ -149,7 +150,15 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if _, err := tx.Exec(ctx, `CREATE TABLE IF NOT EXISTS flux_schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
 		return fmt.Errorf("create migration registry: %w", err)
 	}
-	paths := []string{"migrations/001_sqlite.sql", "migrations/002_identity.sql"}
+	paths := []string{
+		"migrations/001_sqlite.sql",
+		"migrations/002_identity.sql",
+		"migrations/003_tunnels.sql",
+		"migrations/004_direct_lines.sql",
+		"migrations/005_line_only_tenant_policy.sql",
+		"migrations/006_tenant_quota_windows.sql",
+		"migrations/007_private_target_policy.sql",
+	}
 	for version, path := range paths {
 		migrationVersion := int64(version + 1)
 		var exists bool
@@ -172,6 +181,94 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit schema migration: %w", err)
+	}
+	if err := s.removeUnlinedForwards(ctx); err != nil {
+		return fmt.Errorf("remove pre-release custom forwards: %w", err)
+	}
+	return nil
+}
+
+// removeUnlinedForwards removes the pre-release custom-forward shape that did
+// not belong to a Line. The product is intentionally line-only now; keeping a
+// partially managed forward would leave a connection address that neither the
+// owner nor the tenant can reason about safely. The operation is idempotent.
+//
+// It uses the normal immutable-plan path, so nodes receive a regular desired
+// state update instead of having durable intent changed behind their back. If a
+// rollout is still active, startup stops with a clear retryable error rather
+// than risking an overlapping change.
+func (s *Store) removeUnlinedForwards(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `
+SELECT p.id,r.plan,
+       (SELECT COALESCE(MAX(history.revision),p.active_revision)
+        FROM cluster_plan_revisions history WHERE history.plan_id=p.id)
+FROM cluster_plans p
+JOIN cluster_plan_revisions r ON r.plan_id=p.id AND r.revision=p.active_revision
+ORDER BY p.id`)
+	if err != nil {
+		return fmt.Errorf("list active cluster plans: %w", err)
+	}
+	defer rows.Close()
+
+	type pendingPlan struct {
+		plan    cluster.Plan
+		maximum uint64
+	}
+	pending := make([]pendingPlan, 0)
+	for rows.Next() {
+		var planID string
+		var encoded []byte
+		var maximum int64
+		if err := rows.Scan(&planID, &encoded, &maximum); err != nil {
+			return fmt.Errorf("scan active cluster plan: %w", err)
+		}
+		var plan cluster.Plan
+		if err := json.Unmarshal(encoded, &plan); err != nil {
+			return fmt.Errorf("decode active cluster plan %s: %w", planID, err)
+		}
+		if plan.ID != planID || maximum < 1 {
+			return fmt.Errorf("active cluster plan %s has invalid revision data", planID)
+		}
+		retained := make([]cluster.Forward, 0, len(plan.Forwards))
+		removed := false
+		for _, forward := range plan.Forwards {
+			if strings.TrimSpace(forward.TunnelID) == "" {
+				removed = true
+				continue
+			}
+			retained = append(retained, forward)
+		}
+		if !removed {
+			continue
+		}
+		usedPools := make(map[string]struct{}, len(retained))
+		for _, forward := range retained {
+			usedPools[forward.BackendPoolID] = struct{}{}
+		}
+		pools := make([]cluster.BackendPool, 0, len(plan.BackendPools))
+		for _, pool := range plan.BackendPools {
+			if _, used := usedPools[pool.ID]; used {
+				pools = append(pools, pool)
+			}
+		}
+		plan.Forwards = retained
+		plan.BackendPools = pools
+		plan.Revision = uint64(maximum) + 1
+		if err := plan.Validate(); err != nil {
+			return fmt.Errorf("validate cleaned cluster plan %s: %w", planID, err)
+		}
+		pending = append(pending, pendingPlan{plan: plan, maximum: uint64(maximum)})
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate active cluster plans: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return fmt.Errorf("close active cluster plan reader: %w", err)
+	}
+	for _, candidate := range pending {
+		if _, err := s.ApplyClusterPlan(ctx, candidate.plan, "system:line-only-cleanup"); err != nil {
+			return fmt.Errorf("apply cleaned cluster plan %s (revision %d): %w", candidate.plan.ID, candidate.maximum+1, err)
+		}
 	}
 	return nil
 }

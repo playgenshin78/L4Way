@@ -30,6 +30,7 @@ import (
 	"flux.local/flux/internal/controller/instance"
 	"flux.local/flux/internal/controller/management"
 	"flux.local/flux/internal/controller/store"
+	"flux.local/flux/internal/release"
 	"flux.local/flux/internal/securechannel"
 	"flux.local/flux/internal/spec"
 
@@ -53,10 +54,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "key-init":
 		err = runKeyInit(args[1:], stdout, stderr)
+	case "release-sign":
+		err = runReleaseSign(args[1:], stdout, stderr)
 	case "migrate":
 		err = runMigrate(args[1:], stdout, stderr)
 	case "owner-init":
 		err = runOwnerInit(args[1:], stdout, stderr)
+	case "owner-reset-password":
+		err = runOwnerResetPassword(args[1:], stdout, stderr)
 	case "ensure-node":
 		err = runEnsureNode(args[1:], stdout, stderr)
 	case "token":
@@ -113,6 +118,55 @@ func runKeyInit(args []string, stdout, stderr io.Writer) error {
 	})
 }
 
+// runReleaseSign emits the detached signature required by Agent web upgrades.
+// The signing key is domain-separated from the Controller Noise identity, so
+// it survives normal Controller backup and restore without reusing that key.
+func runReleaseSign(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("release-sign", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	checksumFile := flags.String("checksum-file", "", "release .sha256 file to sign")
+	output := flags.String("out", "", "signature output path; defaults to checksum-file.sig")
+	controllerKeyPath := flags.String("controller-key", "./state/controller-noise.key", "Controller Noise identity file")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*checksumFile) == "" {
+		return errors.New("--checksum-file is required")
+	}
+	if strings.TrimSpace(*output) == "" {
+		*output = *checksumFile + ".sig"
+	}
+	checksumContents, err := readLimited(*checksumFile, 16<<10)
+	if err != nil {
+		return err
+	}
+	checksum, err := release.ParseChecksum(checksumContents)
+	if err != nil {
+		return err
+	}
+	identity, err := securechannel.LoadKeyPair(*controllerKeyPath)
+	if err != nil {
+		return err
+	}
+	publicKey, privateKey, err := release.DeriveKeyPair(identity.Private)
+	if err != nil {
+		return err
+	}
+	signature, err := release.SignChecksum(checksum, privateKey)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(*output), 0o700); err != nil {
+		return fmt.Errorf("create signature directory: %w", err)
+	}
+	if err := writeExclusive(*output, []byte(signature+"\n"), 0o600); err != nil {
+		return err
+	}
+	return writeJSON(stdout, map[string]any{
+		"checksum": checksum, "signature_file": *output, "public_key": release.EncodePublicKey(publicKey),
+	})
+}
+
 func runMigrate(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -163,13 +217,9 @@ func runOwnerInit(args []string, stdout, stderr io.Writer) error {
 			return writeJSON(stdout, map[string]any{"created": false, "reason": "owner_already_exists"})
 		}
 	}
-	encoded, err := readLimited(*passwordFile, 1024)
+	password, err := readPasswordFile(*passwordFile)
 	if err != nil {
 		return err
-	}
-	password := strings.TrimSuffix(strings.TrimSuffix(string(encoded), "\n"), "\r")
-	if strings.ContainsAny(password, "\r\n") {
-		return errors.New("Owner password file must contain exactly one line")
 	}
 	passwordHash, err := iam.HashPassword(password)
 	if err != nil {
@@ -180,6 +230,76 @@ func runOwnerInit(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	return writeJSON(stdout, map[string]any{"created": true, "account": account})
+}
+
+func runOwnerResetPassword(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("owner-reset-password", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	databasePath := flags.String("database", defaultDatabasePath(), "existing SQLite database file")
+	username := flags.String("username", "owner", "Owner login username")
+	passwordFile := flags.String("password-file", "", "0600 file containing the new Owner password")
+	lockPath := flags.String("lock-file", "", "Controller instance lock file; defaults beside the database")
+	confirmed := flags.Bool("yes", false, "confirm offline password recovery and revoke all Owner sessions")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if !*confirmed {
+		return errors.New("--yes is required because recovery revokes every session for this Owner")
+	}
+	if strings.TrimSpace(*passwordFile) == "" {
+		return errors.New("--password-file is required")
+	}
+	if *databasePath == ":memory:" {
+		return errors.New("Owner recovery requires an existing persistent database")
+	}
+	info, err := os.Stat(*databasePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return errors.New("Owner recovery refused: database does not exist")
+		}
+		return fmt.Errorf("inspect recovery database: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("Owner recovery requires a regular SQLite database file")
+	}
+	if strings.TrimSpace(*lockPath) == "" {
+		*lockPath = defaultOwnerRecoveryLockPath(*databasePath)
+	}
+	controllerLock, err := instance.Acquire(*lockPath)
+	if err != nil {
+		return fmt.Errorf("Controller must be stopped before Owner recovery: %w", err)
+	}
+	defer controllerLock.Close()
+
+	password, err := readPasswordFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	passwordHash, err := iam.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	repository, err := openMigrated(ctx, *databasePath)
+	if err != nil {
+		return err
+	}
+	defer repository.Close()
+	account, err := repository.RecoverOwnerPassword(ctx, *username, passwordHash)
+	if err != nil {
+		return err
+	}
+	return writeJSON(stdout, map[string]any{
+		"recovered": true, "username": account.Username, "sessions_revoked": true,
+	})
+}
+
+func defaultOwnerRecoveryLockPath(databasePath string) string {
+	if filepath.Clean(databasePath) == "/var/lib/flux-controller/flux.db" {
+		return "/run/flux-controller/controller.lock"
+	}
+	return databasePath + ".controller.lock"
 }
 
 func runEnsureNode(args []string, stdout, stderr io.Writer) error {
@@ -387,8 +507,10 @@ func runServe(args []string, stderr io.Writer) error {
 	publicEnrollAddress := flags.String("public-enroll-address", "", "Agent-reachable enrollment host:port used in install commands")
 	nodeInstallerURL := flags.String("node-installer-url", "", "HTTPS URL of install.sh used by one-click node commands")
 	nodeReleaseURL := flags.String("node-release-url", "", "HTTPS URL of the verified Flux release archive used by one-click node commands")
+	nodeReleaseSigningPublicKey := flags.String("node-release-signing-public-key", "", "optional base64 Ed25519 release signing public key; defaults to a Controller-identity-derived key")
 	managementAddress := flags.String("management-address", "127.0.0.1:8080", "loopback-only management API listen address")
 	managementCookieSecure := flags.Bool("management-cookie-secure", true, "mark management session cookies Secure; disable only for loopback development")
+	managementTrustProxyHeaders := flags.Bool("management-trust-proxy-headers", false, "trust X-Forwarded-For/X-Real-IP from a loopback reverse proxy only after it strips client-supplied headers")
 	managementSessionTTL := flags.Duration("management-session-ttl", 24*time.Hour, "Owner/Tenant login session lifetime")
 	managementPlanID := flags.String("management-plan-id", "default", "cluster plan managed by the Owner/Tenant API")
 	managementBackupDirectory := flags.String("management-backup-directory", "", "directory for online backup archives; defaults beside the SQLite database")
@@ -438,6 +560,15 @@ func runServe(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	releaseSigningPublicKey, err := resolveNodeReleaseSigningPublicKey(
+		controllerIdentity,
+		*nodeInstallerURL,
+		*nodeReleaseURL,
+		*nodeReleaseSigningPublicKey,
+	)
+	if err != nil {
+		return err
+	}
 	transportCredentials, err := securechannel.NewServerCredentials(controllerIdentity, func(authContext context.Context, nodeID string, publicKey []byte) error {
 		return repository.AuthorizeNodeKey(authContext, nodeID, publicKey, time.Now().UTC())
 	})
@@ -471,10 +602,10 @@ func runServe(args []string, stderr io.Writer) error {
 	}
 	defer enrollmentListener.Close()
 	managementServer, err := management.New(repository, logger, management.Config{
-		SessionTTL: *managementSessionTTL, CookieSecure: *managementCookieSecure, PlanID: *managementPlanID,
+		SessionTTL: *managementSessionTTL, CookieSecure: *managementCookieSecure, TrustProxyHeaders: *managementTrustProxyHeaders, PlanID: *managementPlanID,
 		ControllerPublicKey:     securechannel.EncodePublicKey(controllerIdentity.Public),
 		PublicEnrollmentAddress: strings.TrimSpace(*publicEnrollAddress), PublicControlAddress: strings.TrimSpace(*publicControlAddress),
-		NodeInstallerURL: strings.TrimSpace(*nodeInstallerURL), NodeReleaseURL: strings.TrimSpace(*nodeReleaseURL),
+		NodeInstallerURL: strings.TrimSpace(*nodeInstallerURL), NodeReleaseURL: strings.TrimSpace(*nodeReleaseURL), NodeReleaseSigningPublicKey: releaseSigningPublicKey,
 		NodeOfflineAfter: *heartbeatTimeout,
 		DatabasePath:     repository.Path(), BackupDirectory: *managementBackupDirectory,
 		Backup: func(backupContext context.Context, destination string) error {
@@ -539,6 +670,24 @@ func runServe(args []string, stderr io.Writer) error {
 		grpcServer.Stop()
 	}
 	return nil
+}
+
+// resolveNodeReleaseSigningPublicKey leaves one-click installation disabled
+// when no download setting was supplied. A derived key is useful only when
+// the operator has opted into one-click installation with a release URL.
+func resolveNodeReleaseSigningPublicKey(identity securechannel.KeyPair, installerURL, releaseURL, configuredKey string) (string, error) {
+	configuredKey = strings.TrimSpace(configuredKey)
+	if strings.TrimSpace(installerURL) == "" && strings.TrimSpace(releaseURL) == "" && configuredKey == "" {
+		return "", nil
+	}
+	if configuredKey != "" {
+		return configuredKey, nil
+	}
+	derivedPublicKey, _, err := release.DeriveKeyPair(identity.Private)
+	if err != nil {
+		return "", err
+	}
+	return release.EncodePublicKey(derivedPublicKey), nil
 }
 
 func runBackup(args []string, stdout, stderr io.Writer) error {
@@ -669,6 +818,28 @@ func readLimited(path string, limit int64) ([]byte, error) {
 	return encoded, nil
 }
 
+func readPasswordFile(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("Owner password file must be a regular file")
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return "", errors.New("Owner password file must not be accessible by group or other users")
+	}
+	encoded, err := readLimited(path, 1024)
+	if err != nil {
+		return "", err
+	}
+	password := strings.TrimSuffix(strings.TrimSuffix(string(encoded), "\n"), "\r")
+	if strings.ContainsAny(password, "\r\n") {
+		return "", errors.New("Owner password file must contain exactly one line")
+	}
+	return password, nil
+}
+
 func splitNonEmpty(value string) []string {
 	var result []string
 	for _, item := range strings.Split(value, ",") {
@@ -718,5 +889,5 @@ func writeJSON(writer io.Writer, value any) error {
 }
 
 func printUsage(writer io.Writer) {
-	fmt.Fprintln(writer, "usage: flux-controller <key-init|migrate|owner-init|ensure-node|token|publish|plan-validate|plan-apply|plan-status|plan-rollback|backup|restore|serve> [flags]")
+	fmt.Fprintln(writer, "usage: flux-controller <key-init|release-sign|migrate|owner-init|owner-reset-password|ensure-node|token|publish|plan-validate|plan-apply|plan-status|plan-rollback|backup|restore|serve> [flags]")
 }

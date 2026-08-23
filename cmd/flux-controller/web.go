@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -32,11 +33,13 @@ func withWebUI(api http.Handler, root string) (http.Handler, error) {
 			return
 		}
 		setWebSecurityHeaders(writer)
-		relative := strings.TrimPrefix(filepath.Clean("/"+request.URL.Path), string(filepath.Separator))
-		candidate := filepath.Join(absolute, relative)
+		// URL paths always use forward slashes. Keep URL normalization separate
+		// from filesystem normalization so serving an asset works on Windows too.
+		relative := strings.TrimPrefix(path.Clean("/"+request.URL.Path), "/")
+		candidate := filepath.Join(absolute, filepath.FromSlash(relative))
 		if withinRoot(absolute, candidate) {
 			if candidateInfo, statErr := os.Stat(candidate); statErr == nil && !candidateInfo.IsDir() {
-				if strings.HasPrefix(filepath.ToSlash(relative), "assets/") {
+				if strings.HasPrefix(relative, "assets/") {
 					writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				} else {
 					writer.Header().Set("Cache-Control", "no-cache")

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { logout } from "@/lib/api/auth";
+import { changePassword, logout } from "@/lib/api/auth";
 import { apiConfig, __setFetcherForTest, setCsrfToken } from "@/lib/api/client";
 import { listForwards, updateForward } from "@/lib/api/forwards";
 import { createInstallCommand } from "@/lib/api/nodes";
-import { createTenant, getTenantPolicy } from "@/lib/api/tenants";
+import { createTenant, getTenantPolicy, listTenants } from "@/lib/api/tenants";
 import type { TenantPolicy } from "@/lib/api/types";
 
 const originalMock = apiConfig.USE_MOCK;
@@ -33,16 +33,16 @@ describe("真实 Controller 契约适配", () => {
     await expect(logout()).resolves.toBeUndefined();
   });
 
-  it("映射 Cluster Plan 转发并在 PATCH 前合并完整结构", async () => {
+  it("映射线路转发，并在 PATCH 时不回传节点拓扑", async () => {
     const requests: Array<{ method: string; body: unknown }> = [];
     const rawForward = {
       id: "fwd_a",
       tenant_id: "tenant_a",
+      line_id: "line_a",
+      line_name: "欧洲线路",
       protocols: ["tcp"],
       listen: { address: "198.51.100.10", port: 20000 },
       target: { address: "192.0.2.10", port: 443 },
-      path_mode: "direct",
-      ingress_node_id: "node_a",
       lifecycle: "active",
       resource_version: 3,
       editable: true,
@@ -65,11 +65,11 @@ describe("真实 Controller 契约适配", () => {
     expect(updated.rollout?.state).toBe("pending");
     expect(requests[1].body).toMatchObject({
       protocols: ["tcp"],
-      path_mode: "direct",
-      ingress_node_id: "node_a",
       enabled: false,
       resource_version: 3,
     });
+    expect(requests[1].body).not.toHaveProperty("path_mode");
+    expect(requests[1].body).not.toHaveProperty("ingress_node_id");
   });
 
   it("在客户端完成真实列表分页和筛选", async () => {
@@ -79,11 +79,11 @@ describe("真实 Controller 契约适配", () => {
           {
             id: "fwd_tcp",
             tenant_id: "tenant_a",
+            line_id: "line_a",
+            line_name: "欧洲线路",
             protocols: ["tcp"],
             listen: { address: "198.51.100.10", port: 20000 },
             target: { address: "192.0.2.10", port: 443 },
-            path_mode: "direct",
-            ingress_node_id: "node_a",
             lifecycle: "active",
             resource_version: 1,
             editable: true,
@@ -91,11 +91,11 @@ describe("真实 Controller 契约适配", () => {
           {
             id: "fwd_udp",
             tenant_id: "tenant_a",
+            line_id: "line_a",
+            line_name: "欧洲线路",
             protocols: ["udp"],
             listen: { address: "198.51.100.10", port: 20001 },
             target: { address: "192.0.2.11", port: 53 },
-            path_mode: "direct",
-            ingress_node_id: "node_a",
             lifecycle: "paused",
             resource_version: 1,
             editable: true,
@@ -111,17 +111,13 @@ describe("真实 Controller 契约适配", () => {
   it("将租户初始策略原子发送，并适配节点安装命令字段", async () => {
     const bodies: unknown[] = [];
     const policy: TenantPolicy = {
-      allowed_ingress_nodes: [],
-      allowed_exit_nodes: [],
-      allowed_listen_ips: [],
-      allowed_port_ranges: [{ start: 20000, end: 29999 }],
       allowed_protocols: ["tcp", "udp"],
-      allow_via_exit: false,
       max_forwards: 5,
       ingress_rate_limit_bps: null,
       egress_rate_limit_bps: null,
       traffic_quota_bytes: null,
-      allowed_target_cidrs: [],
+      traffic_quota_mode: "unlimited",
+      allow_private_targets: false,
       denied_target_cidrs: [],
     };
     __setFetcherForTest(async (input, init) => {
@@ -152,41 +148,67 @@ describe("真实 Controller 契约适配", () => {
     const tenant = await createTenant({ username: "alice", display_name: "Alice", password: "long-password", policy });
     const command = await createInstallCommand({ node_id: "node_a", token_ttl_seconds: 900 });
     expect(tenant.username).toBe("alice");
-    expect(bodies[0]).toMatchObject({ name: "Alice", policy: { max_forwards: 5 } });
+    expect(bodies[0]).toMatchObject({ name: "Alice", policy: { max_forwards: 5, denied_target_cidrs: [] } });
     expect(bodies[1]).toEqual({ node_id: "node_a", ttl_seconds: 900 });
     expect(command.command).toContain("--bundle-base64");
     expect(command.bundle_base64).toBe("abc");
   });
 
-  it("将 Controller 返回的空租户策略字段归一化为空数组", async () => {
+  it("将 Controller 返回的空租户策略字段归一化为默认值", async () => {
     __setFetcherForTest(async () =>
       data({
         tenant_id: "tenant_a",
         resource_version: 1,
-        allowed_ingress_nodes: null,
-        allowed_exit_nodes: null,
-        allowed_listen_ips: null,
-        allowed_port_ranges: null,
         allowed_protocols: null,
-        allow_via_exit: null,
         max_forwards: null,
         ingress_rate_limit_bps: null,
         egress_rate_limit_bps: null,
         traffic_quota_bytes: null,
-        allowed_target_cidrs: null,
         denied_target_cidrs: null,
       }),
     );
 
     const result = await getTenantPolicy("tenant_a");
     expect(result.policy).toMatchObject({
-      allowed_ingress_nodes: [],
-      allowed_exit_nodes: [],
-      allowed_listen_ips: [],
-      allowed_port_ranges: [],
       allowed_protocols: [],
-      allowed_target_cidrs: [],
+      allow_private_targets: false,
       denied_target_cidrs: [],
     });
+  });
+
+  it("将租户分页转换为 Controller 的 limit/offset 并保留总数", async () => {
+    let requestedPath = "";
+    __setFetcherForTest(async (input) => {
+      requestedPath = String(input);
+      return data({
+        items: [{
+          id: "tenant_21", name: "Tenant 21", username: "tenant21", display_name: "Tenant 21",
+          status: "active", forwards_count: 0, created_at: "2026-01-01T00:00:00Z", resource_version: 1,
+        }],
+        total: 41,
+      });
+    });
+
+    const result = await listTenants({ page: 3, page_size: 10 });
+    expect(requestedPath).toContain("/tenants?limit=10&offset=20");
+    expect(result).toMatchObject({ page: 3, page_size: 10, total: 41 });
+    expect(result.items[0]?.id).toBe("tenant_21");
+  });
+
+  it("修改密码使用受 CSRF 保护的 204 API", async () => {
+    const requests: Array<{ path: string; method?: string; body: unknown }> = [];
+    __setFetcherForTest(async (input, init) => {
+      requests.push({ path: String(input), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : null });
+      return new Response(null, { status: 204 });
+    });
+
+    await expect(changePassword({ current_password: "old-password", new_password: "new-password-123" })).resolves.toBeUndefined();
+    expect(requests).toEqual([
+      {
+        path: "/api/v1/auth/password",
+        method: "POST",
+        body: { current_password: "old-password", new_password: "new-password-123" },
+      },
+    ]);
   });
 });

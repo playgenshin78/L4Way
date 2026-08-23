@@ -101,7 +101,8 @@ LIMIT $1`, limit)
 			if missing[forward.UserID] {
 				continue
 			}
-			if forward.Lifecycle == spec.LifecyclePaused {
+			monthlyQuotaPaused := forward.Lifecycle == spec.LifecyclePaused && forward.QuotaPausePeriodStart != nil
+			if forward.Lifecycle == spec.LifecyclePaused && !monthlyQuotaPaused {
 				continue
 			}
 			reason := ""
@@ -114,7 +115,8 @@ LIMIT $1`, limit)
 				} else {
 					for _, backend := range pool.Backends {
 						resolved := resolvedTenantForward(*forward, backend.Target)
-						if policyErr := assigned.policy.AuthorizeForward(resolved, currentCount, assigned.tenant.ExpiresAt, now.UTC()); policyErr != nil {
+						policyErr := assigned.policy.AuthorizeForward(resolved, currentCount, assigned.tenant.ExpiresAt, now.UTC())
+						if policyErr != nil {
 							reason = iam.PolicyReason(policyErr)
 							break
 						}
@@ -124,8 +126,17 @@ LIMIT $1`, limit)
 			if reason == "" {
 				continue
 			}
+			if monthlyQuotaPaused {
+				// Another policy (disabled account, expiry, target restriction,
+				// and so on) now owns this pause. It must not automatically
+				// disappear when a calendar month rolls over.
+				forward.QuotaPausePeriodStart = nil
+				changed = true
+				continue
+			}
 			forward.Lifecycle = spec.LifecyclePaused
 			forward.DrainDeadline = nil
+			forward.QuotaPausePeriodStart = nil
 			forward.ResourceVersion++
 			reasons[forward.ID] = enforcementReason{tenantID: forward.UserID, reason: reason}
 			changed = true

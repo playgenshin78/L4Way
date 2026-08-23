@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { navForRole } from "@/components/layout/nav-config";
@@ -12,12 +12,12 @@ const tenant: User = { id: "u-alice", username: "alice", display_name: "Alice", 
 describe("角色导航", () => {
   it("owner 拥有全部导航项", () => {
     const labels = navForRole("owner").map((i) => i.label);
-    expect(labels).toEqual(["概览", "转发", "节点", "租户", "流量", "审计", "设置"]);
+    expect(labels).toEqual(["概览", "线路", "转发", "节点", "租户", "流量", "审计", "设置"]);
   });
 
-  it("tenant 只有概览、转发、流量", () => {
+  it("tenant 只有我的转发、流量、账号", () => {
     const labels = navForRole("tenant").map((i) => i.label);
-    expect(labels).toEqual(["概览", "转发", "流量"]);
+    expect(labels).toEqual(["我的转发", "流量", "账号"]);
   });
 
   it("侧边栏按角色渲染导航", () => {
@@ -27,9 +27,20 @@ describe("角色导航", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("link", { name: /节点/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /线路/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /租户/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /审计/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /设置/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "概览",
+      "线路",
+      "转发",
+      "节点",
+      "租户",
+      "流量",
+      "审计",
+      "设置",
+    ]);
     unmount();
 
     render(
@@ -37,12 +48,15 @@ describe("角色导航", () => {
         <SidebarNav account={tenant} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: /概览/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /转发/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /我的转发/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /流量/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "账号" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /概览/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /节点/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /线路/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /租户/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /审计/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /设置/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["我的转发", "流量", "账号"]);
   });
 });

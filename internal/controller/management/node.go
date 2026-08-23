@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"flux.local/flux/internal/cluster"
 	"flux.local/flux/internal/controller/iam"
 	"flux.local/flux/internal/controller/store"
 	"flux.local/flux/internal/securechannel"
@@ -27,46 +28,37 @@ type nodeView struct {
 	ForwardsCount   uint32                    `json:"forwards_count"`
 	ProtocolBlocks  *spec.ProtocolBlockPolicy `json:"protocol_blocks,omitempty"`
 	ResourceVersion uint64                    `json:"resource_version"`
+	Configured      bool                      `json:"configured"`
+	Enabled         bool                      `json:"enabled"`
+	Roles           []cluster.NodeRole        `json:"roles"`
+	FailureDomain   string                    `json:"failure_domain,omitempty"`
+	Capacity        cluster.Capacity          `json:"capacity"`
 }
 
 func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Request) {
+	session := sessionFromContext(request.Context())
+	if session.Account.Role != iam.RoleOwner {
+		writeError(writer, http.StatusForbidden, "forbidden", "节点由管理员管理")
+		return
+	}
 	limit, offset := pagination(request)
 	nodes, err := s.repository.ListNodes(request.Context(), 500, 0)
 	if err != nil {
 		s.internalError(writer, "list nodes", err)
 		return
 	}
-	session := sessionFromContext(request.Context())
-	allowed := map[string]bool(nil)
-	tenantAllowedListenIPs := map[string]bool(nil)
-	if session.Account.Role == iam.RoleTenant {
-		policy, err := s.repository.TenantPolicy(request.Context(), session.Account.TenantID)
-		if err != nil {
-			s.writeRepositoryError(writer, err)
-			return
-		}
-		allowed = make(map[string]bool, len(policy.AllowedIngressNodes)+len(policy.AllowedExitNodes))
-		for _, nodeID := range policy.AllowedIngressNodes {
-			allowed[nodeID] = true
-		}
-		for _, nodeID := range policy.AllowedExitNodes {
-			allowed[nodeID] = true
-		}
-		tenantAllowedListenIPs = make(map[string]bool, len(policy.AllowedListenIPs))
-		for _, address := range policy.AllowedListenIPs {
-			tenantAllowedListenIPs[address] = true
-		}
-	}
 	now := s.config.Now().UTC()
 	planRecord, planErr := s.repository.ActiveClusterPlan(request.Context(), s.config.PlanID)
-	planRevision := uint64(1)
+	planRevision := uint64(0)
 	labels := make(map[string][]string)
 	listenIPs := make(map[string]map[string]bool)
 	forwardCounts := make(map[string]uint32)
 	protocolBlocks := make(map[string]*spec.ProtocolBlockPolicy)
+	profiles := make(map[string]cluster.Node)
 	if planErr == nil {
 		planRevision = planRecord.Plan.Revision
 		for _, planNode := range planRecord.Plan.Nodes {
+			profiles[planNode.ID] = planNode
 			values := make([]string, 0, len(planNode.Labels))
 			for key, value := range planNode.Labels {
 				values = append(values, key+"="+value)
@@ -108,36 +100,34 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 	}
 	items := make([]nodeView, 0, len(nodes))
 	for _, node := range nodes {
-		if allowed != nil && (!allowed[node.ID] || node.RevokedAt != nil) {
-			continue
-		}
+		profile, configured := profiles[node.ID]
 		view := nodeView{
 			NodeSummary: node, Status: "pending", Labels: labels[node.ID],
 			ForwardsCount: forwardCounts[node.ID], ProtocolBlocks: protocolBlocks[node.ID], ResourceVersion: planRevision,
+			Configured: configured, Roles: append([]cluster.NodeRole(nil), profile.Roles...),
+			Enabled: profile.Enabled, FailureDomain: profile.FailureDomain, Capacity: profile.Capacity,
 		}
 		if view.Labels == nil {
 			view.Labels = []string{}
+		}
+		if view.Roles == nil {
+			view.Roles = []cluster.NodeRole{}
 		}
 		for address := range listenIPs[node.ID] {
 			view.ListenIPs = append(view.ListenIPs, address)
 		}
 		sort.Strings(view.ListenIPs)
 		view.ListenIPs = uniqueStrings(view.ListenIPs)
-		if tenantAllowedListenIPs != nil {
-			filtered := view.ListenIPs[:0]
-			for _, address := range view.ListenIPs {
-				if tenantAllowedListenIPs[address] {
-					filtered = append(filtered, address)
-				}
-			}
-			view.ListenIPs = filtered
-		}
 		switch {
 		case node.RevokedAt != nil:
 			view.Status = "revoked"
-		case node.LastSeenAt != nil && now.Sub(node.LastSeenAt.UTC()) <= s.config.NodeOfflineAfter:
+		case s.nodeOnline(node, now):
 			view.Online = true
-			view.Status = "online"
+			if view.Configured {
+				view.Status = "online"
+			} else {
+				view.Status = "needs_configuration"
+			}
 		case node.LastSeenAt != nil:
 			view.Status = "offline"
 		}
@@ -155,8 +145,8 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 }
 
 func (s *Server) handleUpdateNodeProtocolBlocks(writer http.ResponseWriter, request *http.Request) {
-	s.planMutationMu.RLock()
-	defer s.planMutationMu.RUnlock()
+	s.planMutationMu.Lock()
+	defer s.planMutationMu.Unlock()
 
 	var input struct {
 		ResourceVersion uint64                   `json:"resource_version"`
@@ -223,6 +213,10 @@ func (s *Server) handleUpdateNodeProtocolBlocks(writer http.ResponseWriter, requ
 	writer.WriteHeader(http.StatusNoContent)
 }
 
+func (s *Server) nodeOnline(node store.NodeSummary, now time.Time) bool {
+	return node.LastSeenAt != nil && now.Sub(node.LastSeenAt.UTC()) <= s.config.NodeOfflineAfter
+}
+
 func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
 		NodeID     string `json:"node_id"`
@@ -279,11 +273,11 @@ func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *h
 	bundleBase64 := base64.RawURLEncoding.EncodeToString(encoded)
 	command := "sudo ./flux-agent install --bundle-base64 '" + bundleBase64 + "' --enable-fabric"
 	prerequisite := "先把与节点架构匹配的 flux-agent 程序复制到 Linux 主机，再执行命令"
-	if validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) {
+	if validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && s.config.NodeReleaseSigningPublicKey != "" {
 		command = "set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 '" +
 			s.config.NodeInstallerURL + "' | sudo bash -s -- agent --release-url '" +
-			s.config.NodeReleaseURL + "' --bundle-base64 '" + bundleBase64 + "' --enable-fabric"
-		prerequisite = "在 Linux 节点终端执行；命令会下载并校验发行包，然后完成接入"
+			s.config.NodeReleaseURL + "' --bundle-base64 '" + bundleBase64 + "' --release-signing-public-key '" + s.config.NodeReleaseSigningPublicKey + "' --enable-fabric"
+		prerequisite = "在 Linux 节点终端执行；命令会下载并校验发行包，并固定后续网页升级的签名公钥"
 	}
 	session := sessionFromContext(request.Context())
 	s.auditSession(request.Context(), request, session, "node.install_command.create", "node", input.NodeID, "success", map[string]any{"expires_at": expiresAt})
@@ -294,9 +288,21 @@ func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *h
 }
 
 func (s *Server) handleRevokeNode(writer http.ResponseWriter, request *http.Request) {
+	s.planMutationMu.RLock()
+	defer s.planMutationMu.RUnlock()
+
 	nodeID := request.PathValue("nodeID")
 	if err := spec.ValidateIdentifier("node_id", nodeID); err != nil {
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	usedByTunnel, err := s.nodeUsedByTunnel(request.Context(), nodeID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	if usedByTunnel {
+		writeError(writer, http.StatusConflict, "node_in_use", "请先删除或修改使用此节点的线路")
 		return
 	}
 	if err := s.repository.RevokeNode(request.Context(), nodeID, s.config.Now().UTC()); err != nil {

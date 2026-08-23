@@ -11,6 +11,7 @@ const forwardMap: Record<ForwardStatus, { label: string; variant: "success" | "s
 
 const nodeMap: Record<NodeStatus, { label: string; variant: "success" | "secondary" | "warning" | "destructive"; dot: string }> = {
   pending: { label: "待注册", variant: "warning", dot: "bg-warning" },
+  needs_configuration: { label: "待配置", variant: "warning", dot: "bg-warning" },
   online: { label: "在线", variant: "success", dot: "bg-success" },
   offline: { label: "离线", variant: "secondary", dot: "bg-muted-foreground" },
   revoked: { label: "已停用", variant: "destructive", dot: "bg-destructive" },

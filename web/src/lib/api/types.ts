@@ -24,6 +24,11 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
 /** login 与 /auth/me 的 data 载荷；csrf_token 仅保存于内存 */
 export interface SessionPayload {
   account: Account;
@@ -33,6 +38,7 @@ export interface SessionPayload {
 /* ---------------------------------- 转发 ---------------------------------- */
 
 export type Protocol = "tcp" | "udp";
+/** 仅管理员内部响应会携带的线路执行方式；租户页面不会使用或展示。 */
 export type PathMode = "direct" | "via_exit";
 export type ForwardStatus = "active" | "paused" | "draining" | "force_deleting";
 
@@ -55,21 +61,25 @@ export interface Forward {
   id: string;
   tenant_id: string;
   tenant_name: string;
+  /** 所有转发均归属于管理员预设的线路。 */
+  line_id: string;
+  line_name: string;
   protocols: Protocol[];
   listen: ForwardEndpoint;
   target: ForwardEndpoint;
-  path_mode: PathMode;
-  ingress_node_id: string;
-  ingress_node_name: string;
-  exit_node_id: string | null;
-  exit_node_name: string | null;
+  /** 仅管理员响应可用，租户永远不会拿到节点拓扑。 */
+  path_mode?: PathMode;
+  ingress_node_id?: string;
+  ingress_node_name?: string;
+  exit_node_id?: string | null;
+  exit_node_name?: string | null;
   status: ForwardStatus;
   enabled: boolean;
   /** 速率上限，单位 bps；null 为不限 */
   rate_limit: number | null;
   traffic_quota_bytes: number | null;
   expires_at: string | null;
-  /** false 表示该转发来自手工或复杂 Cluster Plan，面板禁止编辑 */
+  /** false 表示该转发当前不能安全修改目标。 */
   editable: boolean;
   /** 仅变更响应中携带；查询响应不保证返回 */
   rollout?: Rollout | null;
@@ -84,13 +94,17 @@ export interface ForwardCreateInput {
   protocols: Protocol[];
   listen: ForwardEndpoint;
   target: ForwardEndpoint;
-  path_mode: PathMode;
-  ingress_node_id: string;
-  exit_node_id: string | null;
-  rate_limit: number | null;
-  traffic_quota_bytes: number | null;
-  expires_at: string | null;
-  enabled: boolean;
+  /** Owner advanced setting; Tenant requests intentionally omit it. */
+  rate_limit?: number | null;
+  /** Owner advanced setting; Tenant requests intentionally omit it. */
+  traffic_quota_bytes?: number | null;
+  /** Owner advanced setting; Tenant requests intentionally omit it. */
+  expires_at?: string | null;
+  enabled?: boolean;
+  /** 选择线路后，连接地址由后端锁定，不由租户提交。 */
+  line_id?: string;
+  /** 从线路端口池中原子选取未占用端口。 */
+  auto_port?: boolean;
 }
 
 export interface ForwardUpdateInput {
@@ -120,13 +134,61 @@ export interface ForwardTCPCheck {
   reachable: boolean;
   latency_ms: number;
   checked_at: string;
-  execution_node_id: string;
+  /** 仅管理员诊断结果包含；租户不需要知道实际执行节点。 */
+  execution_node_id?: string;
   message: string;
 }
 
+/* ---------------------------------- 线路 ---------------------------------- */
+
+/** Owner 创建的可复用转发路径；Tenant 不会收到节点拓扑或其他租户信息。 */
+export type LineType = "direct" | "relay";
+
+export interface Line {
+  id: string;
+  name: string;
+  /** 仅管理员收到线路类型与连接配置。 */
+  type?: LineType;
+  ingress_node_id?: string;
+  exit_node_id?: string;
+  listen_address?: string;
+  port_start?: number;
+  port_end?: number;
+  allow_new_forwards: boolean;
+  tenant_ids?: string[];
+  resource_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LineInput {
+  name: string;
+  type: LineType;
+  ingress_node_id: string;
+  exit_node_id?: string;
+  listen_address: string;
+  port_start: number;
+  port_end: number;
+  tenant_ids: string[];
+  allow_new_forwards: boolean;
+  resource_version?: number;
+}
+
+/** 仅供尚未改名的内部模块过渡使用。 */
+export type TunnelTemplate = Line;
+export type TunnelTemplateInput = LineInput;
+
 /* ---------------------------------- 节点 ---------------------------------- */
 
-export type NodeStatus = "pending" | "online" | "offline" | "revoked";
+export type NodeStatus = "pending" | "needs_configuration" | "online" | "offline" | "revoked";
+
+export type NodeRole = "ingress" | "exit";
+
+export interface NodeCapacity {
+  max_forwards: number;
+  ingress_bits_per_second?: number;
+  egress_bits_per_second?: number;
+}
 
 export interface NodeProtocolBlocks {
   http: boolean;
@@ -148,6 +210,50 @@ export interface FluxNode {
   protocol_blocks: NodeProtocolBlocks;
   created_at: string;
   resource_version: number;
+  configured: boolean;
+  enabled: boolean;
+  roles: NodeRole[];
+  failure_domain: string;
+  capacity: NodeCapacity;
+}
+
+export interface NodeConfigurationUpdate {
+  resource_version: number;
+  enabled: boolean;
+  roles: NodeRole[];
+  listen_ips: string[];
+  labels: Record<string, string>;
+  failure_domain: string;
+  capacity: NodeCapacity;
+}
+
+export type FabricTransport = "wireguard" | "direct_l3" | "gre";
+
+/** Owner-only summary of one reciprocal node-to-node carrier. */
+export interface FabricConnection {
+  id: string;
+  first_node_id: string;
+  second_node_id: string;
+  transport: FabricTransport;
+  link_cidr: string;
+  mtu: number;
+  persistent_keepalive_seconds: number;
+  /** false means it was created by an advanced deployment path and is read-only in the console. */
+  managed: boolean;
+  resource_version: number;
+}
+
+export interface FabricConnectionCreateInput {
+  resource_version: number;
+  first_node_id: string;
+  second_node_id: string;
+  first_endpoint: string;
+  second_endpoint: string;
+  first_listen_port: number;
+  second_listen_port: number;
+  link_cidr: string;
+  mtu?: number;
+  persistent_keepalive_seconds?: number;
 }
 
 export interface NodeProtocolBlocksUpdate {
@@ -178,24 +284,16 @@ export interface NodeActionResponse {
 /* ---------------------------------- 租户 ---------------------------------- */
 
 export type TenantStatus = "active" | "disabled";
-
-export interface PortRange {
-  start: number;
-  end: number;
-}
+export type TrafficQuotaMode = "unlimited" | "lifetime" | "monthly";
 
 export interface TenantPolicy {
-  allowed_ingress_nodes: string[];
-  allowed_exit_nodes: string[];
-  allowed_listen_ips: string[];
-  allowed_port_ranges: PortRange[];
   allowed_protocols: Protocol[];
-  allow_via_exit: boolean;
   max_forwards: number;
   ingress_rate_limit_bps: number | null;
   egress_rate_limit_bps: number | null;
   traffic_quota_bytes: number | null;
-  allowed_target_cidrs: string[];
+  traffic_quota_mode: TrafficQuotaMode;
+  allow_private_targets: boolean;
   denied_target_cidrs: string[];
 }
 
@@ -221,6 +319,10 @@ export interface TenantUpdateInput {
   status?: TenantStatus;
   expires_at?: string | null;
   resource_version: number;
+}
+
+export interface TenantPasswordResetInput {
+  password: string;
 }
 
 export interface TenantPolicyResponse {
@@ -264,24 +366,74 @@ export interface AuditListQuery {
 
 export interface UsageSeriesPoint {
   ts: string;
+  /** 客户端 → 目标。 */
+  upload_bytes: number;
+  /** 目标 → 客户端。 */
+  download_bytes: number;
   bytes: number;
 }
 
 export interface UsageByForward {
   forward_id: string;
   name: string;
-  protocol: Protocol;
+  /** 展示用协议，例如 TCP 或 TCP / UDP。 */
+  protocol: string;
+  upload_bytes: number;
+  download_bytes: number;
+  bytes: number;
+}
+
+export interface UsageByLine {
+  line_id: string;
+  name: string;
+  upload_bytes: number;
+  download_bytes: number;
+  bytes: number;
+}
+
+export interface UsageByNode {
+  node_id: string;
+  name: string;
+  upload_bytes: number;
+  download_bytes: number;
+  bytes: number;
+}
+
+export interface UsageByTenant {
+  tenant_id: string;
+  name: string;
+  upload_bytes: number;
+  download_bytes: number;
   bytes: number;
 }
 
 export interface UsageSummary {
+
+  /** account 表示当前租户；platform 表示管理员的全平台视图。 */
+  scope: "account" | "platform";
   measurement: string;
   range_days: number;
   series: UsageSeriesPoint[];
   by_forward: UsageByForward[];
-  quota: {
+  by_line: UsageByLine[];
+  /** 仅管理员会收到该字段的内容，避免租户获取节点拓扑。 */
+  by_node: UsageByNode[];
+  /** 仅管理员会收到该字段的内容。 */
+  by_tenant: UsageByTenant[];
+  history: {
     used_bytes: number;
+    upload_bytes: number;
+    download_bytes: number;
+  };
+  quota: {
+    mode: TrafficQuotaMode;
+    used_bytes: number;
+    upload_bytes: number;
+    download_bytes: number;
     quota_bytes: number | null;
+    /** 月度额度的 UTC 自然月边界；累计/无限时为空。 */
+    period_start: string | null;
+    period_end: string | null;
   };
   rate_limit_mbps: number | null;
   expires_at: string | null;
@@ -300,6 +452,7 @@ export interface SystemStatus {
     wal_enabled: boolean;
     healthy: boolean;
   };
+  backup_configured: boolean;
   last_backup_at: string | null;
   nodes_online: number;
   nodes_total: number;

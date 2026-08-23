@@ -21,6 +21,7 @@ import (
 	controllercontrol "flux.local/flux/internal/controller/control"
 	"flux.local/flux/internal/controller/iam"
 	"flux.local/flux/internal/controller/store"
+	"flux.local/flux/internal/release"
 	"flux.local/flux/internal/spec"
 	"flux.local/flux/internal/targetdns"
 )
@@ -46,9 +47,15 @@ type Repository interface {
 	CreateTenant(context.Context, store.TenantCreate) (iam.Tenant, iam.Account, iam.Policy, error)
 	TenantByID(context.Context, string) (iam.Tenant, error)
 	ListTenants(context.Context, int, int) ([]iam.Tenant, error)
+	CountTenants(context.Context) (int, error)
 	UpdateTenant(context.Context, string, string, iam.Status, *time.Time, uint64) (iam.Tenant, error)
 	TenantPolicy(context.Context, string) (iam.Policy, error)
 	UpdateTenantPolicy(context.Context, iam.Policy) (iam.Policy, error)
+	CreateTunnelTemplate(context.Context, store.TunnelTemplate) (store.TunnelTemplate, error)
+	TunnelTemplateByID(context.Context, string) (store.TunnelTemplate, error)
+	ListTunnelTemplates(context.Context, string) ([]store.TunnelTemplate, error)
+	UpdateTunnelTemplate(context.Context, store.TunnelTemplate) (store.TunnelTemplate, error)
+	DeleteTunnelTemplate(context.Context, string, uint64) error
 	RecordManagementAudit(context.Context, iam.AuditEvent) error
 	ListManagementAudit(context.Context, int, int) ([]iam.AuditEvent, error)
 	ActiveClusterPlan(context.Context, string) (store.ActiveClusterPlan, error)
@@ -59,6 +66,7 @@ type Repository interface {
 	DeletePendingNode(context.Context, string) error
 	RevokeNode(context.Context, string, time.Time) error
 	ReadUsageSummary(context.Context, string, time.Time, time.Time) (store.UsageSummary, error)
+	ReadTenantQuotaUsage(context.Context, string, iam.TrafficQuotaMode, time.Time) (store.UsageQuota, error)
 }
 
 type NodeCommander interface {
@@ -66,25 +74,27 @@ type NodeCommander interface {
 }
 
 type Config struct {
-	SessionTTL              time.Duration
-	CookieSecure            bool
-	PlanID                  string
-	ControllerPublicKey     string
-	PublicEnrollmentAddress string
-	PublicControlAddress    string
-	NodeInstallerURL        string
-	NodeReleaseURL          string
-	NodeOfflineAfter        time.Duration
-	DatabasePath            string
-	BackupDirectory         string
-	Backup                  func(context.Context, string) error
-	ControllerVersion       string
-	AgentMinVersion         string
-	StartedAt               time.Time
-	Now                     func() time.Time
-	ResolveTargetIPv4       func(context.Context, string) (netip.Addr, error)
-	TargetResolveTimeout    time.Duration
-	NodeCommands            NodeCommander
+	SessionTTL                  time.Duration
+	CookieSecure                bool
+	TrustProxyHeaders           bool
+	PlanID                      string
+	ControllerPublicKey         string
+	PublicEnrollmentAddress     string
+	PublicControlAddress        string
+	NodeInstallerURL            string
+	NodeReleaseURL              string
+	NodeReleaseSigningPublicKey string
+	NodeOfflineAfter            time.Duration
+	DatabasePath                string
+	BackupDirectory             string
+	Backup                      func(context.Context, string) error
+	ControllerVersion           string
+	AgentMinVersion             string
+	StartedAt                   time.Time
+	Now                         func() time.Time
+	ResolveTargetIPv4           func(context.Context, string) (netip.Addr, error)
+	TargetResolveTimeout        time.Duration
+	NodeCommands                NodeCommander
 }
 
 type Server struct {
@@ -168,9 +178,16 @@ func New(repository Repository, logger *slog.Logger, config Config) (*Server, er
 	if bootstrapConfigured && (!validBootstrapAddress(config.PublicEnrollmentAddress) || !validBootstrapAddress(config.PublicControlAddress) || strings.TrimSpace(config.ControllerPublicKey) == "") {
 		return nil, errors.New("node install commands require Controller public key plus public enrollment and control host:port addresses")
 	}
-	nodeDownloadConfigured := strings.TrimSpace(config.NodeInstallerURL) != "" || strings.TrimSpace(config.NodeReleaseURL) != ""
+	nodeDownloadConfigured := strings.TrimSpace(config.NodeInstallerURL) != "" || strings.TrimSpace(config.NodeReleaseURL) != "" || strings.TrimSpace(config.NodeReleaseSigningPublicKey) != ""
 	if nodeDownloadConfigured && (!validHTTPSDownloadURL(config.NodeInstallerURL) || !validHTTPSDownloadURL(config.NodeReleaseURL)) {
 		return nil, errors.New("one-click node installation requires HTTPS installer and release URLs")
+	}
+	if nodeDownloadConfigured {
+		normalizedKey, err := release.NormalizePublicKey(config.NodeReleaseSigningPublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("one-click node installation requires a valid release signing public key: %w", err)
+		}
+		config.NodeReleaseSigningPublicKey = normalizedKey
 	}
 	dummyHash, err := iam.HashPassword("flux-dummy-password-never-used")
 	if err != nil {
@@ -194,9 +211,14 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/v1/tenants/{tenantID}", s.authenticated(http.HandlerFunc(s.handleGetTenant), false, false))
 	mux.Handle("PATCH /api/v1/tenants/{tenantID}", s.authenticated(http.HandlerFunc(s.handleUpdateTenant), true, true))
 	mux.Handle("POST /api/v1/tenants/{tenantID}/password-reset", s.authenticated(http.HandlerFunc(s.handleResetTenantPassword), true, true))
-	mux.Handle("GET /api/v1/tenants/{tenantID}/policy", s.authenticated(http.HandlerFunc(s.handleGetPolicy), false, false))
+	mux.Handle("GET /api/v1/tenants/{tenantID}/policy", s.authenticated(http.HandlerFunc(s.handleGetPolicy), true, false))
 	mux.Handle("PATCH /api/v1/tenants/{tenantID}/policy", s.authenticated(http.HandlerFunc(s.handleUpdatePolicy), true, true))
 	mux.Handle("GET /api/v1/audit", s.authenticated(http.HandlerFunc(s.handleListAudit), true, false))
+	mux.Handle("GET /api/v1/lines", s.authenticated(http.HandlerFunc(s.handleListTunnels), false, false))
+	mux.Handle("POST /api/v1/lines", s.authenticated(http.HandlerFunc(s.handleCreateTunnel), true, true))
+	mux.Handle("GET /api/v1/lines/{lineID}", s.authenticated(http.HandlerFunc(s.handleGetTunnel), false, false))
+	mux.Handle("PATCH /api/v1/lines/{lineID}", s.authenticated(http.HandlerFunc(s.handleUpdateTunnel), true, true))
+	mux.Handle("DELETE /api/v1/lines/{lineID}", s.authenticated(http.HandlerFunc(s.handleDeleteTunnel), true, true))
 	mux.Handle("GET /api/v1/forwards", s.authenticated(http.HandlerFunc(s.handleListForwards), false, false))
 	mux.Handle("POST /api/v1/forwards", s.authenticated(http.HandlerFunc(s.handleCreateForward), false, true))
 	mux.Handle("GET /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleGetForward), false, false))
@@ -205,6 +227,10 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/v1/forwards/{forwardID}/tcp-check", s.authenticated(http.HandlerFunc(s.handleForwardTCPCheck), false, true))
 	mux.Handle("POST /api/v1/nodes/install-command", s.authenticated(http.HandlerFunc(s.handleNodeInstallCommand), true, true))
 	mux.Handle("GET /api/v1/nodes", s.authenticated(http.HandlerFunc(s.handleListNodes), false, false))
+	mux.Handle("GET /api/v1/fabric-links", s.authenticated(http.HandlerFunc(s.handleListFabricConnections), true, false))
+	mux.Handle("POST /api/v1/fabric-links", s.authenticated(http.HandlerFunc(s.handleCreateFabricConnection), true, true))
+	mux.Handle("DELETE /api/v1/fabric-links/{connectionID}", s.authenticated(http.HandlerFunc(s.handleDeleteFabricConnection), true, true))
+	mux.Handle("PATCH /api/v1/nodes/{nodeID}/configuration", s.authenticated(http.HandlerFunc(s.handleUpdateNodeConfiguration), true, true))
 	mux.Handle("PATCH /api/v1/nodes/{nodeID}/protocol-blocks", s.authenticated(http.HandlerFunc(s.handleUpdateNodeProtocolBlocks), true, true))
 	mux.Handle("DELETE /api/v1/nodes/{nodeID}", s.authenticated(http.HandlerFunc(s.handleDeleteNode), true, true))
 	mux.Handle("POST /api/v1/nodes/{nodeID}/revoke", s.authenticated(http.HandlerFunc(s.handleRevokeNode), true, true))
@@ -218,7 +244,7 @@ func (s *Server) routes() http.Handler {
 }
 
 func (s *Server) handleLogin(writer http.ResponseWriter, request *http.Request) {
-	remoteIP := sourceIP(request)
+	remoteIP := s.requestSourceIP(request)
 	if !s.limiter.allow(remoteIP, s.config.Now().UTC()) {
 		writeError(writer, http.StatusTooManyRequests, "login_rate_limited", "too many login attempts")
 		return
@@ -302,6 +328,11 @@ func (s *Server) handleListTenants(writer http.ResponseWriter, request *http.Req
 		s.internalError(writer, "list tenants", err)
 		return
 	}
+	total, err := s.repository.CountTenants(request.Context())
+	if err != nil {
+		s.internalError(writer, "count tenants", err)
+		return
+	}
 	counts := s.tenantForwardCounts(request.Context())
 	items := make([]tenantView, 0, len(tenants))
 	for _, tenant := range tenants {
@@ -312,7 +343,7 @@ func (s *Server) handleListTenants(writer http.ResponseWriter, request *http.Req
 		}
 		items = append(items, view)
 	}
-	writeData(writer, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset, "total": len(items)})
+	writeData(writer, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset, "total": total})
 }
 
 func (s *Server) viewTenant(ctx context.Context, tenant iam.Tenant, forwardsCount uint32) (tenantView, error) {
@@ -453,12 +484,7 @@ func (s *Server) handleUpdateTenant(writer http.ResponseWriter, request *http.Re
 }
 
 func (s *Server) handleGetPolicy(writer http.ResponseWriter, request *http.Request) {
-	session := sessionFromContext(request.Context())
 	tenantID := request.PathValue("tenantID")
-	if !canAccessTenant(session.Account, tenantID) {
-		writeError(writer, http.StatusForbidden, "forbidden", "tenant policy is outside the authenticated scope")
-		return
-	}
 	policy, err := s.repository.TenantPolicy(request.Context(), tenantID)
 	if err != nil {
 		s.writeRepositoryError(writer, err)
@@ -469,19 +495,15 @@ func (s *Server) handleGetPolicy(writer http.ResponseWriter, request *http.Reque
 
 func (s *Server) handleUpdatePolicy(writer http.ResponseWriter, request *http.Request) {
 	var input struct {
-		AllowedIngressNodes []string        `json:"allowed_ingress_nodes"`
-		AllowedExitNodes    []string        `json:"allowed_exit_nodes"`
-		AllowedListenIPs    []string        `json:"allowed_listen_ips"`
-		AllowedPortRanges   []iam.PortRange `json:"allowed_port_ranges"`
-		AllowedProtocols    []spec.Protocol `json:"allowed_protocols"`
-		AllowViaExit        bool            `json:"allow_via_exit"`
-		MaxForwards         uint32          `json:"max_forwards"`
-		IngressRateLimitBPS uint64          `json:"ingress_rate_limit_bps"`
-		EgressRateLimitBPS  uint64          `json:"egress_rate_limit_bps"`
-		TrafficQuotaBytes   uint64          `json:"traffic_quota_bytes"`
-		AllowedTargetCIDRs  []string        `json:"allowed_target_cidrs"`
-		DeniedTargetCIDRs   []string        `json:"denied_target_cidrs"`
-		ResourceVersion     uint64          `json:"resource_version"`
+		AllowedProtocols    []spec.Protocol      `json:"allowed_protocols"`
+		MaxForwards         uint32               `json:"max_forwards"`
+		IngressRateLimitBPS uint64               `json:"ingress_rate_limit_bps"`
+		EgressRateLimitBPS  uint64               `json:"egress_rate_limit_bps"`
+		TrafficQuotaBytes   uint64               `json:"traffic_quota_bytes"`
+		TrafficQuotaMode    iam.TrafficQuotaMode `json:"traffic_quota_mode"`
+		AllowPrivateTargets bool                 `json:"allow_private_targets"`
+		DeniedTargetCIDRs   []string             `json:"denied_target_cidrs"`
+		ResourceVersion     uint64               `json:"resource_version"`
 	}
 	if err := decodeJSON(writer, request, &input); err != nil {
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
@@ -489,11 +511,9 @@ func (s *Server) handleUpdatePolicy(writer http.ResponseWriter, request *http.Re
 	}
 	tenantID := request.PathValue("tenantID")
 	policy, err := s.repository.UpdateTenantPolicy(request.Context(), iam.Policy{
-		TenantID: tenantID, AllowedIngressNodes: input.AllowedIngressNodes, AllowedExitNodes: input.AllowedExitNodes,
-		AllowedListenIPs: input.AllowedListenIPs, AllowedPortRanges: input.AllowedPortRanges, AllowedProtocols: input.AllowedProtocols,
-		AllowViaExit: input.AllowViaExit, MaxForwards: input.MaxForwards, IngressRateLimitBPS: input.IngressRateLimitBPS,
-		EgressRateLimitBPS: input.EgressRateLimitBPS, TrafficQuotaBytes: input.TrafficQuotaBytes,
-		AllowedTargetCIDRs: input.AllowedTargetCIDRs, DeniedTargetCIDRs: input.DeniedTargetCIDRs,
+		TenantID: tenantID, AllowedProtocols: input.AllowedProtocols, MaxForwards: input.MaxForwards, IngressRateLimitBPS: input.IngressRateLimitBPS,
+		EgressRateLimitBPS: input.EgressRateLimitBPS, TrafficQuotaBytes: input.TrafficQuotaBytes, TrafficQuotaMode: input.TrafficQuotaMode,
+		AllowPrivateTargets: input.AllowPrivateTargets, DeniedTargetCIDRs: input.DeniedTargetCIDRs,
 		ResourceVersion: input.ResourceVersion,
 	})
 	if err != nil {
@@ -578,7 +598,7 @@ func (s *Server) clearSessionCookies(writer http.ResponseWriter) {
 func (s *Server) auditSession(ctx context.Context, request *http.Request, session iam.Session, action, resourceType, resourceID, outcome string, detail map[string]any) {
 	s.audit(ctx, iam.AuditEvent{ActorAccountID: session.Account.ID, ActorUsername: session.Account.Username, ActorRole: session.Account.Role,
 		TenantID: session.Account.TenantID, Action: action, ResourceType: resourceType, ResourceID: resourceID, Outcome: outcome,
-		SourceIP: sourceIP(request), Detail: detail})
+		SourceIP: s.requestSourceIP(request), Detail: detail})
 }
 
 func (s *Server) audit(ctx context.Context, event iam.AuditEvent) {
@@ -589,21 +609,31 @@ func (s *Server) audit(ctx context.Context, event iam.AuditEvent) {
 
 func (s *Server) writeRepositoryError(writer http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errTenantManualListenPort):
+		writeError(writer, http.StatusForbidden, "forbidden_field", "监听端口由系统自动分配")
+	case errors.Is(err, errLinePortPoolExhausted):
+		message := strings.TrimPrefix(err.Error(), errLinePortPoolExhausted.Error()+": ")
+		if message == err.Error() || strings.TrimSpace(message) == "" {
+			message = "线路端口池已耗尽"
+		}
+		writeError(writer, http.StatusConflict, "line_port_pool_exhausted", message)
 	case errors.Is(err, iam.ErrNotFound):
-		writeError(writer, http.StatusNotFound, "not_found", "resource was not found")
+		writeError(writer, http.StatusNotFound, "not_found", "未找到该资源，可能已被删除")
 	case errors.Is(err, store.ErrNodeNotFound):
-		writeError(writer, http.StatusNotFound, "not_found", "node was not found")
+		writeError(writer, http.StatusNotFound, "not_found", "未找到该节点，请刷新页面后重试")
 	case errors.Is(err, store.ErrNodeDeletionConflict):
-		writeError(writer, http.StatusConflict, "node_delete_conflict", "only a never-enrolled pending node can be deleted")
+		writeError(writer, http.StatusConflict, "node_delete_conflict", "只能删除尚未接入的待处理节点")
 	case errors.Is(err, store.ErrClusterPlanNotFound):
-		writeError(writer, http.StatusConflict, "cluster_plan_not_configured", "the management cluster plan has not been configured")
+		writeError(writer, http.StatusConflict, "cluster_plan_not_configured", "节点尚未完成接入，请先创建线路")
 	case errors.Is(err, store.ErrNodeAlreadyEnrolled):
-		writeError(writer, http.StatusConflict, "node_already_enrolled", "node already has an active identity")
+		writeError(writer, http.StatusConflict, "node_already_enrolled", "该节点已有有效身份，请先吊销后再接入")
 	case errors.Is(err, store.ErrNodeRevoked):
-		writeError(writer, http.StatusConflict, "node_revoked", "node identity has been permanently revoked")
-	case errors.Is(err, iam.ErrConflict), errors.Is(err, store.ErrPlanRevisionConflict), errors.Is(err, store.ErrRolloutInProgress),
+		writeError(writer, http.StatusConflict, "node_revoked", "该节点身份已吊销，请创建新的节点")
+	case errors.Is(err, store.ErrRolloutInProgress):
+		writeError(writer, http.StatusConflict, "config_syncing", "上一项配置正在同步，请稍后重试")
+	case errors.Is(err, iam.ErrConflict), errors.Is(err, store.ErrPlanRevisionConflict),
 		errors.Is(err, store.ErrManagementConflict):
-		writeError(writer, http.StatusConflict, "resource_conflict", "resource changed; reload and retry")
+		writeError(writer, http.StatusConflict, "resource_conflict", "数据已变化，请刷新页面后重试")
 	case errors.Is(err, iam.ErrForbidden):
 		writeError(writer, http.StatusForbidden, "forbidden", iam.PolicyReason(err))
 	default:
@@ -617,7 +647,7 @@ func (s *Server) writeRepositoryError(writer http.ResponseWriter, err error) {
 
 func (s *Server) internalError(writer http.ResponseWriter, operation string, err error) {
 	s.logger.Error(operation, "error", err)
-	writeError(writer, http.StatusInternalServerError, "internal_error", "request could not be completed")
+	writeError(writer, http.StatusInternalServerError, "internal_error", "操作未完成，请稍后重试")
 }
 
 func decodeJSON(writer http.ResponseWriter, request *http.Request, destination any) error {
@@ -673,13 +703,26 @@ func pagination(request *http.Request) (int, int) {
 	return limit, offset
 }
 
+// requestSourceIP only accepts forwarding headers when the operator explicitly
+// opted in. A reverse proxy must overwrite inbound X-Forwarded-For/X-Real-IP
+// before this option is enabled.
+func (s *Server) requestSourceIP(request *http.Request) string {
+	return sourceIPWithTrustedProxy(request, s.config.TrustProxyHeaders)
+}
+
+// sourceIP is the conservative default used by callers that do not have an
+// explicit trusted-proxy configuration.
 func sourceIP(request *http.Request) string {
+	return sourceIPWithTrustedProxy(request, false)
+}
+
+func sourceIPWithTrustedProxy(request *http.Request, trustProxyHeaders bool) string {
 	host, _, err := net.SplitHostPort(request.RemoteAddr)
 	if err != nil {
 		host = request.RemoteAddr
 	}
 	remoteIP := net.ParseIP(strings.TrimSpace(host))
-	if remoteIP != nil && remoteIP.IsLoopback() {
+	if trustProxyHeaders && remoteIP != nil && remoteIP.IsLoopback() {
 		for _, candidate := range []string{
 			strings.TrimSpace(strings.Split(request.Header.Get("X-Forwarded-For"), ",")[0]),
 			strings.TrimSpace(request.Header.Get("X-Real-IP")),

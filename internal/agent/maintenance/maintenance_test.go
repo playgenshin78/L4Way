@@ -2,7 +2,9 @@ package maintenance
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -10,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"flux.local/flux/internal/release"
 )
 
 func TestExtractAgentVerifiesReleaseLayout(t *testing.T) {
@@ -61,6 +65,27 @@ func TestRequestIsRestrictedToStandardInstallationPaths(t *testing.T) {
 	}
 	if err := request.Validate(); err == nil || !strings.Contains(err.Error(), "standard Flux installation paths") {
 		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestPinReleaseSigningPublicKeyRefusesImplicitRotation(t *testing.T) {
+	stateDirectory := t.TempDir()
+	first := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	second := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{1}, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	firstEncoded := release.EncodePublicKey(first)
+
+	if err := PinReleaseSigningPublicKey(stateDirectory, firstEncoded); err != nil {
+		t.Fatal(err)
+	}
+	if err := PinReleaseSigningPublicKey(stateDirectory, firstEncoded); err != nil {
+		t.Fatalf("pinning the same key again: %v", err)
+	}
+	if err := PinReleaseSigningPublicKey(stateDirectory, release.EncodePublicKey(second)); err == nil || !strings.Contains(err.Error(), "differs") {
+		t.Fatalf("unexpected implicit rotation result: %v", err)
+	}
+	encoded, err := os.ReadFile(ReleaseSigningPublicKeyPath(stateDirectory))
+	if err != nil || strings.TrimSpace(string(encoded)) != firstEncoded {
+		t.Fatalf("pinned key changed: value=%q err=%v", encoded, err)
 	}
 }
 

@@ -30,7 +30,7 @@ func TestRequiredCapabilitiesFollowFabricAndIngressOwnership(t *testing.T) {
 
 func TestDefaultCapabilitiesAdvertiseInteractiveDiagnosticsAndMaintenance(t *testing.T) {
 	capabilities := capabilityMap(DefaultCapabilities())
-	for _, name := range []string{"diagnostics.tcp-connect", "agent.maintenance"} {
+	for _, name := range []string{"diagnostics.tcp-connect", "agent.maintenance", "agent.maintenance.signed-release"} {
 		if capabilities[name] != 1 {
 			t.Fatalf("capability %s=%d", name, capabilities[name])
 		}

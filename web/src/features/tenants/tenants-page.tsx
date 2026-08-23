@@ -1,9 +1,10 @@
 import { Plus, Users } from "lucide-react";
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { PageHeader } from "@/components/shared/page-header";
 import { TenantStatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
@@ -20,11 +21,19 @@ import { TenantDetailSheet } from "./tenant-detail-sheet";
 export function TenantsPage() {
   const online = useOnline();
   const navigate = useNavigate();
-  const tenants = useTenants();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const tenants = useTenants(true, { page, page_size: pageSize });
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
 
   const items = tenants.data?.items ?? [];
+  const total = tenants.data?.total ?? 0;
+
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(total / pageSize));
+    if (page > lastPage) setPage(lastPage);
+  }, [page, pageSize, total]);
 
   return (
     <div>
@@ -50,12 +59,12 @@ export function TenantsPage() {
           <div className="p-4">
             <ErrorState error={tenants.error} onRetry={() => tenants.refetch()} />
           </div>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && total === 0 ? (
           <div className="p-4">
             <EmptyState
               icon={Users}
               title="还没有租户"
-              description="创建租户并设置可用节点、端口和流量额度"
+              description="创建租户后，再通过线路分配可用的转发入口"
               action={
                 <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!online}>
                   <Plus aria-hidden />
@@ -65,7 +74,8 @@ export function TenantsPage() {
             />
           </div>
         ) : (
-          <Table>
+          <>
+            <Table className="responsive-card-table">
             <TableHeader>
               <TableRow>
                 <TableHead>租户</TableHead>
@@ -91,15 +101,15 @@ export function TenantsPage() {
                     tabIndex={0}
                     aria-label={`查看租户 ${t.display_name}`}
                   >
-                    <TableCell>
+                    <TableCell data-label="租户" data-card-primary="true">
                       <div className="font-medium">{t.display_name}</div>
                       <div className="text-xs text-muted-foreground">@{t.username}</div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="状态">
                       <TenantStatusBadge status={t.status} />
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{t.forwards_count}</TableCell>
-                    <TableCell>
+                    <TableCell data-label="转发数" className="text-right tabular-nums">{t.forwards_count}</TableCell>
+                    <TableCell data-label="到期时间">
                       {t.expires_at ? (
                         <span className={left !== null && left <= 7 ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>
                           {formatDate(t.expires_at)}
@@ -113,7 +123,19 @@ export function TenantsPage() {
                 );
               })}
             </TableBody>
-          </Table>
+            </Table>
+            <DataTablePagination
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onPageChange={setPage}
+              pageSizeOptions={[10, 20, 50]}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize);
+                setPage(1);
+              }}
+            />
+          </>
         )}
       </Card>
 

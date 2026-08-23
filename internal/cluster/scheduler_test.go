@@ -72,6 +72,23 @@ func TestPlaceFailsOverAndCompileBuildsBothNodeRoles(t *testing.T) {
 	}
 }
 
+func TestCompileActivatesConfiguredFabricWithoutForwards(t *testing.T) {
+	plan := testPlan()
+	plan.Forwards = nil
+	plan.BackendPools = nil
+
+	desired, err := Compile(plan, Result{}, nil, testRuntimes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, nodeID := range []string{"node-a", "node-b"} {
+		state := desired[nodeID]
+		if len(state.Forwards) != 0 || len(state.FabricLinks) != 1 {
+			t.Fatalf("configured Fabric must be active before a line uses it: node=%s desired=%#v", nodeID, state)
+		}
+	}
+}
+
 func TestPlaceRejectsUnavailableOrSameFailureDomain(t *testing.T) {
 	plan := testPlan()
 	runtimes := testRuntimes()
@@ -207,7 +224,7 @@ func testPlan() Plan {
 			},
 		}},
 		Forwards: []Forward{{
-			ID: "web", UserID: "user-a", Protocols: []spec.Protocol{spec.ProtocolTCP},
+			ID: "web", UserID: "user-a", TunnelID: "line-web", Protocols: []spec.Protocol{spec.ProtocolTCP},
 			Listen: spec.Endpoint{Address: netip.MustParseAddr("203.0.113.10"), Port: 443}, PathMode: spec.PathViaExit,
 			Ingress: NodeSelector{NodeIDs: []string{"node-a"}}, Exit: &NodeSelector{NodeIDs: []string{"node-b"}},
 			FailureDomainPolicy: FailureDomainDistinct, BackendPoolID: "web-pool", SNAT: spec.SNATSpec{Mode: spec.SNATMasquerade},

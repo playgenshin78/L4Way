@@ -1,8 +1,8 @@
 # Flux 项目决策、架构、进度与验收
 
-状态：核心后端和两节点 Beta 链路已完成实机复验。单 Controller、SQLite、Noise/AES-256-GCM、Owner/租户 RBAC、Agent systemd、nftables、tc/IFB、WireGuard、域名目标和节点级协议拦截均已实现。Go 全量测试、React 29 项测试和前端生产构建已在 Ubuntu 24.04 VM 通过。
+状态：`1.0.0` 最终生产修复已经完成，并在两台 Ubuntu 24.04 VM 上通过签名构建、原位升级、管理面、Owner/Tenant 权限、真实浏览器和直连/中转 TCP/UDP 数据面验收；在当前首发边界内没有已知生产阻塞项，可以进入生产发布。新增内容包括默认公网目标策略、Owner 显式内网授权、离线 Owner 密码恢复、租户端口字段强制拒绝、稳定发行地址、安装端口预检、真实列表分页和离线节点身份吊销，并完成导航与术语收敛。本仓库尚未代替发布者创建公共 Git tag/GitHub Release；公有云正式 HTTPS 首装、24 小时以上 soak/高吞吐压测和 Ubuntu 20.04/22.04 兼容矩阵也仍不在已验证范围内。
 
-最后更新：2026-08-01
+最后更新：2026-08-23
 
 ## 1. 产品定位
 
@@ -145,14 +145,14 @@ Controller 参数：
 网页诊断只在用户点击“检查 TCP”时执行一次，不进入定时任务，也不保存为长期健康状态：
 
 - 直连转发由入口节点连接目标 TCP 端口。
-- 隧道转发由出口节点连接目标 TCP 端口。
+- 中转线路上的转发由出口节点连接目标 TCP 端口。
 - 检查只完成一次 TCP 建连并立即关闭，显示是否可连接和建连耗时；不发送业务数据、不做带宽测速。
 - UDP-only 转发不执行 TCP 检查。
 - 原有 Agent 心跳和 Desired State 后端健康探测保持不变。
 
-Owner 可在节点详情发起在线升级或卸载。升级只接受 Controller 启动参数预设的 HTTPS 发行包地址，Agent 同时校验归档 SHA-256 和归档内 Agent 二进制清单，安装后执行 `flux-agent version`；验证失败会恢复旧二进制。首次安装会同时写入受限的 systemd 一次性维护单元，因此旧版 Agent 需要先手动升级一次才能使用网页维护。
+Owner 可在节点详情发起在线升级或卸载。新 Agent 在首次安装时把发行签名公钥固定在 root-only 状态目录；网页升级会先校验 `.sha256.sig` 的 Ed25519 签名，再校验归档 SHA-256 和归档内 Agent 二进制清单，安装后执行 `flux-agent version`；验证失败会恢复旧二进制。没有“已签名升级”能力的旧 Agent 被网页明确拒绝，必须先使用新的安装命令手动升级一次。首次 `curl | bash` 仍要求管理员信任 HTTPS 安装地址；该保证从 Agent 固定公钥后的后续网页升级开始生效。
 
-网页卸载仅允许在线、配置已同步且不再承载入口或出口转发的节点。Controller 先把节点移出转发配置并等待 Agent 确认内核状态已经清空，同时阻止新转发再次选中该节点；随后 Agent 删除程序和 systemd 单元，Controller 确认收到结果并永久吊销节点身份后，Agent 才停止自身并删除本地身份。若结果传输时断线，Controller 仍会吊销已移出配置的节点，并提示管理员用卸载脚本确认本地文件。最后一个节点也可以安全卸载。诊断、升级和卸载都是内存中的一次性命令，Controller 重启后不会主动重放命令。
+网页卸载仅允许在线、配置已同步且不再承载入口或出口转发的节点。Controller 先把节点移出转发配置并等待 Agent 确认内核状态已经清空，同时阻止新转发再次选中该节点；随后独立的 root 维护单元删除程序、systemd 单元以及包含身份、WireGuard 私钥、固定发行公钥和旧二进制的完整状态目录，成功后 Agent 才回报结果。Controller 收到成功结果后永久吊销节点身份，运行中的旧 Agent 在 ACK 后停止自身。即使命令 ACK 与吊销发生竞态，已报告成功的卸载也不会遗留身份密钥。最后一个节点同样可以安全卸载。诊断、升级和卸载都是内存中的一次性命令，Controller 重启后不会主动重放命令。
 
 ## 3. 数据面语义
 
@@ -173,7 +173,7 @@ Owner 可在节点详情发起在线升级或卸载。升级只接受 Controller
       -> Exit nftables
       -> Target
 
-业务 Tunnel 与物理 Fabric 解耦。每个用户不会创建独立 WireGuard 接口。公网或不可信网络默认 WireGuard；GRE 只允许显式用于可信网络，不作为公网默认。
+业务线路与物理 Fabric 解耦。每个用户不会创建独立 WireGuard 接口。公网或不可信网络默认 WireGuard；GRE 只允许显式用于可信网络，不作为公网默认。
 
 跨节点服务使用 Controller 管理的 Service VIP 和策略路由，确保回程仍经过原入口。service CIDR 必须由部署者显式配置并做冲突检查。
 
@@ -224,50 +224,44 @@ nft 写入 Flux 所有的 mark，tc 按 mark 分类：
 
 计量值为节点转发钩子看到的 L3 bytes，包括 IP 头与重传，不等于应用 payload。
 
-每条转发只在入口节点生成可计费用量计数，跨节点出口不会重复计费。租户级与转发级配额按 Controller 中保留的全部入口节点历史增量累计；节点迁移不会重置额度。
+每条转发只在入口节点生成可计费用量计数，跨节点出口不会重复计费。`客户端 → 目标` 与 `目标 → 客户端` 分别记录，账号额度永远按两个方向之和计算；不提供方向选择、流量倍率或隐式换算。节点迁移不会重置历史。
 
 Agent 使用 node_id、counter_epoch、sequence 作为幂等键，将增量先保存到本地 durable outbox，再发给 Controller。Agent 重启、计数器重建或 epoch 变化不会产生负增量。
 
+账号额度有三种模式：不限只记录历史；累计总额读取全部历史入口增量，达到后需要管理员复核恢复；每自然月按 UTC 月初到下月月初的不可变 usage batch 计算，达到后只标记由月额度造成的暂停，并在新月自动恢复。单条转发的可选额度始终是独立的累计上限，不会随月度额度重置。
+
 Controller 离线时优先维持数据面可用，因此当前配额是软配额，可能出现一个“采集间隔 + 重连 + generation 应用”的超额窗口。
+
+面板的“账号历史累计”或“全平台历史累计”读取上述全部历史；月度账号会额外显示当前 UTC 自然月。7/30/90 天只影响趋势和按转发、线路、节点、租户查看的当期明细，不会重置累计值或月度额度。
 
 ## 4. 业务模型
 
-业务输入不直接绑定物理 WireGuard/GRE：
+面板只使用三个业务概念：
+
+- **节点**：一台服务器，仅 Owner 管理。
+- **线路**：Owner 预设并分配给租户的转发路径。直连线路只设置入口节点；中转线路同时设置入口和出口节点。线路固定对外入口 IP 与自动端口范围。
+- **转发**：一条“公网连接地址 → 目标地址”的规则。新建时先选线路，再选协议、填写目标地址（或域名）和目标端口。Tenant 不接触节点、出口路径或底层承载。
+
+节点刚接入时不是可用线路节点：Owner 必须先填写角色、监听 IPv4、故障域和容量。中转线路创建时只会列出已与入口建立节点连接的在线出口；没有连接时，界面会把 Owner 引导回“节点”页创建双向加密连接，并要求明确填写两端公网 endpoint、`/31` 链路地址和端口。当前默认承载是 WireGuard；direct L3/GRE 仍属于高级显式配置，不由界面猜测网络参数。
+
+线路已被转发使用后，仍可修改名称、租户分配和“允许创建新转发”；入口/出口节点、入口 IP 与端口范围保持不可变。移除租户的线路权限会暂停该租户在此线路上的既有转发；关闭新建只阻止后续创建。所有转发必须关联线路；预发布数据库升级时会通过正常 Desired State 清理无线路旧记录及其孤立目标池，不会留下不可管理的转发。
+
+实现内部仍使用下列对象，业务界面不直接绑定 WireGuard、L3 或 GRE：
 
     ForwardIntent
-      - id
-      - user_id
-      - protocols: tcp / udp
-      - ingress_node_id
-      - listen_ip / listen_port
-      - path_mode: direct / via_exit
+      - id / user_id / protocols
+      - line_id（必填）
+      - ingress_node_id / listen_ip / listen_port
       - optional exit_node_id
       - target_ip_or_hostname / target_port
-      - snat_mode
-      - ingress / egress rate
-      - traffic quota
-      - expires_at
-      - lifecycle
-      - resource_version
+      - rate / quota / expires_at / lifecycle / resource_version
 
-    Placement
-      - 调度后的入口、出口和路径
-
-    FabricLink
-      - transport: wireguard / direct_l3 / gre
-      - trust_domain
-      - addresses / routes / mtu
-      - health
-
-    NodeDesiredState
-      - node_id
-      - generation
-      - checksum
-      - 完整节点配置
+    Placement / FabricLink / NodeDesiredState
+      - 调度后的节点路径、底层承载、路由与节点期望配置
 
 resource_version 用于业务对象乐观并发；generation 是单节点严格单调的期望状态版本。相同 generation 但 checksum 不同属于协议错误。
 
-首发为 IPv4、具体监听 IP、IPv4 或域名目标和单目标。域名由 Controller 解析为一个稳定 IPv4 后再下发；每 60 秒刷新，解析失败保留上次可用 IP，租户的新解析结果仍需通过目标网段策略。多个 DNS A 记录不用于负载均衡或健康故障切换。IPv6 与多目标负载均衡后置。未实现字段必须返回 unsupported，不允许静默忽略。
+首发为 IPv4、具体监听 IP、IPv4 或域名目标和单目标。公网地址默认允许，RFC1918 私网需要逐租户显式授权；系统保护网段和管理员配置的禁止网段会拒绝。域名由 Controller 解析为一个稳定 IPv4 后再下发；每 60 秒刷新，解析失败保留上次可用 IP，新解析结果仍需通过同一策略检查。多个 DNS A 记录不用于负载均衡或健康故障切换。IPv6 与多目标负载均衡后置。未实现字段必须返回 unsupported，不允许静默忽略。
 
 ## 5. 当前代码进度
 
@@ -291,7 +285,9 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 
 ### Phase 3：策略——核心完成
 
-- 用户/转发配额模型。
+- 用户额度的不限、累计总额、UTC 每自然月模型；两个方向分别展示并按合计计费。
+- 月度额度只自动恢复本身造成的暂停；到期、线路撤销、手工暂停和策略违规不会被误恢复。
+- 单条转发保留可选的独立累计上限。
 - tc/IFB 上下行限速计划。
 - 到期、pause、drain、force delete。
 - durable usage outbox、幂等聚合与审计。
@@ -304,8 +300,9 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 - 入口 Service VIP、出口二次 DNAT/SNAT、策略回程。
 - MTU、MSS clamp、rp_filter 预检查与回读验证。
 - 节点本地 WireGuard 私钥。
+- Owner 可在节点页建立或删除安全校验过的 WireGuard Fabric 对，线路表单只接受已连通的节点对。
 
-### Phase 5：社区发布能力——部分完成
+### Phase 5：社区发布能力——首发范围完成，1.0.0 已通过双 VM 验收
 
 已完成：
 
@@ -314,30 +311,86 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 - SQLite 在线一致性备份、校验和安全恢复。
 - Linux amd64/arm64 构建目标。
 - 唯一 Owner、Tenant 账号、Argon2id 密码、会话 Cookie、CSRF、登录限流与管理审计。
-- Owner 可分配入口/出口节点、监听 IP/端口、协议、目标 CIDR、转发数、限速、配额和到期时间；租户转发写入时由后端强制复核。
+- Owner 通过线路分配入口/出口节点、监听 IP/端口；通过租户策略分配协议、转发数、限速、配额、到期时间、内网目标权限和目标禁止 CIDR。租户转发写入及域名重解析时都由后端强制复核。
+- Controller 安装默认只部署管理面；节点接入、节点配置、节点连接、线路创建和转发创建是可恢复的顺序流程，不要求安装时猜测第一台节点。
 - Tenant 被禁用、到期或策略收紧后，Controller worker 会把既有不合规转发改成 paused；策略放宽不会自动恢复，必须人工复核后 Resume。
 - 管理 API 的转发创建、查询、修改、Pause/Resume、Drain/Force 删除，并接入 cluster plan、Desired State、ACK 与最终清理。
 - 节点列表和一次性安装命令 API；Agent 可原子安装自身、固定 Controller 公钥、注册并写入 systemd 服务。
 - React/TypeScript 管理界面、真实 API 适配、Owner/Tenant 导航裁剪、用量页、系统状态和在线备份。
-- 当前账号密码修改、Owner 重置 Tenant 密码；密码变化会撤销该账号全部现有会话。
+- 当前账号密码修改、Owner 重置 Tenant 密码，以及服务停止后的本地 Owner 密码恢复；密码变化会撤销该账号全部现有会话，离线恢复还会写入审计。
 - 节点监听 IP 作为 cluster plan 清单管理，面板只允许从对应节点的清单内选择。
-- 租户级总限速/总配额会同步为 Desired State 用户策略；单条转发可选择更严格的独立限制，但不必重复填写租户总限制。
-- Owner 可永久吊销节点身份和未使用注册 token；面板安装命令默认启用 Flux Fabric 能力。
-- Controller 受限 systemd 单元、同机 Nginx 反向代理样例、Linux Beta 打包脚本和 amd64/arm64 SHA-256 清单。
+- Owner 先创建直连线路或中转线路，再将线路分配给租户。Tenant 创建转发只需选择线路、协议、目标地址（或域名）和目标端口；监听 IP 与端口从线路配置中确定。
+- 自动端口按“入口 IP + 端口”全局占用检查，TCP/UDP 共用同一自动端口；创建操作受串行计划变更锁保护，端口池耗尽会返回明确提示。
+- Tenant 的线路 API 不返回节点 ID、节点名称、出口路径、入口 IP、端口范围或底层承载信息；转发 API 只返回该租户自己的连接地址与目标，不返回节点拓扑。
+- 新租户默认只能使用公网 IPv4 目标；RFC1918 私网必须由 Owner 为该租户显式开启，系统保护网段始终不可放行，管理员禁止 CIDR 在此基础上继续收紧。域名每次解析出的地址都重新执行同一策略。迁移会保留旧租户原有的私网访问行为，Owner 可逐户审查并关闭。
+- 租户级总限速和累计额度会同步为 Desired State 用户策略；每月额度由 Controller 使用 UTC usage batch 执行，单条转发仍可选择更严格的独立累计限制。
+- Owner 可永久吊销节点身份和未使用注册 token；节点永久离线且不再承载转发时，面板提供“只吊销身份”入口并明确说明不会清理远端 Agent、文件或内核规则。面板安装命令默认启用节点连接能力。
+- Controller 受限 systemd 单元、同机 Nginx 反向代理样例、Linux amd64/arm64 签名打包脚本和 GitHub Releases 稳定资产别名；安装器默认使用正式 HTTPS 地址，并在改动发行文件前检查 8443、9443、8080 或现有自定义端口。
 - 注册请求严格拒绝未知字段及尾随 JSON，并限制同时握手连接数；登录端同时限制 Argon2 计算并为来源窗口设置内存上限。节点吊销覆盖旧密钥、未使用 token 和已连接节点的定期重鉴权。
 - Owner 可按节点独立拦截 HTTP、HTTPS、SOCKS 和 TLS；Tenant 看不到设置且后端拒绝其修改。规则不按端口封禁，随机 AES 流量已在 network namespace 中验证可正常通过。
-- Owner/Tenant 可对自己有权查看的 TCP 转发手动执行一次 tcping，显示建连耗时；没有点击时 Agent 不产生诊断连接，也不会执行带宽测速。
-- Owner 可从节点详情在线升级或安全卸载 Agent；卸载会检查同步状态和转发占用，先完成空配置 ACK，再删除 Agent 并永久吊销节点身份。
+- Owner/Tenant 可对自己有权查看的 TCP 转发手动执行一次“检查目标”，显示建连耗时；没有点击时 Agent 不产生诊断连接，也不会执行带宽测速。UDP 不显示检查入口。
+- Owner 可从节点详情在线升级或安全卸载 Agent；网页升级只派发给具备已签名升级能力的 Agent，卸载会检查同步状态和转发占用，先完成空配置 ACK，再删除 Agent 并永久吊销节点身份。
+- Controller 一键节点接入和网页升级都固定使用发布者提供的 Ed25519 公钥，不再以 Controller 身份派生一个无法验证独立发行包的公钥。
+- Controller 默认忽略反向代理传入的 `X-Forwarded-For` 和 `X-Real-IP`，避免伪造审计来源或绕过按 IP 登录限流。只有在本机反向代理明确覆盖客户端头后，才可启用 `--management-trust-proxy-headers`。
 
-未完成：
+后续项（不阻塞 1.0.0）：
 
 - Webhook 告警和正式 OpenAPI 契约。
-- 发行包独立签名；当前升级链路已完成 HTTPS、外层 SHA-256、归档内清单和失败回滚。按需诊断不保存历史。
 - IPv6、多目标 failover。
-- 高 PPS/CPS/吞吐与长时间稳定性验收。
-- 与旧 Flux Panel 的剩余产品差距：单向/双向计费切换与流量倍率、可复用的命名隧道套餐。
+- 维护模式、网页恢复备份、审计哈希链和自动 Noise 静态身份轮换不进入 1.0.0：前两项已有安全的 systemd/离线 CLI 运维路径，后两项会明显增加恢复与兼容风险，当前规模下收益不足。以后只有出现明确运维需求或威胁模型变化时再单独设计。
+- 公有云全新安装、Ubuntu 20.04/22.04 兼容矩阵及高吞吐、p99、长时间稳定性验收。
 
 多 Controller 已从目标中删除，不属于任何后续阶段。
+
+### 2026-08-23 1.0.0 最终生产修复验收——通过
+
+- 环境：`192.168.121.135` 运行 Controller 与 node-a，`192.168.121.136` 运行 node-b3 和目标服务，均为 Ubuntu 24.04。Windows 只用于源码编辑和浏览器显示，没有运行项目测试、服务或数据面。
+- 构建与安全：Go 1.25.14 下 `go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...`、namespace 数据面脚本、前端 11 个文件 37 项测试、TypeScript 与 Vite 生产构建均通过。`govulncheck ./...` 的代码可达漏洞和导入包漏洞均为 0；依赖模块中存在但代码未调用的报告项为 15 个。`pnpm audit --prod --audit-level moderate` 为零已知漏洞。Vite 仅提示主 chunk 约 614 KB，不影响正确性，后续可按真实加载性能再拆分。
+- 签名发行：生成 `flux-1.0.0.tar.gz` 及 `.sha256`、`.sha256.sig`、`.sha256.pub` 和稳定安装器；Ed25519 公钥为 `5Ems+WPiZbharjvCnyOv+AHZjz6CTPjZsOZgIrI3PD8`。归档外层 SHA-256、签名、公钥和包内四个 Linux amd64/arm64 静态二进制清单均校验通过，第二台 VM 又经独立 HTTPS 下载复验。
+- 安装与升级：安装器在第二台 VM 的 `127.0.0.1:8080` 被临时占用时，在下载或改动发行文件之前明确失败，原 Controller 状态不受影响。既有 Controller 原位升级会强制把 `FLUX_WEB_ROOT` 收敛到 `/opt/flux/web`，避免二进制已升级但仍加载旧 RC 页面。Controller、node-a、node-b3 均运行 `1.0.0`，安装后的 Controller/Agent 二进制和 Web 首页与发行包逐字节一致；node-a generation `17/17`、node-b3 generation `3/3`，systemd 服务在线且升级后日志无 ERROR、FATAL 或 panic。
+- 生产数据库权限：旧 `e2e-tenant` 经迁移保留 `allow_private_targets=true`，新建测试租户默认值为 `false`。新租户访问 `192.168.121.136` 被后端以 403 拒绝，伪造非零监听端口被以 `forbidden_field` 和“监听端口由系统自动分配”拒绝；租户访问节点或租户管理 API 均为 403，线路响应中的节点、入口 IP、端口池和租户分配泄漏字段为 0。`limit=1` 的两个相邻租户页返回真实 `total=2` 且记录不同；旧 `/api/v1/tunnels` 为 404。临时租户最终禁用且没有转发，线路分配已恢复。
+- 数据面：升级后直连 TCP、直连 UDP、中转 TCP、中转 UDP 各 20/20 精确往返。随后 Controller 完整停止 10 秒，从第二台 VM 连续发送的四条路径各 60/60、合计 240 次请求全部成功；Controller 恢复后服务在线、节点重新收敛。该结果证明 last-known-good 连续性，不等于公网吞吐上限。
+- 恢复：升级前备份为 `/var/lib/flux-controller/backups/pre-1.0.0-20260823.tar.gz`。升级后又创建 `/var/lib/flux-controller/backups/post-1.0.0-final-20260822T171120Z.tar.gz`，SHA-256 为 `000e1ff6f5c2f1c5905885f07d7a5207191d0a4b7277bb6d63ce5a02a3ba9a9b`。后者在隔离目录恢复后数据库和 Controller 身份均完整，身份与在线实例一致；迁移、Owner 离线密码恢复、现有 Owner 会话撤销和恢复后再次备份全部成功。针对在线生产数据库执行 Owner 恢复会因 Controller 单实例锁而被明确拒绝。
+- 浏览器与 UX：Owner 真实页面的导航顺序为“概览、线路、转发、节点、租户、流量、审计、设置”，账号入口只叫“账号”；线路、租户分页、节点版本/同步、旧租户内网权限开启、新租户默认关闭均与 API 一致。390×844 视口没有横向溢出，桌面与移动导航都可用。Tenant 真实登录后只显示“我的转发、流量、账号”，直接访问节点管理显示明确无权限页；新建转发只要求线路、协议、目标地址和目标端口，不出现监听端口、节点拓扑或 Owner 高级字段。Owner 与 Tenant 两个浏览器会话的控制台错误和警告均为空，一次性回环 Cookie 通道在验收后关闭。
+- 生产结论：当前首发范围内没有遗留 P0/P1 或已知数据安全阻塞，可以发布 1.0.0。公共 Git tag/GitHub Release、真实公网域名与 HTTPS 反向代理首装、24 小时以上 soak、高 PPS/CPS/吞吐与 p99、Ubuntu 20.04/22.04 矩阵仍需由实际生产发布流程完成，本文不把这些外部边界声称为已验证。
+
+### 2026-08-22 RC.12 两 VM 发布候选验收——Owner/Tenant、管理面与数据面通过
+
+- 环境：`192.168.121.135`（Controller + node-a）和 `192.168.121.136`（node-b3），所有项目构建、竞态检测和数据面测试均在 Linux VM 执行；Windows 只承载源码编辑。
+- 发行：Go 基线为 1.25.14；构建脚本完成 Go 全量测试、Linux amd64/arm64 Controller/Agent、前端 11 个文件 36 项测试和 Vite 生产构建。RC.12 的归档、SHA-256、Ed25519 签名和公钥均作为同名发布文件提供，签名公钥固定为 `5Ems+WPiZbharjvCnyOv+AHZjz6CTPjZsOZgIrI3PD8`；公钥文件、外层哈希和包内四个二进制清单均从第二台 VM 经受信任 HTTPS 复验。
+- 版本：Controller、node-a、node-b3 均运行 `rc.20260822.12`；node-a generation `17/17`，node-b3 generation `3/3`。Controller 先在线备份，再保留旧二进制和环境配置后事务化切换；Agent 按 node-b3、node-a 顺序完成已签名滚动升级。
+- 数据面：RC.12 升级后，从第二台 VM 作为外部客户端复验直连 TCP、直连 UDP、中转 TCP、中转 UDP，各 20/20 精确往返。此前最终直连和中转 TCP/UDP 各 100/100；并发压力轮次共 2,000 次 TCP 与 10,000 次 UDP 全部成功，直连/中转 TCP p95 分别约 25.05/25.93 ms，UDP p95 分别约 6.62/6.66 ms。该结果是虚拟机内的中等压力功能基线，不等于公网吞吐上限。
+- 连续性：Controller 完整离线 6 秒时，直连和中转既有 TCP 各 80/80 次收发无失败；入口与出口 Agent 同时重启时，两条既有 TCP 各 120/120 次收发无失败，节点随后从 last-known-good 自动对账并重连。
+- 生命周期：真实 plan revision 完成回滚与恢复；Force 删除后 nft/conntrack/VIP 路由无残留。在线备份下载后在隔离目录恢复，SQLite `integrity_check=ok`，恢复的 Controller 身份哈希与在线实例一致。
+- 节点维护：错误签名升级被拒绝且旧二进制不变；被线路/Fabric 使用的节点卸载返回 `node_in_use`。解除依赖后，RC.6 首次真实验证已确认 Agent 二进制、systemd 单元、`/var/lib/flux-agent`、WireGuard 接口和 `inet flux` 表全部删除，身份永久吊销；随后使用新的短时命令以 node-b3 重新接入并恢复完整中转。RC.8 进一步消除了成功自重启/卸载产生的假 ERROR，幂等自升级日志复验无错误。
+- 边界修正：中转 UDP 的目标若正是出口节点自身监听 IP，内核回程 tuple 无法可靠匹配入口 NAT；管理 API 现在以 `relay_udp_local_target` 明确拒绝。独立 network namespace 目标 `172.31.255.2:19080` 的 TCP/UDP 中转均通过。
+- 浏览器：经用户明确授权，Owner 会话通过一次性 loopback SSH 通道交给本地测试浏览器，通道随后关闭。Owner 的 10 个主要路由在 390 px 视口下均无横向溢出，桌面转发表也无文字重叠；节点版本、节点连接审计文案和响应式表格均用真实数据验证。Tenant 使用独立测试登录验证了只显示已分配线路、空表单中文校验、Owner 专属路由拒绝访问，以及转发、流量、账号三个合法页面的移动布局。两个角色的浏览器错误日志均为空。
+- UX 修正：节点、线路、转发、租户、流量和审计表格在窄屏转为同一语义表格的字段标签卡片，不维护重复 DOM；编号和地址可完整辨识，状态徽标不再逐字换行。审计把内部 action/resource 转为可读中文。真实 Tenant 空表单暴露的 `Expected number, received nan` 已修正为“请输入目标端口”，并补自动化回归断言。
+- 安全：Go 1.25.14 下 `go test ./...`、`go test -race ./...`、`go vet ./...` 和最终 `govulncheck ./...` 通过，代码可达漏洞为 0；`pnpm audit --prod --audit-level moderate` 返回零已知漏洞。Owner/Tenant API 的对象级权限、拓扑脱敏、用量范围和越权 403 已用真实会话验证。
+- 尚未声称通过：公有云正式 HTTPS 域名下的首次安装、24 小时以上 soak/高 PPS/CPS/吞吐与 p99，以及 Ubuntu 20.04/22.04 兼容矩阵。
+
+### 2026-08-05 线路、权限与统计收口——通过自动验证
+
+- 所有新转发必须选择线路；无线路旧记录在预发布升级中被安全清理，不再提供旧手动模式。
+- 租户策略改为“公网默认允许、私网显式授权、禁止列表继续收紧”；系统保护网段始终拒绝。`max_forwards = 0` 表示不限数量。
+- 租户不能经由手工 API 写入管理员专属的单转发限速、配额或到期时间；创建会拒绝，更新会保留管理员已有设置。
+- 用量 API 明确返回账号或全平台范围；租户不接收节点或其他租户明细，Owner 可查看按租户、线路、节点和转发的细分。
+- 后端全量 `go test ./...`、前端 Vitest 35 项测试、TypeScript 检查和 Vite 生产构建通过。
+
+### 2026-08-08 使用动线与运维收口——通过自动验证
+
+- Controller 安装默认不预置节点；面板总览按“安装 Controller → 接入节点 → 配置节点 → 建立节点连接 → 创建线路/转发”给出下一步，节点未配置前不会进入线路候选。
+- Owner 可在节点页建立双向 WireGuard Fabric；中转线路和转发表单只显示实际已连接的入口/出口组合，不再允许“先填线路、后补连接”的无效状态。
+- 租户额度支持不限、累计总额、UTC 每自然月；流量页、趋势提示和所有明细均同时返回 `客户端→目标`、`目标→客户端` 与合计。月度额度的自动恢复有持久 period marker 覆盖。
+- 设置页会先显示备份是否已配置，避免管理员在未配置目录的部署上点击后才得知失败；一键接入和网页升级共用明确的发行签名公钥。
+
+### 2026-08-05 上线前自动安全检查——通过
+
+- 后端全量 `go test ./... -count=1`、`go vet ./...` 与官方 `govulncheck` 通过；后者未发现代码可达漏洞。
+- 前端 Vitest 32 项测试、TypeScript 检查与 Vite 生产构建通过。
+- 生产前端依赖已升级至 React 19.2.8 与 React Router 8.3.0；`pnpm audit --prod` 返回零已知漏洞。
+- 新增覆盖：无效目标 CIDR 被前端拦截、旧 Agent 不具备已签名升级能力时网页升级被拒绝、固定发行签名公钥不能被隐式替换、错误签名发行包不会进入安装阶段。
+- 此检查不替代 Linux 公网主机的首次安装、签名发行包和真实 nft/tc/WireGuard 数据面验收。
 
 ### 2026-07-23 两 VM Beta 验收——完成
 
@@ -400,59 +453,83 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 - `GET/PATCH /api/v1/tenants/{tenantID}`
 - `POST /api/v1/tenants/{tenantID}/password-reset`（Owner only）
 - `GET/PATCH /api/v1/tenants/{tenantID}/policy`
+- `GET/POST /api/v1/lines`、`GET/PATCH/DELETE /api/v1/lines/{lineID}`（Owner 管理线路；Tenant 只能读取已分配且允许新建的线路名称和可用状态）
 - `GET/POST /api/v1/forwards`
 - `GET/PATCH/DELETE /api/v1/forwards/{forwardID}`
 - `POST /api/v1/forwards/{forwardID}/tcp-check`（按需执行一次 TCP 连通检查）
 - `GET /api/v1/nodes`
 - `POST /api/v1/nodes/install-command`（Owner only）
 - `DELETE /api/v1/nodes/{nodeID}`（Owner only，仅删除从未接入的待处理节点）
+- `PATCH /api/v1/nodes/{nodeID}/configuration`（Owner only；角色、监听 IP、故障域和容量）
 - `PATCH /api/v1/nodes/{nodeID}/protocol-blocks`（Owner only）
 - `POST /api/v1/nodes/{nodeID}/revoke`（Owner only，不可逆吊销节点身份）
 - `POST /api/v1/nodes/{nodeID}/upgrade`、`POST /api/v1/nodes/{nodeID}/uninstall`（Owner only）
+- `GET/POST /api/v1/fabric-links`、`DELETE /api/v1/fabric-links/{id}`（Owner only；安全的 WireGuard 节点对）
 - `GET /api/v1/usage`
 - `GET /api/v1/audit`（Owner only）
 - `GET /api/v1/system/status`、`POST /api/v1/system/backup`、`POST /api/v1/system/backup/download`（Owner only）
 
-Tenant 看不到其他租户的转发，节点列表也只返回 Owner 分配给它的入口/出口节点。创建或修改转发时，Controller 后端重新检查所有授权字段，随后创建不可变 plan revision；前端的路由守卫和按钮显隐只用于体验。
+Tenant 看不到其他租户的转发，也不能读取节点列表或线路拓扑。创建或修改转发时，Controller 后端重新检查线路授权、目标与配额，随后创建不可变 plan revision；前端的路由守卫和按钮显隐只用于体验。
 
 节点 revoke 会立即阻止新的注册/控制连接，并在下一次授权复查时断开已有控制连接；它不能远程擦除一台已经离线或被攻陷主机上的 last-known-good 内核规则。发生主机失陷时仍需同时从 plan 移除节点，并在云防火墙或交换网络层隔离该机器。
 
 ## 7. 首次部署与手动验证
 
-下面以 192.168.121.132 同时运行单 Controller 和 node-a Agent，192.168.121.134 运行 node-b Agent 为例。测试 VM 可使用 Ubuntu 20.04.6；后续也要在更新发行版补兼容矩阵。
+下面的手动命令用于理解组件边界；正式部署优先使用一键安装。当前动态验收环境为 `192.168.121.135`（Controller + node-a）和 `192.168.121.136`（node-b3），均为 Ubuntu 24.04；其他发行版必须完成对应兼容验证后再纳入生产矩阵。
 
 ### 一键安装（推荐）
 
-发布版本时，把以下三个文件放在同一个 HTTPS 下载目录：
+发布版本时，把以下五个文件放在同一个 HTTPS 下载目录；GitHub Release 工作流会同时上传带版本名资产和 `flux-linux.tar.gz` 稳定别名：
 
 - `install.sh`
 - `flux-版本号.tar.gz`
 - `flux-版本号.tar.gz.sha256`
+- `flux-版本号.tar.gz.sha256.sig`
+- `flux-版本号.tar.gz.sha256.pub`
 
-`hack/build-release.sh 版本号` 会生成这些文件。安装器只接受 HTTPS 下载地址，先校验发行包 SHA-256，再安装程序；安装中途失败会恢复原有二进制、systemd 单元和配置。SQLite 数据库、Controller 密钥和 Agent 身份默认不会被覆盖或删除。
+`hack/build-release.sh 版本号` 会生成归档和 `.sha256`。要同时生成签名，发布者在构建环境提供将运行该 Controller 的 Noise 私钥路径：
 
-安装 Controller：
+    FLUX_RELEASE_SIGNING_CONTROLLER_KEY=/secure/controller-noise.key \
+      FLUX_REQUIRE_RELEASE_SIGNATURE=1 \
+      bash hack/build-release.sh 1.0.0
 
-    RELEASE_BASE=https://github.com/你的仓库/releases/download/v1.0.0
-    curl -fsSL "$RELEASE_BASE/install.sh" | sudo bash -s -- controller \
-      --release-url "$RELEASE_BASE/flux-v1.0.0.tar.gz" \
-      --public-host controller.example.com \
-      --initial-node-id node-a \
-      --initial-node-ip 10.0.0.10
+脚本会额外输出 `.sha256.sig` 及匹配的 base64 Ed25519 公钥；发布时公布公钥而不是私钥。安装器只接受 HTTPS 下载地址，先校验发行包 SHA-256，再安装程序；安装中途失败会恢复原有二进制、systemd 单元和配置。SQLite 数据库、Controller 密钥和 Agent 身份默认不会被覆盖或删除。
 
-安装器会安装 Controller、Web 控制台和 systemd 服务，初始化 SQLite、唯一管理员及第一台节点配置。未提供密码文件时会生成高强度初始密码并只显示一次。管理页面仍只监听 `127.0.0.1:8080`，先通过输出中的 SSH 隧道访问。
+正式 Release 发布后，推荐先安装 Controller-only（默认通过 SSH 隧道访问面板）。安装器已经固定正式发行 URL 和发布公钥，因此不需要手工拼接资产名：
+
+    curl -fsSL https://github.com/playgenshin78/L4Way/releases/latest/download/install.sh \
+      | sudo bash -s -- controller
+
+安装器会先检查 Controller 端口，再下载、校验并安装 Controller、Web 控制台和 systemd 服务，初始化 SQLite 和唯一管理员。未提供密码文件时会生成高强度初始密码并只显示一次。管理页面仍只监听 `127.0.0.1:8080`，先通过输出中的 SSH 隧道访问。然后在面板依次接入节点、完成节点配置、建立中转所需加密节点连接、创建线路和转发。
+
+准备接入 Agent 时，再以可被节点访问的地址运行（首次安装时也可直接带上）。默认发布公钥已经固定；只有经过明确密钥轮换流程时才传入新的 `--release-signing-public-key`：
+
+    curl -fsSL https://github.com/playgenshin78/L4Way/releases/latest/download/install.sh \
+      | sudo bash -s -- controller --public-host controller.example.com
+
+这一步会保存一键节点接入和网页升级共同使用的公钥；没有该公钥，安装器拒绝把 Controller 标记为 Agent-ready，避免生成必然无法验签的命令。
 
 安装 Agent 有两种等价方式：
 
 1. 推荐：在面板“节点 → 添加节点”中复制完整命令，粘贴到目标 Linux 主机。命令会自动识别 amd64/arm64、下载安装包、校验并完成一次性接入。
 2. 单独启动安装器：运行下面命令，再粘贴面板里的“接入码”。
 
-       RELEASE_BASE=https://github.com/你的仓库/releases/download/v1.0.0
-       curl -fsSL "$RELEASE_BASE/install.sh" | sudo bash -s -- agent \
-         --release-url "$RELEASE_BASE/flux-v1.0.0.tar.gz" \
-         --enable-fabric
+       curl -fsSL https://github.com/playgenshin78/L4Way/releases/latest/download/install.sh \
+         | sudo bash -s -- agent --enable-fabric
 
 运行 `bash install.sh doctor` 可检查依赖和服务状态。卸载默认保留数据；只有同时使用 `--purge --yes` 才会清除 SQLite 或节点身份。卸载 Agent 前应先在面板移除其转发并等待同步；为保证 Controller 断线时继续转发，单纯停止 Agent 不会主动清空 last-known-good 内核规则。
+
+Owner 密码遗忘时没有远程恢复接口。必须先停止 Controller，再以服务账号修改同一数据库；密码文件只允许所属用户读，恢复成功会吊销该 Owner 的全部会话并写入审计：
+
+    sudo systemctl stop flux-controller.service
+    sudo install -m 0600 -o flux-controller -g flux-controller \
+      /安全路径/new-owner-password /var/lib/flux-controller/.owner-recovery-password
+    sudo -u flux-controller /usr/local/bin/flux-controller owner-reset-password \
+      --database /var/lib/flux-controller/flux.db \
+      --password-file /var/lib/flux-controller/.owner-recovery-password \
+      --yes
+    sudo rm -f /var/lib/flux-controller/.owner-recovery-password
+    sudo systemctl start flux-controller.service
 
 ### 7.1 Linux 前置条件
 
@@ -466,7 +543,7 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
 
 ### 7.2 初始化 Controller
 
-在 192.168.121.132：
+在 192.168.121.135：
 
     sudo mkdir -p /var/lib/flux-controller
     sudo flux-controller key-init --dir /var/lib/flux-controller
@@ -491,8 +568,8 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
       --controller-key /var/lib/flux-controller/controller-noise.key \
       --enroll-address :8443 \
       --control-address :9443 \
-      --public-enroll-address 192.168.121.132:8443 \
-      --public-control-address 192.168.121.132:9443 \
+      --public-enroll-address 192.168.121.135:8443 \
+      --public-control-address 192.168.121.135:9443 \
       --management-address 127.0.0.1:8080 \
       --management-plan-id edge-prod \
       --management-backup-directory /var/lib/flux-controller/backups \
@@ -502,7 +579,7 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
       --auth-check-interval 30s \
       --heartbeat-timeout 95s
 
-先在 `web/` 执行 `corepack pnpm install --frozen-lockfile && pnpm build`，再把 `web/dist` 的内容放到上例 `/opt/flux/web`。`--web-root` 会让 Controller 在同一个管理监听端口提供 SPA 和 `/api/v1`；也可以不传该参数，继续由同机可信反向代理单独托管静态文件。管理监听仍限定 loopback。反向代理应覆盖并发送可信的 `X-Forwarded-For` 或 `X-Real-IP`；Controller 只在直连来源为 loopback 时采用这些头。正式浏览器访问保留 Secure Cookie；只有本机纯 HTTP 开发时才使用 `--management-cookie-secure=false`。
+先在 `web/` 执行 `corepack pnpm install --frozen-lockfile && pnpm build`，再把 `web/dist` 的内容放到上例 `/opt/flux/web`。`--web-root` 会让 Controller 在同一个管理监听端口提供 SPA 和 `/api/v1`；也可以不传该参数，继续由同机可信反向代理单独托管静态文件。管理监听仍限定 loopback，且默认忽略 `X-Forwarded-For` 与 `X-Real-IP`。只有反向代理已经覆盖客户端伪造头时，才在 Controller 加上 `--management-trust-proxy-headers`。正式浏览器访问保留 Secure Cookie；只有本机纯 HTTP 开发时才使用 `--management-cookie-secure=false`。
 
 `--management-plan-id` 必须与要由面板管理的 cluster plan ID 一致。示例 `examples/cluster-plan.json` 的 ID 是 `edge-prod`；首次使用转发 API 前先按 7.5 发布该 plan。
 
@@ -524,25 +601,26 @@ Controller 不是 Linux 数据面时可以运行在其他受支持环境，但�
       --database /var/lib/flux-controller/flux.db \
       --controller-key /var/lib/flux-controller/controller-noise.key \
       --node-id node-a \
-      --enroll-address 192.168.121.132:8443 \
-      --control-address 192.168.121.132:9443 \
+      --enroll-address 192.168.121.135:8443 \
+      --control-address 192.168.121.135:9443 \
       --out /tmp/node-a.enroll.json
 
     sudo flux-controller token \
       --database /var/lib/flux-controller/flux.db \
       --controller-key /var/lib/flux-controller/controller-noise.key \
       --node-id node-b \
-      --enroll-address 192.168.121.132:8443 \
-      --control-address 192.168.121.132:9443 \
+      --enroll-address 192.168.121.135:8443 \
+      --control-address 192.168.121.135:9443 \
       --out /tmp/node-b.enroll.json
 
 注册包包含敏感的一次性 token，应通过可信方式分别复制到对应节点并在注册成功后删除。
 
 正式面板流程更短：Owner 调用 `POST /api/v1/nodes/install-command`，Controller 返回一条短时、单次的完整安装命令。只需在 Linux 节点粘贴，脚本会下载并校验对应架构的 Agent，然后执行：
 
-    flux-agent install --bundle-base64 '面板返回的值' --enable-fabric
+    flux-agent install --bundle-base64 '面板返回的值' \
+      --release-signing-public-key '发布者公钥' --enable-fabric
 
-Controller 需要配置 `--node-installer-url` 和 `--node-release-url`（systemd 环境变量为 `FLUX_NODE_INSTALLER_URL`、`FLUX_NODE_RELEASE_URL`）才能生成完整的一键命令。安装器会原子复制二进制到 `/usr/local/bin/flux-agent`，固定 Controller Noise 公钥，完成一次性注册，写入 `/etc/systemd/system/flux-agent.service`，然后 enable/start。面板命令默认加入 `--enable-fabric`，允许 Agent 按 Controller 的 Desired State 管理 Flux 自有的 WG/L3/GRE 接口和路由；它不会自动允许接管公网接口的 tc root qdisc。命令含有短时 token，可能进入 shell history；只在可信 root 终端粘贴，注册完成后 token 即失效。
+Controller 需要配置 `--node-installer-url`、`--node-release-url` 和 `--node-release-signing-public-key`（systemd 环境变量为 `FLUX_NODE_INSTALLER_URL`、`FLUX_NODE_RELEASE_URL`、`FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY`）才能生成完整的一键命令。安装器会原子复制二进制到 `/usr/local/bin/flux-agent`，固定 Controller Noise 公钥和发行签名公钥，完成一次性注册，写入 `/etc/systemd/system/flux-agent.service`，然后 enable/start。面板命令默认加入 `--enable-fabric`，允许 Agent 按 Controller 的 Desired State 管理 Flux 自有的 WG/L3/GRE 接口和路由；它不会自动允许接管公网接口的 tc root qdisc。命令含有短时 token，可能进入 shell history；只在可信 root 终端粘贴，注册完成后 token 即失效。
 
 ### 7.4 注册并运行 Agent
 
@@ -553,7 +631,7 @@ node-a：
       --identity-dir /var/lib/flux-agent/identity
 
     sudo flux-agent run \
-      --controller 192.168.121.132:9443 \
+      --controller 192.168.121.135:9443 \
       --node-id node-a \
       --identity-dir /var/lib/flux-agent/identity \
       --state-dir /var/lib/flux-agent \
@@ -668,10 +746,8 @@ restore 会：
 
 按当前产品定位，后续顺序为：
 
-1. 生成正式 Beta 归档，并在公有云做一次全新安装验收。
-2. 补创建请求的持久化幂等键和正式 OpenAPI 契约。
-3. 为发行包增加独立签名，并保留当前 SHA-256 与安装回滚校验。
-4. 补旧 Flux 用户需要的计费方向、流量倍率和可复用隧道套餐模型。
-5. 做 TCP/UDP、长连接、小包、PPS、CPS、吞吐和 p99 压测，并补 Ubuntu 20.04/22.04 兼容矩阵。
+1. 在公有云通过正式 HTTPS 域名做一次 Controller-only 全新安装、两节点接入、备份恢复和卸载重装验收。
+2. 做 TCP/UDP、长连接、小包、高 PPS/CPS、吞吐、p99 和至少 24 小时 soak，并补 Ubuntu 20.04/22.04 兼容矩阵。
+3. 补创建请求的持久化幂等键、正式 OpenAPI 契约和可选 Webhook 告警。
 
-自定义 RBAC、多 Controller、企业告警矩阵不是本产品当前方向。IPv6 和多目标 failover 属于明确的后续功能，不阻塞小范围开源发布。
+自定义 RBAC、多 Controller、企业告警矩阵、计费方向切换和流量倍率不是本产品当前方向。IPv6 和多目标 failover 属于明确的后续功能，不阻塞小范围开源发布。

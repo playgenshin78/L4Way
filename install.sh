@@ -15,7 +15,9 @@ IP_FORWARD_PREVIOUS=""
 CONTROLLER_USER_CREATED=0
 
 MODE=""
-RELEASE_URL="${FLUX_RELEASE_URL:-}"
+DEFAULT_RELEASE_URL="https://github.com/playgenshin78/L4Way/releases/latest/download/flux-linux.tar.gz"
+DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="5Ems+WPiZbharjvCnyOv+AHZjz6CTPjZsOZgIrI3PD8"
+RELEASE_URL="${FLUX_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
 CHECKSUM_URL="${FLUX_CHECKSUM_URL:-}"
 ARCHIVE_PATH=""
 CHECKSUM_FILE=""
@@ -28,17 +30,26 @@ BUNDLE_BASE64=""
 ENABLE_FABRIC=0
 PUBLIC_INTERFACE=""
 ALLOW_TC_ROOT_REPLACE=0
+# This key is deliberately shared by Controller one-click commands and Agent
+# installation. The Controller must distribute the same public key that signed
+# the published release; deriving a key from its own identity cannot verify an
+# independently built release archive.
+RELEASE_SIGNING_PUBLIC_KEY="${FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY:-${FLUX_RELEASE_SIGNING_PUBLIC_KEY:-${DEFAULT_RELEASE_SIGNING_PUBLIC_KEY}}}"
 
 PUBLIC_HOST=""
+MANAGEMENT_ACCESS="ssh"
+MANAGEMENT_URL=""
 OWNER_USERNAME="owner"
 OWNER_DISPLAY_NAME="Owner"
 OWNER_PASSWORD_FILE=""
 PLAN_ID="default"
-INITIAL_NODE_ID="node-a"
+INITIAL_NODE_ID=""
 INITIAL_NODE_IP=""
 COOKIE_SECURE="false"
+COOKIE_SECURE_SET=0
 NODE_INSTALLER_URL="${FLUX_NODE_INSTALLER_URL:-}"
 NODE_RELEASE_URL="${FLUX_NODE_RELEASE_URL:-}"
+DOCTOR_COMPONENT=""
 
 log() {
   printf '[flux] %s\n' "$*"
@@ -65,7 +76,7 @@ Flux 一键安装器
   sudo bash install.sh uninstall --component controller|agent [--purge --yes]
 
 通用选项：
-  --release-url URL       发行包直链；同时下载 URL.sha256 校验
+  --release-url URL       发行包直链；默认使用 GitHub 最新正式版，同时下载 URL.sha256 校验
   --checksum-url URL      自定义发行包校验文件地址
   --archive PATH          使用本地发行包
   --checksum-file PATH    本地发行包的 SHA-256 校验文件
@@ -73,16 +84,20 @@ Flux 一键安装器
   --non-interactive       禁止交互，缺少必填项时直接失败
 
 Controller 选项：
-  --public-host HOST      Agent 可访问的 Controller 域名或 IPv4
+  --public-host HOST      Agent 可访问的 Controller 域名或 IPv4；暂不接入节点时可留空
+  --management-access M   面板访问方式：ssh（默认）或 https
+  --management-url URL    https 方式下用户访问面板的 HTTPS 地址
   --owner-username NAME   管理员账号，默认 owner
   --owner-display-name N  管理员显示名称，默认 Owner
   --owner-password-file P 初始密码文件；留空时安全生成并只显示一次
   --plan-id ID            配置名称，默认 default
-  --initial-node-id ID    第一台节点名称，默认 node-a
-  --initial-node-ip IPv4  第一台节点监听地址
-  --cookie-secure BOOL    浏览器 Cookie 是否仅允许 HTTPS，默认 false
-  --node-installer-url U  面板生成节点命令时下载本脚本的 HTTPS 地址
-  --node-release-url U    面板生成节点命令时下载发行包的 HTTPS 地址
+  --initial-node-id ID    可选：同时填写 --initial-node-ip 时预置第一台节点
+  --initial-node-ip IPv4  可选：预置第一台节点的监听地址
+  --cookie-secure BOOL    兼容选项；由 --management-access 自动决定
+  --node-installer-url U  接入 Agent 时，面板生成节点命令所用的 HTTPS 安装脚本地址
+  --node-release-url U    接入 Agent 时，面板生成节点命令所用的 HTTPS 发行包地址
+  --release-signing-public-key KEY
+                         接入 Agent 时，发行包签名的 Ed25519 公钥；用于一键接入和网页升级
 
 Agent 选项：
   --bundle-base64 VALUE   面板生成的一次性接入码；留空时交互粘贴
@@ -228,17 +243,20 @@ parse_args() {
       --skip-packages) SKIP_PACKAGES=1; shift ;;
       --non-interactive) NON_INTERACTIVE=1; shift ;;
       --bundle-base64) need_value "$@"; BUNDLE_BASE64="$2"; shift 2 ;;
+	  --release-signing-public-key) need_value "$@"; RELEASE_SIGNING_PUBLIC_KEY="$2"; shift 2 ;;
       --enable-fabric) ENABLE_FABRIC=1; shift ;;
       --public-interface) need_value "$@"; PUBLIC_INTERFACE="$2"; shift 2 ;;
       --allow-tc-root-replace) ALLOW_TC_ROOT_REPLACE=1; shift ;;
       --public-host) need_value "$@"; PUBLIC_HOST="$2"; shift 2 ;;
+      --management-access) need_value "$@"; MANAGEMENT_ACCESS="$2"; shift 2 ;;
+      --management-url) need_value "$@"; MANAGEMENT_URL="$2"; shift 2 ;;
       --owner-username) need_value "$@"; OWNER_USERNAME="$2"; shift 2 ;;
       --owner-display-name) need_value "$@"; OWNER_DISPLAY_NAME="$2"; shift 2 ;;
       --owner-password-file) need_value "$@"; OWNER_PASSWORD_FILE="$2"; shift 2 ;;
       --plan-id) need_value "$@"; PLAN_ID="$2"; shift 2 ;;
       --initial-node-id) need_value "$@"; INITIAL_NODE_ID="$2"; shift 2 ;;
       --initial-node-ip) need_value "$@"; INITIAL_NODE_IP="$2"; shift 2 ;;
-      --cookie-secure) need_value "$@"; COOKIE_SECURE="$2"; shift 2 ;;
+      --cookie-secure) need_value "$@"; COOKIE_SECURE="$2"; COOKIE_SECURE_SET=1; shift 2 ;;
       --node-installer-url) need_value "$@"; NODE_INSTALLER_URL="$2"; shift 2 ;;
       --node-release-url) need_value "$@"; NODE_RELEASE_URL="$2"; shift 2 ;;
       --component) need_value "$@"; component="$2"; shift 2 ;;
@@ -249,6 +267,7 @@ parse_args() {
     esac
   done
   UNINSTALL_COMPONENT="${component}"
+  DOCTOR_COMPONENT="${component}"
 }
 
 validate_https_url() {
@@ -330,6 +349,41 @@ install_packages() {
   else
     warn "未识别包管理器，将只检查现有依赖"
   fi
+}
+
+controller_env_value() {
+  local key="$1"
+  local fallback="$2"
+  local file="/etc/flux-controller/flux-controller.env"
+  local value=""
+  if [[ -f "${file}" ]]; then
+    value="$(awk -F= -v key="${key}" '$1 == key {sub(/^[^=]*=/, ""); print; exit}' "${file}")"
+  fi
+  printf '%s' "${value:-${fallback}}"
+}
+
+check_controller_ports() {
+  command -v ss >/dev/null 2>&1 || die "缺少 ss，无法执行 Controller 端口预检"
+  local service_pid="" address port output
+  if systemctl is-active --quiet flux-controller.service; then
+    service_pid="$(systemctl show --property MainPID --value flux-controller.service 2>/dev/null || true)"
+  fi
+  local -a addresses=(
+    "$(controller_env_value FLUX_ENROLL_ADDRESS ':8443')"
+    "$(controller_env_value FLUX_CONTROL_ADDRESS ':9443')"
+    "127.0.0.1:8080"
+  )
+  for address in "${addresses[@]}"; do
+    port="${address##*:}"
+    [[ "${port}" =~ ^[1-9][0-9]{0,4}$ && ${port} -le 65535 ]] || die "Controller 监听地址格式错误：${address}"
+    output="$(ss -H -ltnp "sport = :${port}" 2>/dev/null || true)"
+    [[ -n "${output}" ]] || continue
+    if [[ "${service_pid}" =~ ^[1-9][0-9]*$ && "${output}" == *"pid=${service_pid},"* ]]; then
+      continue
+    fi
+    die "Controller 端口 ${port} 已被其他进程占用；请先释放端口后重试"
+  done
+  log "Controller 端口预检通过（8443/9443/8080 或现有自定义端口）"
 }
 
 require_release_tools() {
@@ -434,37 +488,63 @@ run_as_controller() {
 }
 
 configure_controller_inputs() {
-  local detected_ip
   if [[ -z "${PUBLIC_HOST}" && ${NON_INTERACTIVE} -eq 0 ]]; then
-    PUBLIC_HOST="$(read_tty "Controller 对外域名或 IPv4")"
+    PUBLIC_HOST="$(read_tty "Agent 可访问的 Controller 域名或 IPv4（暂不接入节点可留空）")"
   fi
-  [[ -n "${PUBLIC_HOST}" ]] || die "请提供 --public-host"
-  validate_hostname "${PUBLIC_HOST}" || die "--public-host 格式错误（当前版本接受域名或 IPv4）"
+  if [[ -n "${PUBLIC_HOST}" ]]; then
+    validate_hostname "${PUBLIC_HOST}" || die "--public-host 格式错误（当前版本接受域名或 IPv4）"
+  fi
 
-  detected_ip="$(detect_primary_ipv4)"
-  if [[ -z "${INITIAL_NODE_IP}" && ${NON_INTERACTIVE} -eq 0 ]]; then
-    INITIAL_NODE_IP="$(read_tty "第一台节点的监听 IPv4" "${detected_ip}")"
-  fi
-  [[ -n "${INITIAL_NODE_IP}" ]] || die "请提供 --initial-node-ip"
-  validate_ipv4 "${INITIAL_NODE_IP}" || die "--initial-node-ip 不是可用 IPv4 地址"
   validate_identifier "${PLAN_ID}" || die "--plan-id 格式错误"
-  validate_identifier "${INITIAL_NODE_ID}" || die "--initial-node-id 格式错误"
   validate_identifier "${OWNER_USERNAME}" || die "--owner-username 格式错误"
-  [[ "${COOKIE_SECURE}" == "true" || "${COOKIE_SECURE}" == "false" ]] || die "--cookie-secure 只能是 true 或 false"
   if [[ -n "${OWNER_PASSWORD_FILE}" && ! -f "${OWNER_PASSWORD_FILE}" ]]; then
     die "找不到管理员密码文件：${OWNER_PASSWORD_FILE}"
   fi
 
-  if [[ -z "${NODE_RELEASE_URL}" ]]; then
-    NODE_RELEASE_URL="${RELEASE_URL}"
+  if [[ -n "${INITIAL_NODE_ID}" || -n "${INITIAL_NODE_IP}" ]]; then
+    [[ -n "${INITIAL_NODE_ID}" && -n "${INITIAL_NODE_IP}" ]] ||
+      die "预置第一台节点时必须同时提供 --initial-node-id 和 --initial-node-ip"
+    [[ -n "${PUBLIC_HOST}" ]] || die "预置第一台节点时还需要 --public-host 供 Agent 接入"
+    validate_identifier "${INITIAL_NODE_ID}" || die "--initial-node-id 格式错误"
+    validate_ipv4 "${INITIAL_NODE_IP}" || die "--initial-node-ip 不是可用 IPv4 地址"
   fi
-  if [[ -z "${NODE_INSTALLER_URL}" && -n "${NODE_RELEASE_URL}" ]]; then
-    NODE_INSTALLER_URL="${NODE_RELEASE_URL%/*}/install.sh"
+
+  case "${MANAGEMENT_ACCESS}" in
+    ssh)
+      [[ -z "${MANAGEMENT_URL}" ]] || die "SSH 隧道访问不需要 --management-url"
+      if [[ ${COOKIE_SECURE_SET} -eq 1 && "${COOKIE_SECURE}" != "false" ]]; then
+        die "SSH 隧道访问必须使用 --cookie-secure false"
+      fi
+      COOKIE_SECURE="false"
+      ;;
+    https)
+      validate_https_url "${MANAGEMENT_URL}" || die "HTTPS 访问需要有效的 --management-url HTTPS 地址"
+      if [[ ${COOKIE_SECURE_SET} -eq 1 && "${COOKIE_SECURE}" != "true" ]]; then
+        die "HTTPS 访问必须使用 --cookie-secure true"
+      fi
+      COOKIE_SECURE="true"
+      ;;
+    *) die "--management-access 只能是 ssh 或 https" ;;
+  esac
+
+  if [[ -n "${PUBLIC_HOST}" ]]; then
+    if [[ -z "${NODE_RELEASE_URL}" ]]; then
+      NODE_RELEASE_URL="${RELEASE_URL}"
+    fi
+    if [[ -z "${NODE_INSTALLER_URL}" && -n "${NODE_RELEASE_URL}" ]]; then
+      NODE_INSTALLER_URL="${NODE_RELEASE_URL%/*}/install.sh"
+    fi
+    validate_https_url "${NODE_INSTALLER_URL}" ||
+      die "接入 Agent 前请提供可公开下载的 --node-installer-url HTTPS 地址"
+    validate_https_url "${NODE_RELEASE_URL}" ||
+      die "接入 Agent 前请提供可公开下载的 --node-release-url HTTPS 地址"
+	[[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]] ||
+	  die "接入 Agent 前请提供 --release-signing-public-key（发行包签名公钥）"
+	[[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
+	  die "--release-signing-public-key 格式错误"
+  elif [[ -n "${NODE_INSTALLER_URL}" || -n "${NODE_RELEASE_URL}" ]]; then
+    die "设置节点下载地址时还需要 --public-host"
   fi
-  validate_https_url "${NODE_INSTALLER_URL}" ||
-    die "请提供可公开下载的 --node-installer-url HTTPS 地址"
-  validate_https_url "${NODE_RELEASE_URL}" ||
-    die "请提供可公开下载的 --node-release-url HTTPS 地址"
 }
 
 write_controller_env() {
@@ -474,10 +554,11 @@ write_controller_env() {
     cat >"${TEMP_DIR}/flux-controller.env" <<EOF
 FLUX_ENROLL_ADDRESS=:8443
 FLUX_CONTROL_ADDRESS=:9443
-FLUX_PUBLIC_ENROLL_ADDRESS=${PUBLIC_HOST}:8443
-FLUX_PUBLIC_CONTROL_ADDRESS=${PUBLIC_HOST}:9443
+FLUX_PUBLIC_ENROLL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:8443}
+FLUX_PUBLIC_CONTROL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:9443}
 FLUX_NODE_INSTALLER_URL=${NODE_INSTALLER_URL}
 FLUX_NODE_RELEASE_URL=${NODE_RELEASE_URL}
+FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY=${RELEASE_SIGNING_PUBLIC_KEY}
 FLUX_MANAGEMENT_COOKIE_SECURE=${COOKIE_SECURE}
 FLUX_MANAGEMENT_SESSION_TTL=24h
 FLUX_MANAGEMENT_PLAN_ID=${PLAN_ID}
@@ -489,8 +570,14 @@ FLUX_HEARTBEAT_TIMEOUT=95s
 EOF
     install -m 0600 "${TEMP_DIR}/flux-controller.env" "${destination}"
   else
+    set_env_value "${destination}" FLUX_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:8443}"
+    set_env_value "${destination}" FLUX_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:9443}"
     set_env_value "${destination}" FLUX_NODE_INSTALLER_URL "${NODE_INSTALLER_URL}"
     set_env_value "${destination}" FLUX_NODE_RELEASE_URL "${NODE_RELEASE_URL}"
+    set_env_value "${destination}" FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY "${RELEASE_SIGNING_PUBLIC_KEY}"
+    set_env_value "${destination}" FLUX_MANAGEMENT_COOKIE_SECURE "${COOKIE_SECURE}"
+    set_env_value "${destination}" FLUX_MANAGEMENT_PLAN_ID "${PLAN_ID}"
+    set_env_value "${destination}" FLUX_WEB_ROOT /opt/flux/web
   fi
 }
 
@@ -530,6 +617,10 @@ install_controller() {
   require_linux_systemd
   configure_controller_inputs
   install_packages controller
+  SERVICE_NAME="flux-controller.service"
+  SERVICE_WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true)"
+  SERVICE_WAS_ENABLED="$(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || true)"
+  check_controller_ports
   local arch fresh_database=0 generated_password="" password_source="" owner_result=""
   arch="$(detect_arch)"
   prepare_release controller "${arch}"
@@ -541,9 +632,6 @@ install_controller() {
   if [[ ! -f /var/lib/flux-controller/flux.db ]]; then
     fresh_database=1
   fi
-  SERVICE_NAME="flux-controller.service"
-  SERVICE_WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true)"
-  SERVICE_WAS_ENABLED="$(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || true)"
   TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t flux-install.XXXXXXXX)}"
   backup_path /usr/local/bin/flux-controller
   backup_path /etc/systemd/system/flux-controller.service
@@ -561,7 +649,6 @@ install_controller() {
   chown -R flux-controller:flux-controller /var/lib/flux-controller
   if [[ ${fresh_database} -eq 1 ]]; then
     install -m 0600 -o flux-controller -g flux-controller /dev/null /var/lib/flux-controller/.needs-owner-init
-    install -m 0600 -o flux-controller -g flux-controller /dev/null /var/lib/flux-controller/.needs-initial-plan
   fi
   install -d -m 0755 /opt/flux
   install -m 0755 "${RELEASE_BINARY}" /usr/local/bin/flux-controller
@@ -611,7 +698,7 @@ install_controller() {
       warn "管理员账号已存在，保留原密码"
     fi
   fi
-  if [[ -f /var/lib/flux-controller/.needs-initial-plan ]]; then
+  if [[ -n "${INITIAL_NODE_ID}" ]]; then
     if ! run_as_controller /usr/local/bin/flux-controller plan-status \
       --database /var/lib/flux-controller/flux.db \
       --plan-id "${PLAN_ID}" >/dev/null 2>&1; then
@@ -620,7 +707,6 @@ install_controller() {
         --node-id "${INITIAL_NODE_ID}" >/dev/null
       create_initial_plan
     fi
-    rm -f /var/lib/flux-controller/.needs-initial-plan
   fi
 
   systemctl daemon-reload
@@ -632,11 +718,29 @@ install_controller() {
   }
   COMMITTED=1
   log "Controller 安装完成"
-  printf '\n面板仅监听本机。请在电脑上建立 SSH 隧道：\n'
-  printf '  ssh -L 18080:127.0.0.1:8080 <服务器用户>@%s\n' "${PUBLIC_HOST}"
-  printf '然后打开：http://127.0.0.1:18080\n'
-  printf '需要在云防火墙放行：TCP 8443、9443；使用隧道转发时再放行 WireGuard UDP 端口。\n'
-  printf '第一台节点名称：%s\n' "${INITIAL_NODE_ID}"
+  if [[ "${MANAGEMENT_ACCESS}" == "ssh" ]]; then
+    printf '\n面板仅监听本机。请在电脑上建立 SSH 隧道：\n'
+    printf '  ssh -L 18080:127.0.0.1:8080 <服务器用户>@<Controller 主机>\n'
+    printf '然后打开：http://127.0.0.1:18080\n'
+  else
+    printf '\n面板仍仅监听本机；请让同机 HTTPS 反向代理转发到 127.0.0.1:8080，并剥离客户端伪造的转发头。\n'
+    printf '面板地址：%s\n' "${MANAGEMENT_URL}"
+  fi
+  if [[ -n "${PUBLIC_HOST}" ]]; then
+    printf 'Agent 接入地址已配置。需要在云防火墙放行：TCP 8443、9443；使用跨节点连接时再放行 WireGuard UDP 端口。\n'
+  else
+    printf '当前是 Controller-only 安装。需要接入 Agent 时，重新执行 Controller 安装并提供 --public-host；现有数据库和账号会保留。\n'
+  fi
+  if [[ -n "${INITIAL_NODE_ID}" ]]; then
+    printf '已预置第一台节点：%s\n' "${INITIAL_NODE_ID}"
+  else
+    printf '下一步：在面板“节点”页生成一次性安装命令，节点上线后完成节点配置，再创建线路。\n'
+  fi
+  printf '\n忘记 Owner 密码时，按以下离线流程恢复（会吊销该 Owner 的全部登录会话）：\n'
+  printf '  sudo systemctl stop flux-controller.service\n'
+  printf '  sudo install -m 0600 -o flux-controller -g flux-controller <新密码文件> /var/lib/flux-controller/.owner-recovery-password\n'
+  printf '  sudo -u flux-controller /usr/local/bin/flux-controller owner-reset-password --database /var/lib/flux-controller/flux.db --password-file /var/lib/flux-controller/.owner-recovery-password --yes\n'
+  printf '  sudo rm -f /var/lib/flux-controller/.owner-recovery-password && sudo systemctl start flux-controller.service\n'
 }
 
 install_agent() {
@@ -649,6 +753,9 @@ install_agent() {
     BUNDLE_BASE64="$(read_tty "粘贴面板生成的一次性接入码")"
   fi
   [[ "${BUNDLE_BASE64}" =~ ^[A-Za-z0-9_-]+={0,2}$ ]] || die "一次性接入码格式错误"
+	if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
+	  [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] || die "发行签名公钥格式错误"
+	fi
   if [[ -n "${PUBLIC_INTERFACE}" || ${ALLOW_TC_ROOT_REPLACE} -eq 1 ]]; then
     [[ -n "${PUBLIC_INTERFACE}" && ${ALLOW_TC_ROOT_REPLACE} -eq 1 ]] ||
       die "--public-interface 与 --allow-tc-root-replace 必须同时使用"
@@ -673,6 +780,9 @@ install_agent() {
   # enrollment leaves no incomplete local identity or state behind.
   backup_path /var/lib/flux-agent
   local -a arguments=(install --bundle-base64 "${BUNDLE_BASE64}")
+	if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
+	  arguments+=(--release-signing-public-key "${RELEASE_SIGNING_PUBLIC_KEY}")
+	fi
   if [[ ${ENABLE_FABRIC} -eq 1 ]]; then
     arguments+=(--enable-fabric)
   fi
@@ -699,11 +809,24 @@ install_agent() {
 
 doctor() {
   [[ "$(uname -s)" == "Linux" ]] || die "仅支持 Linux"
-  local failures=0 command service
+  local failures=0 command service component="${DOCTOR_COMPONENT}"
+  [[ -z "${component}" || "${component}" == "controller" || "${component}" == "agent" ]] ||
+    die "doctor 的 --component 只能是 controller 或 agent"
   printf 'Flux 环境检查\n'
   printf '  系统：%s %s\n' "$(uname -s)" "$(uname -r)"
   printf '  架构：%s\n' "$(uname -m)"
-  for command in systemctl ip nft tc conntrack sha256sum tar; do
+  local -a commands services
+  if [[ "${component}" == "controller" ]]; then
+    commands=(systemctl sha256sum tar)
+    services=(flux-controller.service)
+  elif [[ "${component}" == "agent" ]]; then
+    commands=(systemctl ip nft tc conntrack sha256sum tar)
+    services=(flux-agent.service)
+  else
+    commands=(systemctl ip nft tc conntrack sha256sum tar)
+    services=(flux-controller.service flux-agent.service)
+  fi
+  for command in "${commands[@]}"; do
     if command -v "${command}" >/dev/null 2>&1; then
       printf '  [正常] %s\n' "${command}"
     else
@@ -711,12 +834,14 @@ doctor() {
       failures=$((failures + 1))
     fi
   done
-  if [[ -r /proc/sys/net/ipv4/ip_forward && "$(< /proc/sys/net/ipv4/ip_forward)" == "1" ]]; then
-    printf '  [正常] IPv4 转发已开启\n'
-  else
-    printf '  [提醒] IPv4 转发未开启\n'
+  if [[ "${component}" != "controller" ]]; then
+    if [[ -r /proc/sys/net/ipv4/ip_forward && "$(< /proc/sys/net/ipv4/ip_forward)" == "1" ]]; then
+      printf '  [正常] IPv4 转发已开启\n'
+    else
+      printf '  [提醒] IPv4 转发未开启\n'
+    fi
   fi
-  for service in flux-controller.service flux-agent.service; do
+  for service in "${services[@]}"; do
     if systemctl list-unit-files "${service}" --no-legend 2>/dev/null | grep -q "${service}"; then
       printf '  [%s] %s\n' "$(systemctl is-active "${service}" 2>/dev/null || true)" "${service}"
     fi
@@ -741,13 +866,34 @@ verify_release() {
 }
 
 confirm_purge() {
-  [[ ${PURGE} -eq 1 ]] || return 0
-  if [[ ${ASSUME_YES} -eq 1 ]]; then
-    return 0
+	[[ ${PURGE} -eq 1 ]] || return 0
+	if [[ ${ASSUME_YES} -eq 1 ]]; then
+		return 0
   fi
   local answer
   answer="$(read_tty "将永久删除数据库或节点身份，输入 DELETE 确认")"
-  [[ "${answer}" == "DELETE" ]] || die "已取消"
+	[[ "${answer}" == "DELETE" ]] || die "已取消"
+}
+
+purge_managed_flux_nft_table() {
+  if ! command -v nft >/dev/null 2>&1; then
+    warn "未找到 nft；无法验证内核表归属"
+    return 1
+  fi
+  local table
+  if ! table="$(nft list table inet flux 2>/dev/null)"; then
+    return 0
+  fi
+  if ! grep -Eq 'counter[[:space:]]+flux_generation_[1-9][0-9]*' <<<"${table}" ||
+    ! grep -Eq 'counter[[:space:]]+flux_desired_[0-9a-f]{64}' <<<"${table}" ||
+    ! grep -Eq 'counter[[:space:]]+flux_program_[0-9a-f]{64}' <<<"${table}"; then
+    warn "检测到未标记为 Flux 管理的 inet flux 表，已拒绝删除"
+    return 1
+  fi
+  if ! nft delete table inet flux; then
+    warn "删除 Flux nftables 表失败"
+    return 1
+  fi
 }
 
 uninstall_flux() {
@@ -768,6 +914,17 @@ uninstall_flux() {
     fi
   else
     warn "停止 Agent 不会主动清空 last-known-good 转发；请先在面板移除转发并等待节点同步"
+    local agent_was_active
+    agent_was_active="$(systemctl is-active flux-agent.service 2>/dev/null || true)"
+    if [[ ${PURGE} -eq 1 ]]; then
+      systemctl stop flux-agent.service 2>/dev/null || true
+      if ! purge_managed_flux_nft_table; then
+        if [[ "${agent_was_active}" == "active" ]]; then
+          systemctl start flux-agent.service 2>/dev/null || true
+        fi
+        die "未能安全清理 Flux nftables 表，已取消卸载"
+      fi
+    fi
     systemctl disable --now flux-agent.service 2>/dev/null || true
     rm -f /etc/systemd/system/flux-agent.service /etc/systemd/system/flux-agent-maintenance.service /usr/local/bin/flux-agent
     if [[ ${PURGE} -eq 1 ]]; then

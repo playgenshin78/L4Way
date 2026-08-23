@@ -1,5 +1,5 @@
 import { ShieldX } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 
@@ -17,7 +17,7 @@ export function ForbiddenPage() {
         当前账号无权查看此页面。如需访问，请联系管理员调整权限。
       </p>
       <Button asChild variant="outline" className="mt-2">
-        <Link to="/overview">返回概览</Link>
+        <Link to="/">返回首页</Link>
       </Button>
     </div>
   );

@@ -1,6 +1,6 @@
-import { LogOut, Menu, Moon, Sun, UserRound } from "lucide-react";
+import { KeyRound, LogOut, Menu, Moon, Sun, UserRound } from "lucide-react";
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -90,6 +90,10 @@ export function Topbar({ account }: { account: Account }) {
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => navigate("/account")}>
+                <KeyRound aria-hidden />
+                账号
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={handleLogout} disabled={logout.isPending}>
                 <LogOut aria-hidden />
                 退出登录

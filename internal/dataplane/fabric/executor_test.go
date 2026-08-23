@@ -125,3 +125,15 @@ func TestCleanupDeletesOnlyOwnedRoutesRulesAndManagedLinks(t *testing.T) {
 		t.Fatal("cleanup attempted to delete a direct_l3 interface")
 	}
 }
+
+func TestOutputOnlyMissingAcceptsIPBatchBookkeepingForMissingResources(t *testing.T) {
+	if !outputOnlyMissing([]byte("RTNETLINK answers: No such process\nCommand failed -:1\n")) {
+		t.Fatal("missing route plus ip batch bookkeeping was rejected")
+	}
+	if outputOnlyMissing([]byte("RTNETLINK answers: Operation not permitted\nCommand failed -:1\n")) {
+		t.Fatal("non-missing kernel failure was accepted")
+	}
+	if outputOnlyMissing([]byte("Command failed -:1\n")) {
+		t.Fatal("bare ip batch bookkeeping was accepted")
+	}
+}

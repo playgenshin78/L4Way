@@ -9,6 +9,19 @@ import { loginAs, renderApp, resetTestState } from "@/test/utils";
 describe("节点协议拦截", () => {
   beforeEach(resetTestState);
 
+  it("节点列表支持分页，并返回完整的分页信息", async () => {
+    await loginAs("owner");
+
+    const firstPage = await listNodes({ page: 1, page_size: 2 });
+    const secondPage = await listNodes({ page: 2, page_size: 2 });
+
+    expect(firstPage).toMatchObject({ total: 4, page: 1, page_size: 2 });
+    expect(firstPage.items).toHaveLength(2);
+    expect(secondPage).toMatchObject({ total: 4, page: 2, page_size: 2 });
+    expect(secondPage.items).toHaveLength(2);
+    expect(secondPage.items[0]?.id).not.toBe(firstPage.items[0]?.id);
+  });
+
   it("仅管理员可见，并保存节点级开关", async () => {
     await loginAs("owner");
     const node = (await listNodes()).items.find((item) => item.id === "fra-01")!;
@@ -36,6 +49,6 @@ describe("节点协议拦截", () => {
 
 	  expect(screen.getByRole("button", { name: "在线升级 Agent" })).toBeEnabled();
 	  expect(screen.getByRole("button", { name: "卸载 Agent" })).toBeDisabled();
-	  expect(screen.getByText(/不再承载任何入口或隧道转发/)).toBeInTheDocument();
+	  expect(screen.getByText(/不再承载任何转发或线路/)).toBeInTheDocument();
   });
 });

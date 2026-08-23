@@ -55,7 +55,7 @@ export function TenantDetailSheet({
           <section>
             <h3 className="mb-2 text-sm font-medium text-foreground">权限与限额</h3>
             <p className="text-sm leading-6 text-muted-foreground">
-              节点权限、监听地址、端口范围、带宽、流量配额和目标网段集中在租户设置中管理。
+              线路决定入口节点、监听地址和端口范围；这里管理账号状态、协议、流量、带宽和目标地址限制。
             </p>
           </section>
 
@@ -67,7 +67,7 @@ export function TenantDetailSheet({
               管理租户设置
             </Button>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              节点、端口、带宽和目标范围将在完整设置页中编辑。
+              可用线路请在“线路”中分配，账号权限和密码在完整设置页中管理。
             </p>
           </section>
         </div>

@@ -101,6 +101,7 @@ func runInstall(args []string, stdout, stderr io.Writer) error {
 	enableFabric := flags.Bool("enable-fabric", false, "allow the installed Agent to manage node fabric")
 	publicInterface := flags.String("public-interface", "", "public interface for tc rate limiting")
 	allowTCRoot := flags.Bool("allow-tc-root-replace", false, "allow Flux to own the public interface root qdisc")
+	releaseSigningPublicKey := flags.String("release-signing-public-key", "", "base64 Ed25519 public key pinned for signed web upgrades")
 	timeout := flags.Duration("timeout", 20*time.Second, "enrollment request timeout")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -153,6 +154,11 @@ func runInstall(args []string, stdout, stderr io.Writer) error {
 	} else if !errors.Is(loadErr, os.ErrNotExist) {
 		return loadErr
 	}
+	if strings.TrimSpace(*releaseSigningPublicKey) != "" {
+		if err := maintenance.PinReleaseSigningPublicKey(*stateDirectory, *releaseSigningPublicKey); err != nil {
+			return fmt.Errorf("pin release signing key: %w", err)
+		}
+	}
 	if err := serviceinstall.InstallFiles(installConfig); err != nil {
 		return err
 	}
@@ -175,6 +181,7 @@ func runInstall(args []string, stdout, stderr io.Writer) error {
 	return writeJSON(stdout, map[string]any{
 		"installed": true, "enrolled": !alreadyEnrolled, "node_id": bundle.NodeID,
 		"controller": bundle.ControlAddress, "service": serviceinstall.ServiceName,
+		"release_signature_pinned": strings.TrimSpace(*releaseSigningPublicKey) != "",
 	})
 }
 

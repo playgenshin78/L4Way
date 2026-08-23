@@ -22,6 +22,7 @@ ExecStart=/usr/local/bin/flux-controller serve \
   --public-control-address=${FLUX_PUBLIC_CONTROL_ADDRESS} \
   --node-installer-url=${FLUX_NODE_INSTALLER_URL} \
   --node-release-url=${FLUX_NODE_RELEASE_URL} \
+  --node-release-signing-public-key=${FLUX_NODE_RELEASE_SIGNING_PUBLIC_KEY} \
   --management-address=127.0.0.1:8080 \
   --management-cookie-secure=${FLUX_MANAGEMENT_COOKIE_SECURE} \
   --management-session-ttl=${FLUX_MANAGEMENT_SESSION_TTL} \

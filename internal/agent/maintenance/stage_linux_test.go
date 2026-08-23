@@ -4,6 +4,8 @@ package maintenance
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -11,7 +13,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"flux.local/flux/internal/release"
 )
 
 func TestStageUpgradeDownloadsAndVerifiesRelease(t *testing.T) {
@@ -30,12 +35,22 @@ func TestStageUpgradeDownloadsAndVerifiesRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	outerChecksum := sha256.Sum256(archive)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature, err := release.SignChecksum(fmt.Sprintf("%x", outerChecksum), privateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
 		case "/release.tar.gz":
 			_, _ = writer.Write(archive)
 		case "/release.tar.gz.sha256":
 			_, _ = fmt.Fprintf(writer, "%x  release.tar.gz\n", outerChecksum)
+		case "/release.tar.gz.sha256.sig":
+			_, _ = writer.Write([]byte(signature))
 		default:
 			http.NotFound(writer, request)
 		}
@@ -48,6 +63,7 @@ func TestStageUpgradeDownloadsAndVerifiesRelease(t *testing.T) {
 		server.URL+"/release.tar.gz",
 		server.URL+"/release.tar.gz.sha256",
 		stateDirectory,
+		publicKey,
 		server.Client(),
 	)
 	if err != nil {
@@ -59,5 +75,35 @@ func TestStageUpgradeDownloadsAndVerifiesRelease(t *testing.T) {
 	}
 	if result.Version != "beta.download-test" {
 		t.Fatalf("version=%q", result.Version)
+	}
+}
+
+func TestStageUpgradeRejectsInvalidReleaseSignature(t *testing.T) {
+	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/release.tar.gz.sha256":
+			_, _ = fmt.Fprintln(writer, strings.Repeat("0", sha256.Size*2)+"  release.tar.gz")
+		case "/release.tar.gz.sha256.sig":
+			_, _ = fmt.Fprint(writer, "not-a-valid-signature")
+		default:
+			http.NotFound(writer, request)
+		}
+	}))
+	defer server.Close()
+
+	_, err = stageUpgrade(
+		context.Background(),
+		server.URL+"/release.tar.gz",
+		server.URL+"/release.tar.gz.sha256",
+		filepath.Join(t.TempDir(), "state"),
+		publicKey,
+		server.Client(),
+	)
+	if err == nil || !strings.Contains(err.Error(), "verify release signature") {
+		t.Fatalf("invalid signature was accepted: %v", err)
 	}
 }

@@ -295,6 +295,12 @@ func (p Plan) Validate() error {
 		if err := spec.ValidateIdentifier(name+".user_id", forward.UserID); err != nil {
 			issues = append(issues, err.Error())
 		}
+		if err := spec.ValidateIdentifier(name+".tunnel_id", forward.TunnelID); err != nil {
+			issues = append(issues, err.Error())
+		}
+		if forward.PathMode != spec.PathViaExit && forward.PathMode != spec.PathDirect {
+			issues = append(issues, name+".tunnel_id requires a supported path")
+		}
 		if _, exists := pools[forward.BackendPoolID]; !exists {
 			issues = append(issues, name+".backend_pool_id does not exist")
 		}

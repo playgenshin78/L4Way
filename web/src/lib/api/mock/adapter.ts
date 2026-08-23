@@ -10,6 +10,10 @@ import type {
   InstallCommand,
   InstallCommandRequest,
   LoginRequest,
+  ChangePasswordRequest,
+  FabricConnection,
+  FabricConnectionCreateInput,
+  NodeConfigurationUpdate,
   NodeStatus,
   Paginated,
   SessionPayload,
@@ -19,6 +23,8 @@ import type {
   TenantPolicyResponse,
   TenantPolicyUpdate,
   TenantUpdateInput,
+  Line,
+  LineInput,
   UsageSummary,
 } from "../types";
 import {
@@ -27,6 +33,7 @@ import {
   createSession,
   destroySession,
   forwards,
+  fabricConnections,
   getSession,
   idempotencyCache,
   issueInstallCommand,
@@ -34,6 +41,7 @@ import {
   nodes,
   tenantPolicies,
   tenants,
+  tunnels,
 } from "./db";
 
 /**
@@ -135,11 +143,12 @@ function ipInCidr(ip: string, cidr: string): boolean {
   return (ipN & mask) === (baseN & mask);
 }
 
-function mockResolvedTarget(value: string, allowedCidrs: string[]): string {
+function mockResolvedTarget(value: string): string {
   if (ipv4ToInt(value) !== null) return value;
-  const [base] = (allowedCidrs[0] ?? "").split("/");
-  return ipv4ToInt(base ?? "") === null ? "192.0.2.1" : (base as string);
+  return "192.0.2.1";
 }
+
+const protectedTargetCidrs = ["0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4"];
 
 /** 数据面变更：提升入口节点 desired generation，模拟 Agent 异步应用 */
 function bumpGeneration(nodeId: string): number {
@@ -217,6 +226,26 @@ route("GET", "/auth/me", "session", ({ account }) => {
   return ok(payload);
 });
 
+route("POST", "/auth/password", "session", ({ account, body }) => {
+  const input = (body ?? {}) as ChangePasswordRequest;
+  const stored = accounts.find((item) => item.id === account.id);
+  if (!stored || stored.password !== input.current_password) return err(401, "invalid_credentials", "当前密码错误");
+  if (!input.new_password || input.new_password.length < 12) return err(400, "invalid_password", "新密码至少需要 12 位");
+  stored.password = input.new_password;
+  addAudit({
+    actor: account.username,
+    actor_role: account.role,
+    action: "auth.password.change",
+    resource_type: "account",
+    resource_id: account.id,
+    result: "success",
+    source_ip: "127.0.0.1",
+    detail: {},
+  });
+  destroySession();
+  return new Response(null, { status: 204 });
+});
+
 /* --------------------------------- 租户 --------------------------------- */
 
 route("GET", "/tenants", "owner", ({ params }) => ok(paginate([...tenants], params)));
@@ -233,19 +262,21 @@ route("POST", "/tenants", "owner", ({ account, body, headers }) => {
   if (accounts.some((a) => a.username === input.username) || tenants.some((t) => t.username === input.username))
     return err(409, "name_conflict", "用户名已存在");
   if (!input.password || input.password.length < 12) return err(400, "validation_error", "初始密码至少 12 位");
-
   const tenant: Tenant = {
     id: `t-${input.username}`,
     username: input.username,
     display_name: input.display_name || input.username,
     status: "active",
     forwards_count: 0,
-    expires_at: input.policy?.allowed_target_cidrs ? null : null,
+    expires_at: null,
     created_at: new Date().toISOString(),
     resource_version: 1,
   };
   tenants.push(tenant);
-  tenantPolicies[tenant.id] = input.policy;
+  tenantPolicies[tenant.id] = {
+    ...input.policy,
+    traffic_quota_bytes: input.policy.traffic_quota_mode === "unlimited" ? null : input.policy.traffic_quota_bytes,
+  };
   accounts.push({
     id: `u-${input.username}`,
     username: input.username,
@@ -296,15 +327,34 @@ route("PATCH", "/tenants/:id", "owner", ({ account, body }, match) => {
   return ok(tenant);
 });
 
-route("GET", "/tenants/:id/policy", "session", ({ account }, match) => {
+route("POST", "/tenants/:id/password-reset", "owner", ({ account, body }, match) => {
   const tenant = tenants.find((t) => t.id === match.groups!.id);
   if (!tenant) return err(404, "not_found", "租户不存在");
-  if (account.role !== "owner" && account.tenant_id !== tenant.id)
-    return err(403, "forbidden", "无权查看其他租户的策略");
+  const password = (body as { password?: string } | null)?.password ?? "";
+  if (password.length < 12) return err(400, "invalid_password", "新密码至少需要 12 位");
+  const tenantAccount = accounts.find((item) => item.tenant_id === tenant.id && item.role === "tenant");
+  if (!tenantAccount) return err(404, "not_found", "租户账号不存在");
+  tenantAccount.password = password;
+  addAudit({
+    actor: account.username,
+    actor_role: account.role,
+    action: "tenant.password.reset",
+    resource_type: "tenant",
+    resource_id: tenant.id,
+    result: "success",
+    source_ip: "127.0.0.1",
+    detail: {},
+  });
+  return new Response(null, { status: 204 });
+});
+
+route("GET", "/tenants/:id/policy", "owner", (_ctx, match) => {
+  const tenant = tenants.find((t) => t.id === match.groups!.id);
+  if (!tenant) return err(404, "not_found", "租户不存在");
   const res: TenantPolicyResponse = {
     tenant_id: tenant.id,
     resource_version: tenant.resource_version,
-    policy: tenantPolicies[tenant.id],
+    policy: tenantPolicies[tenant.id]!,
   };
   return ok(res);
 });
@@ -315,7 +365,11 @@ route("PATCH", "/tenants/:id/policy", "owner", ({ account, body }, match) => {
   const input = (body ?? {}) as TenantPolicyUpdate;
   if (input.resource_version !== tenant.resource_version)
     return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
-  tenantPolicies[tenant.id] = { ...tenantPolicies[tenant.id], ...input.policy };
+  const nextPolicy = { ...tenantPolicies[tenant.id], ...input.policy };
+  if (nextPolicy.traffic_quota_mode === "unlimited") nextPolicy.traffic_quota_bytes = null;
+  if (nextPolicy.traffic_quota_mode !== "unlimited" && !nextPolicy.traffic_quota_bytes)
+    return err(400, "validation_error", "累计或每月额度需要填写流量数值");
+  tenantPolicies[tenant.id] = nextPolicy;
   tenant.resource_version += 1;
   addAudit({
     actor: account.username,
@@ -337,17 +391,9 @@ route("PATCH", "/tenants/:id/policy", "owner", ({ account, body }, match) => {
 
 /* --------------------------------- 节点 --------------------------------- */
 
-function visibleNodes(account: Account) {
-  if (account.role === "owner") return nodes;
-  const policy = account.tenant_id ? tenantPolicies[account.tenant_id] : null;
-  if (!policy) return [];
-  const allowed = new Set([...policy.allowed_ingress_nodes, ...policy.allowed_exit_nodes]);
-  return nodes.filter((n) => allowed.has(n.id) && n.status !== "revoked");
-}
-
-route("GET", "/nodes", "session", ({ account }) => {
-  const items = visibleNodes(account);
-  return ok({ items, total: items.length, page: 1, page_size: items.length });
+route("GET", "/nodes", "session", ({ account, params }) => {
+  if (account.role !== "owner") return err(403, "forbidden", "节点由管理员管理");
+  return ok(paginate(nodes, params));
 });
 
 route("POST", "/nodes/install-command", "owner", ({ account, body }) => {
@@ -373,7 +419,12 @@ route("POST", "/nodes/install-command", "owner", ({ account, body }) => {
       forwards_count: 0,
       protocol_blocks: { http: false, https: false, socks: false, tls: false },
       created_at: new Date().toISOString(),
-      resource_version: 1,
+      resource_version: 0,
+      configured: false,
+      enabled: true,
+      roles: [],
+      failure_domain: "",
+      capacity: { max_forwards: 0 },
     };
     nodes.push(node);
   } else if (node.status === "offline") {
@@ -418,11 +469,52 @@ route("DELETE", "/nodes/:id", "owner", ({ account }, match) => {
   return new Response(null, { status: 204 });
 });
 
+route("PATCH", "/nodes/:id/configuration", "owner", ({ account, body }, match) => {
+  const node = nodes.find((item) => item.id === match.groups!.id);
+  if (!node) return err(404, "not_found", "节点不存在");
+  if (node.status === "pending" || node.status === "offline" || node.status === "revoked")
+    return err(409, "node_not_online", "节点尚未在线；请先完成安装并等待节点出现在列表中");
+  const input = (body ?? {}) as Partial<NodeConfigurationUpdate>;
+  if (input.resource_version !== node.resource_version)
+    return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
+  if (!Array.isArray(input.roles) || input.roles.length === 0 || input.roles.some((role) => role !== "ingress" && role !== "exit"))
+    return err(400, "validation_error", "至少选择一个有效的节点角色");
+  if (!Array.isArray(input.listen_ips) || input.listen_ips.some((address) => !/^((25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(25[0-5]|2[0-4]\d|1?\d?\d)$/.test(address)))
+    return err(400, "validation_error", "可监听地址必须是 IPv4 地址");
+  if (input.roles.includes("ingress") && input.listen_ips.length === 0)
+    return err(400, "validation_error", "入口节点至少需要一个可监听的公网 IPv4 地址");
+  if (!input.capacity || !Number.isInteger(input.capacity.max_forwards) || input.capacity.max_forwards < 1)
+    return err(400, "validation_error", "最大转发数需要是大于 0 的整数");
+  if (!input.failure_domain || !/^[a-z0-9][a-z0-9._-]{0,119}$/i.test(input.failure_domain))
+    return err(400, "validation_error", "故障域格式无效");
+  node.enabled = input.enabled === true;
+  node.roles = [...new Set(input.roles)];
+  node.listen_ips = [...new Set(input.listen_ips)];
+  node.labels = Object.entries(input.labels ?? {}).map(([key, value]) => `${key}=${value}`).sort();
+  node.failure_domain = input.failure_domain;
+  node.capacity = { ...input.capacity };
+  node.configured = true;
+  if (node.status === "needs_configuration") node.status = "online";
+  node.resource_version += 1;
+  node.desired_generation += 1;
+  addAudit({
+    actor: account.username,
+    actor_role: account.role,
+    action: "node.configuration.update",
+    resource_type: "node",
+    resource_id: node.id,
+    result: "success",
+    source_ip: "127.0.0.1",
+    detail: { roles: node.roles, listen_ips: node.listen_ips },
+  });
+  return new Response(null, { status: 204 });
+});
+
 route("PATCH", "/nodes/:id/protocol-blocks", "owner", ({ account, body }, match) => {
   const node = nodes.find((item) => item.id === match.groups!.id);
   if (!node) return err(404, "not_found", "节点不存在");
-  if (node.status === "pending" || node.status === "revoked")
-    return err(409, "invalid_state", "节点完成接入后才能设置协议拦截");
+  if (!node.configured || node.status === "revoked")
+    return err(409, "invalid_state", "节点完成配置后才能设置协议拦截");
   const input = (body ?? {}) as { resource_version?: number; protocol_blocks?: Partial<typeof node.protocol_blocks> };
   if (input.resource_version !== node.resource_version)
     return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
@@ -448,7 +540,7 @@ route("PATCH", "/nodes/:id/protocol-blocks", "owner", ({ account, body }, match)
 route("POST", "/nodes/:id/upgrade", "owner", ({ account }, match) => {
   const node = nodes.find((item) => item.id === match.groups!.id);
   if (!node) return err(404, "not_found", "节点不存在");
-  if (node.status !== "online") return err(409, "node_offline", "节点当前离线，无法执行操作");
+  if (node.status !== "online" && node.status !== "needs_configuration") return err(409, "node_offline", "节点当前离线，无法执行操作");
   node.agent_version = "beta.latest";
   node.last_seen_at = new Date().toISOString();
   addAudit({
@@ -464,12 +556,37 @@ route("POST", "/nodes/:id/upgrade", "owner", ({ account }, match) => {
   return ok({ node_id: node.id, status: "restarting", message: "新版 Agent 已校验并安装，节点正在重启" }, 202);
 });
 
+route("POST", "/nodes/:id/revoke", "owner", ({ account }, match) => {
+  const node = nodes.find((item) => item.id === match.groups!.id);
+  if (!node) return err(404, "not_found", "节点不存在");
+  if (node.status === "revoked") return err(409, "node_revoked", "该节点身份已经吊销");
+  if (forwards.some((forward) => forward.ingress_node_id === node.id || forward.exit_node_id === node.id))
+    return err(409, "node_in_use", "请先迁移或删除这个节点承载的全部转发");
+  if (tunnels.some((tunnel) => tunnel.ingress_node_id === node.id || tunnel.exit_node_id === node.id))
+    return err(409, "node_in_use", "请先删除或修改使用此节点的线路");
+  node.status = "revoked";
+  node.last_seen_at = null;
+  addAudit({
+    actor: account.username,
+    actor_role: account.role,
+    action: "node.revoke",
+    resource_type: "node",
+    resource_id: node.id,
+    result: "success",
+    source_ip: "127.0.0.1",
+    detail: { identity_revoked: true, remote_cleanup: false },
+  });
+  return new Response(null, { status: 204 });
+});
+
 route("POST", "/nodes/:id/uninstall", "owner", ({ account }, match) => {
   const node = nodes.find((item) => item.id === match.groups!.id);
   if (!node) return err(404, "not_found", "节点不存在");
-  if (node.status !== "online") return err(409, "node_offline", "节点当前离线，无法执行操作");
+  if (node.status !== "online" && node.status !== "needs_configuration") return err(409, "node_offline", "节点当前离线，无法执行操作");
   if (forwards.some((forward) => forward.ingress_node_id === node.id || forward.exit_node_id === node.id))
     return err(409, "node_in_use", "请先迁移或删除这个节点承载的全部转发");
+  if (tunnels.some((tunnel) => tunnel.ingress_node_id === node.id || tunnel.exit_node_id === node.id))
+	return err(409, "node_in_use", "请先删除或修改使用此节点的线路");
   if (node.desired_generation !== node.applied_generation)
     return err(409, "node_not_synced", "节点配置尚未同步完成，暂时不能卸载");
   node.status = "revoked";
@@ -487,11 +604,205 @@ route("POST", "/nodes/:id/uninstall", "owner", ({ account }, match) => {
   return ok({ node_id: node.id, status: "uninstalled", message: "Agent 已卸载，节点身份已吊销" }, 202);
 });
 
+/* ------------------------------- 节点连接 ------------------------------- */
+
+function fabricVersion() {
+  return fabricConnections.reduce((latest, connection) => Math.max(latest, connection.resource_version), 1);
+}
+
+function connectedNodes(firstNodeID: string, secondNodeID: string) {
+  return fabricConnections.some(
+    (connection) =>
+      (connection.first_node_id === firstNodeID && connection.second_node_id === secondNodeID) ||
+      (connection.first_node_id === secondNodeID && connection.second_node_id === firstNodeID),
+  );
+}
+
+function validFabricEndpoint(value: string) {
+  const match = value.match(/^((?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}):(\d{1,5})$/);
+  return Boolean(match && Number(match[2]) >= 1 && Number(match[2]) <= 65535);
+}
+
+function validFabricCIDR(value: string) {
+  const [address, prefix] = value.split("/");
+  return prefix === "31" && ipv4ToInt(address ?? "") !== null;
+}
+
+function bumpFabricNodes(...nodeIDs: string[]) {
+  for (const nodeID of nodeIDs) {
+    const node = nodes.find((item) => item.id === nodeID);
+    if (!node) continue;
+    node.desired_generation += 1;
+    node.resource_version += 1;
+  }
+}
+
+route("GET", "/fabric-links", "owner", () => ok({ items: fabricConnections.map((connection) => ({ ...connection })) }));
+
+route("POST", "/fabric-links", "owner", ({ account, body }) => {
+  const input = (body ?? {}) as FabricConnectionCreateInput;
+  if (input.resource_version !== fabricVersion()) return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
+  if (!input.first_node_id || !input.second_node_id || input.first_node_id === input.second_node_id)
+    return err(400, "validation_error", "请选择两台不同的已配置节点");
+  const first = nodes.find((item) => item.id === input.first_node_id);
+  const second = nodes.find((item) => item.id === input.second_node_id);
+  if (!first || !second || !first.configured || !second.configured || first.status !== "online" || second.status !== "online" || !first.enabled || !second.enabled)
+    return err(409, "node_not_online", "两个节点都必须在线、已配置且启用");
+  if (connectedNodes(first.id, second.id)) return err(409, "fabric_connection_exists", "这两台节点已经建立连接");
+  if (!validFabricEndpoint(input.first_endpoint) || !validFabricEndpoint(input.second_endpoint))
+    return err(400, "validation_error", "公网端点格式应为 IPv4:端口");
+  if (!validFabricCIDR(input.link_cidr)) return err(400, "validation_error", "连接私网必须是 IPv4 /31，例如 10.250.0.0/31");
+  if (!Number.isInteger(input.first_listen_port) || !Number.isInteger(input.second_listen_port) || input.first_listen_port < 1 || input.second_listen_port < 1)
+    return err(400, "validation_error", "WireGuard 监听端口必须是 1–65535");
+  if ((input.mtu ?? 1420) < 1280 || (input.mtu ?? 1420) > 9000) return err(400, "validation_error", "MTU 必须是 1280–9000");
+  const nextVersion = fabricVersion() + 1;
+  const connection: FabricConnection = {
+    id: `fabric-${Date.now().toString(36)}`,
+    first_node_id: first.id,
+    second_node_id: second.id,
+    transport: "wireguard",
+    link_cidr: input.link_cidr,
+    mtu: input.mtu ?? 1420,
+    persistent_keepalive_seconds: input.persistent_keepalive_seconds ?? 25,
+    managed: true,
+    resource_version: nextVersion,
+  };
+  fabricConnections.push(connection);
+  bumpFabricNodes(first.id, second.id);
+  addAudit({ actor: account.username, actor_role: account.role, action: "fabric.connection.create", resource_type: "fabric_connection", resource_id: connection.id, result: "success", source_ip: "127.0.0.1", detail: { first_node_id: first.id, second_node_id: second.id } });
+  return ok(connection, 201);
+});
+
+route("DELETE", "/fabric-links/:id", "owner", ({ account, params }, match) => {
+  const index = fabricConnections.findIndex((connection) => connection.id === match.groups!.id);
+  if (index < 0) return err(404, "not_found", "节点连接不存在");
+  const connection = fabricConnections[index];
+  if (!connection) return err(404, "not_found", "节点连接不存在");
+  if (Number(params.get("resource_version")) !== connection.resource_version)
+    return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
+  if (tunnels.some((line) => line.type === "relay" && ((line.ingress_node_id === connection.first_node_id && line.exit_node_id === connection.second_node_id) || (line.ingress_node_id === connection.second_node_id && line.exit_node_id === connection.first_node_id))))
+    return err(409, "fabric_connection_in_use", "仍有中转线路使用这条节点连接；请先删除或改为其他路径");
+  fabricConnections.splice(index, 1);
+  bumpFabricNodes(connection.first_node_id, connection.second_node_id);
+  addAudit({ actor: account.username, actor_role: account.role, action: "fabric.connection.delete", resource_type: "fabric_connection", resource_id: connection.id, result: "success", source_ip: "127.0.0.1", detail: { first_node_id: connection.first_node_id, second_node_id: connection.second_node_id } });
+  return new Response(null, { status: 204 });
+});
+
+/* ---------------------------------- 线路 --------------------------------- */
+
+function viewLine(line: Line, account: Account): Line {
+	if (account.role === "owner") return { ...line, tenant_ids: [...(line.tenant_ids ?? [])] };
+	const {
+		type: _type,
+		ingress_node_id: _ingress,
+		exit_node_id: _exit,
+		listen_address: _listenAddress,
+		port_start: _portStart,
+		port_end: _portEnd,
+		tenant_ids: _tenantIDs,
+		...safe
+	} = line;
+	return safe as Line;
+}
+
+function validateLineInput(input: LineInput): string | null {
+	if (!input.name?.trim()) return "请输入线路名称";
+	if (input.type !== "direct" && input.type !== "relay") return "请选择线路类型";
+	if (!Number.isInteger(input.port_start) || !Number.isInteger(input.port_end) || input.port_start < 1 || input.port_end > 65535 || input.port_start > input.port_end) return "自动端口范围不合法";
+	if (!input.ingress_node_id) return "请选择入口节点";
+	if (input.type === "relay" && (!input.exit_node_id || input.ingress_node_id === input.exit_node_id)) return "中转线路需要选择不同的出口节点";
+	const ingress = nodes.find((node) => node.id === input.ingress_node_id);
+	const exit = input.exit_node_id ? nodes.find((node) => node.id === input.exit_node_id) : null;
+	if (!ingress || input.type === "relay" && !exit) return "所选节点不存在";
+	if (input.type === "relay" && !connectedNodes(input.ingress_node_id, input.exit_node_id ?? "")) return "入口和出口节点尚未建立连接，请先在节点页完成 WireGuard 连接配置";
+	if (!ingress.listen_ips.includes(input.listen_address)) return "入口 IP 不属于所选入口节点";
+	if (!input.tenant_ids.every((id) => tenants.some((tenant) => tenant.id === id))) return "包含不存在的租户";
+	return null;
+}
+
+function lineImmutableChanged(line: Line, input: LineInput) {
+	return line.type !== input.type || line.ingress_node_id !== input.ingress_node_id || (line.exit_node_id ?? "") !== (input.exit_node_id ?? "") || line.listen_address !== input.listen_address || line.port_start !== input.port_start || line.port_end !== input.port_end;
+}
+
+function lineList(account: Account) {
+	const items = account.role === "owner" ? tunnels : tunnels.filter((line) => line.allow_new_forwards && line.tenant_ids?.includes(account.tenant_id ?? ""));
+	return ok({ items: items.map((line) => viewLine(line, account)) });
+}
+
+function lineGet(account: Account, id: string) {
+	const line = tunnels.find((item) => item.id === id);
+	if (!line) return err(404, "not_found", "线路不存在");
+	if (account.role !== "owner" && (!line.allow_new_forwards || !line.tenant_ids?.includes(account.tenant_id ?? ""))) return err(404, "not_found", "线路不存在或无权访问");
+	return ok(viewLine(line, account));
+}
+
+function lineCreate(account: Account, body: unknown) {
+	const input = (body ?? {}) as LineInput;
+	const validation = validateLineInput(input);
+	if (validation) return err(400, "validation_error", validation);
+	const now = new Date().toISOString();
+	const line: Line = { id: `line-${Date.now().toString(36)}`, name: input.name.trim(), type: input.type, ingress_node_id: input.ingress_node_id, exit_node_id: input.type === "relay" ? input.exit_node_id : undefined, listen_address: input.listen_address, port_start: input.port_start, port_end: input.port_end, allow_new_forwards: input.allow_new_forwards !== false, tenant_ids: [...new Set(input.tenant_ids)], resource_version: 1, created_at: now, updated_at: now };
+	tunnels.unshift(line);
+	addAudit({ actor: account.username, actor_role: account.role, action: "line.create", resource_type: "line", resource_id: line.id, result: "success", source_ip: "127.0.0.1", detail: {} });
+	return ok(viewLine(line, account), 201);
+}
+
+function lineUpdate(account: Account, id: string, body: unknown) {
+	const line = tunnels.find((item) => item.id === id);
+	if (!line) return err(404, "not_found", "线路不存在");
+	const input = (body ?? {}) as LineInput;
+	if (input.resource_version !== line.resource_version) return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
+	const validation = validateLineInput(input);
+	if (validation) return err(400, "validation_error", validation);
+	if (line.type !== input.type) return err(400, "validation_error", "线路类型创建后不能修改；如需更换类型，请新建一条线路");
+	const used = forwards.some((forward) => forward.line_id === line.id);
+	if (used && lineImmutableChanged(line, input)) return err(409, "line_in_use", "这条线路已有转发在使用；不能修改类型、节点、入口 IP 或端口范围");
+	const removed = (line.tenant_ids ?? []).filter((tenantID) => !input.tenant_ids.includes(tenantID));
+	for (const forward of forwards) {
+		if (forward.line_id === line.id && removed.includes(forward.tenant_id) && forward.status !== "force_deleting") {
+			forward.status = "paused";
+			forward.enabled = false;
+			forward.resource_version += 1;
+		}
+	}
+	Object.assign(line, { name: input.name.trim(), type: input.type, ingress_node_id: input.ingress_node_id, exit_node_id: input.type === "relay" ? input.exit_node_id : undefined, listen_address: input.listen_address, port_start: input.port_start, port_end: input.port_end, allow_new_forwards: input.allow_new_forwards !== false, tenant_ids: [...new Set(input.tenant_ids)], updated_at: new Date().toISOString(), resource_version: line.resource_version + 1 });
+	addAudit({ actor: account.username, actor_role: account.role, action: "line.update", resource_type: "line", resource_id: line.id, result: "success", source_ip: "127.0.0.1", detail: {} });
+	return ok(viewLine(line, account));
+}
+
+function lineDelete(account: Account, id: string, params: URLSearchParams) {
+	const index = tunnels.findIndex((item) => item.id === id);
+	if (index < 0) return err(404, "not_found", "线路不存在");
+	const line = tunnels[index];
+	if (Number(params.get("resource_version")) !== line.resource_version) return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
+	if (forwards.some((forward) => forward.line_id === line.id)) return err(409, "line_in_use", "请先删除使用这条线路的转发");
+	tunnels.splice(index, 1);
+	addAudit({ actor: account.username, actor_role: account.role, action: "line.delete", resource_type: "line", resource_id: line.id, result: "success", source_ip: "127.0.0.1", detail: {} });
+	return new Response(null, { status: 204 });
+}
+
+for (const base of ["/lines"]) {
+	route("GET", base, "session", ({ account }) => lineList(account));
+	route("GET", `${base}/:id`, "session", ({ account }, match) => lineGet(account, match.groups!.id));
+	route("POST", base, "owner", ({ account, body }) => lineCreate(account, body));
+	route("PATCH", `${base}/:id`, "owner", ({ account, body }, match) => lineUpdate(account, match.groups!.id, body));
+	route("DELETE", `${base}/:id`, "owner", ({ account, params }, match) => lineDelete(account, match.groups!.id, params));
+}
+
 /* --------------------------------- 转发 --------------------------------- */
 
 function visibleForwards(account: Account): Forward[] {
   const all = account.role === "owner" ? forwards : forwards.filter((f) => f.tenant_id === account.tenant_id);
   return [...all].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+function viewForward(forward: Forward, account: Account): Forward {
+  if (account.role === "owner") return forward;
+	// 连接地址必须让租户看见；内部节点和出口拓扑不需要也不应下发。
+	const { path_mode: _pathMode, ingress_node_id: _ingressID, ingress_node_name: _ingressName, exit_node_id: _exitID, exit_node_name: _exitName, ...safe } = forward;
+	return {
+		...safe,
+	} as Forward;
 }
 
 route("GET", "/forwards", "session", ({ account, params }) => {
@@ -515,7 +826,7 @@ route("GET", "/forwards", "session", ({ account, params }) => {
   }
   if (q.status) items = items.filter((f) => f.status === q.status);
   if (q.protocol) items = items.filter((f) => f.protocols.includes(q.protocol as Forward["protocols"][number]));
-  return ok(paginate(items, params));
+  return ok(paginate(items.map((forward) => viewForward(forward, account)), params));
 });
 
 function findForwardForUser(account: Account, id: string): Forward | null {
@@ -542,52 +853,71 @@ route("POST", "/forwards/:id/tcp-check", "session", ({ account }, match) => {
     source_ip: "127.0.0.1",
     detail: { reachable: true, latency_ms: 12.4, execution_node_id: executionNodeId },
   });
-  return ok({
+  const response: Record<string, unknown> = {
     forward_id: forward.id,
     reachable: true,
     latency_ms: 12.4,
     checked_at: new Date().toISOString(),
-    execution_node_id: executionNodeId,
     message: "",
-  });
+  };
+  if (account.role === "owner") response.execution_node_id = executionNodeId;
+  return ok(response);
 });
 
 route("GET", "/forwards/:id", "session", ({ account }, match) => {
   const f = findForwardForUser(account, match.groups!.id);
   if (!f) return err(404, "not_found", "转发不存在或无权访问");
-  return ok(f);
+  return ok(viewForward(f, account));
 });
 
-/** 租户策略校验，返回错误消息或 null */
-function checkPolicy(account: Account, tenantId: string, input: ForwardCreateInput): string | null {
-  if (account.role === "owner") return null;
-  const p = tenantPolicies[tenantId];
-  if (!p) return "当前账号没有关联租户策略";
-  const current = forwards.filter((f) => f.tenant_id === tenantId).length;
-  if (current >= p.max_forwards) return `已达到转发数量上限（${p.max_forwards} 条），请联系管理员`;
-  const badProto = input.protocols.filter((x) => !p.allowed_protocols.includes(x));
-  if (badProto.length > 0) return `协议 ${badProto.join("/").toUpperCase()} 未在你的许可范围内`;
-  if (!p.allowed_ingress_nodes.includes(input.ingress_node_id)) return "所选入口节点未分配给你";
-  if (input.path_mode === "via_exit") {
-    if (!p.allow_via_exit) return "你的账号未开通隧道转发";
-    if (!input.exit_node_id || !p.allowed_exit_nodes.includes(input.exit_node_id)) return "所选出口节点未分配给你";
-  }
-  if (!p.allowed_listen_ips.includes(input.listen.address)) return "所选监听地址未分配给你";
-  const inRange = p.allowed_port_ranges.some((r) => input.listen.port >= r.start && input.listen.port <= r.end);
-  if (!inRange) return "监听端口不在分配给你的端口范围内";
-  const resolvedTarget = mockResolvedTarget(input.target.address, p.allowed_target_cidrs);
-  if (p.denied_target_cidrs.some((c) => ipInCidr(resolvedTarget, c)))
-    return `目标地址 ${input.target.address} 位于禁止网段内`;
-  if (!p.allowed_target_cidrs.some((c) => ipInCidr(resolvedTarget, c)))
-    return `目标地址 ${input.target.address} 不在允许的目标网段内`;
-  if (input.rate_limit !== null) {
-    const cap = Math.min(p.ingress_rate_limit_bps ?? Infinity, p.egress_rate_limit_bps ?? Infinity);
-    if (input.rate_limit > cap) return `限速不能超过你的带宽上限（${Math.round(cap / 1_000_000)} Mbps）`;
-  }
-  const tenant = tenants.find((t) => t.id === tenantId);
-  if (input.expires_at && tenant?.expires_at && input.expires_at > tenant.expires_at)
-    return "转发到期时间不能晚于你的账号到期时间";
-  return null;
+/** 租户策略只限制协议、目标、配额和数量；线路决定节点与入口。 */
+function checkPolicy(account: Account, tenantId: string, input: ForwardCreateInput, currentForwardCount?: number): string | null {
+	if (account.role === "owner" && tenantId === "owner") return null;
+	const policy = tenantPolicies[tenantId];
+	if (!policy) return "当前账号没有关联租户策略";
+	const current = currentForwardCount ?? forwards.filter((forward) => forward.tenant_id === tenantId).length;
+	if (policy.max_forwards > 0 && current >= policy.max_forwards) return `已达到转发数量上限（${policy.max_forwards} 条），请联系管理员`;
+	const badProtocols = input.protocols.filter((protocol) => !policy.allowed_protocols.includes(protocol));
+	if (badProtocols.length) return `协议 ${badProtocols.join("/").toUpperCase()} 未在你的许可范围内`;
+	const resolvedTarget = mockResolvedTarget(input.target.address);
+	if (protectedTargetCidrs.some((cidr) => ipInCidr(resolvedTarget, cidr))) return `目标地址 ${input.target.address} 位于系统保护网段内`;
+	if (!policy.allow_private_targets && ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"].some((cidr) => ipInCidr(resolvedTarget, cidr))) {
+		return `当前账号未获准访问内网目标 ${input.target.address}`;
+	}
+	if (policy.denied_target_cidrs.some((cidr) => ipInCidr(resolvedTarget, cidr))) return `目标地址 ${input.target.address} 位于禁止网段内`;
+	if (input.rate_limit != null) {
+		const caps = [policy.ingress_rate_limit_bps, policy.egress_rate_limit_bps].filter((value): value is number => typeof value === "number" && value > 0);
+		const cap = caps.length ? Math.min(...caps) : Infinity;
+		if (input.rate_limit > cap) return `限速不能超过你的带宽上限（${Math.round(cap / 1_000_000)} Mbps）`;
+	}
+	const policyQuota = policy.traffic_quota_bytes ?? 0;
+	if (input.traffic_quota_bytes != null && policyQuota > 0 && input.traffic_quota_bytes > policyQuota)
+		return "流量配额不能超过你的账号上限";
+	const tenant = tenants.find((item) => item.id === tenantId);
+	if (input.expires_at && tenant?.expires_at && input.expires_at > tenant.expires_at) return "转发到期时间不能晚于你的账号到期时间";
+	return null;
+}
+
+function resolveLineForwardInput(account: Account, tenantId: string, input: ForwardCreateInput): { input: ForwardCreateInput; line: Line | null; error: string | null; errorCode?: string } {
+	if (!input.line_id) return { input, line: null, error: "请选择线路" };
+	const line = tunnels.find((item) => item.id === input.line_id);
+	if (!line || !line.allow_new_forwards) return { input, line: null, error: "所选线路暂不允许创建新转发，请选择其他线路" };
+	if (tenantId !== "owner" && !line.tenant_ids?.includes(tenantId)) return { input, line: null, error: "这条线路未分配给当前租户，请选择其他线路" };
+	const listenAddress = line.listen_address;
+	const portStart = line.port_start;
+	const portEnd = line.port_end;
+	if (!listenAddress || portStart === undefined || portEnd === undefined) return { input, line: null, error: "线路配置不完整，请联系管理员检查线路" };
+	const requestedPort = input.listen.port;
+	let port = requestedPort;
+	if (input.auto_port || port === 0) {
+		port = 0;
+		for (let candidate = portStart; candidate <= portEnd; candidate += 1) {
+			if (!forwards.some((forward) => forward.listen.address === listenAddress && forward.listen.port === candidate && forward.status !== "force_deleting")) { port = candidate; break; }
+		}
+		if (port === 0) return { input, line: null, error: "线路端口池已耗尽", errorCode: "line_port_pool_exhausted" };
+	}
+	if (port < portStart || port > portEnd) return { input, line: null, error: "指定端口不在这条线路的自动端口范围内" };
+	return { input: { ...input, line_id: line.id, listen: { address: listenAddress, port } }, line, error: null };
 }
 
 route("POST", "/forwards", "session", ({ account, body, headers }) => {
@@ -597,24 +927,40 @@ route("POST", "/forwards", "session", ({ account, body, headers }) => {
     const cached = idempotencyCache.get(idem)!;
     return ok(cached.body, cached.status);
   }
-  const input = (body ?? {}) as ForwardCreateInput;
-  if (!Array.isArray(input.protocols) || input.protocols.length === 0)
+  const requested = (body ?? {}) as ForwardCreateInput;
+  if (!Array.isArray(requested.protocols) || requested.protocols.length === 0)
     return err(400, "validation_error", "至少选择一种协议");
 
-  const tenantId = account.role === "owner" ? (input.tenant_id || "owner") : account.tenant_id;
+  const tenantId = account.role === "owner" ? (requested.tenant_id || "owner") : account.tenant_id;
   const tenant = tenants.find((t) => t.id === tenantId);
   const ownerForward = account.role === "owner" && tenantId === "owner";
   if (!tenant && !ownerForward)
     return err(400, "validation_error", account.role === "owner" ? "请选择归属" : "当前账号没有关联租户");
+	if (account.role !== "owner" && (requested.rate_limit != null || requested.traffic_quota_bytes != null || requested.expires_at != null))
+		return err(403, "forbidden", "限速、流量配额和到期时间由管理员管理");
+	if (account.role !== "owner" && (requested.listen?.port ?? 0) !== 0)
+		return err(403, "forbidden_field", "监听端口由系统自动分配");
+
+	const lineResolution = resolveLineForwardInput(account, tenantId ?? "", requested);
+	if (lineResolution.errorCode === "line_port_pool_exhausted") {
+		return err(
+			409,
+			"line_port_pool_exhausted",
+			account.role === "owner" ? "该线路端口池已耗尽，请扩大端口范围" : "当前线路没有可用端口，请联系管理员",
+		);
+	}
+	if (lineResolution.error) return err(403, "line_required", lineResolution.error);
+	const input = lineResolution.input;
 
   const policyError = checkPolicy(account, tenantId ?? "", input);
   if (policyError) return err(403, "policy_violation", policyError);
 
-  const node = nodes.find((n) => n.id === input.ingress_node_id);
-  if (!node) return err(400, "validation_error", "入口节点不存在");
-  if (!node.listen_ips.includes(input.listen.address)) return err(400, "validation_error", "该监听地址不属于所选节点");
-  const exit = input.exit_node_id ? nodes.find((n) => n.id === input.exit_node_id) : null;
-  if (input.path_mode === "via_exit" && !exit) return err(400, "validation_error", "隧道转发需要选择出口节点");
+	const line = lineResolution.line!;
+	const node = nodes.find((n) => n.id === line.ingress_node_id);
+	if (!node) return err(400, "validation_error", "入口节点不存在");
+	if (!node.listen_ips.includes(input.listen.address)) return err(400, "validation_error", "该监听地址不属于所选节点");
+	const exit = line.type === "relay" ? nodes.find((n) => n.id === line.exit_node_id) : null;
+	if (line.type === "relay" && !exit) return err(400, "validation_error", "中转线路缺少出口节点，请联系管理员检查线路设置");
 
   const conflict = forwards.some(
     (f) =>
@@ -630,14 +976,16 @@ route("POST", "/forwards", "session", ({ account, body, headers }) => {
     id: `fw-${Date.now().toString(36)}`,
     tenant_id: tenantId ?? "",
     tenant_name: ownerForward ? "管理员自用" : tenant!.display_name,
+		line_id: line.id,
+		line_name: line.name,
+		path_mode: line.type === "relay" ? "via_exit" : "direct",
+		ingress_node_id: line.ingress_node_id!,
+		ingress_node_name: line.ingress_node_id!,
+		exit_node_id: line.type === "relay" ? line.exit_node_id ?? null : null,
+		exit_node_name: line.type === "relay" ? line.exit_node_id ?? null : null,
     protocols: input.protocols,
     listen: input.listen,
     target: input.target,
-    path_mode: input.path_mode,
-    ingress_node_id: node.id,
-    ingress_node_name: node.id,
-    exit_node_id: exit?.id ?? null,
-    exit_node_name: exit?.id ?? null,
     status: input.enabled === false ? "paused" : "active",
     enabled: input.enabled !== false,
     rate_limit: input.rate_limit ?? null,
@@ -662,8 +1010,9 @@ route("POST", "/forwards", "session", ({ account, body, headers }) => {
     source_ip: "127.0.0.1",
     detail: { listen: `${created.listen.address}:${created.listen.port}`, protocols: created.protocols },
   });
-  if (idem) idempotencyCache.set(idem, { status: 201, body: created });
-  return ok(created, 201);
+  const response = viewForward(created, account);
+  if (idem) idempotencyCache.set(idem, { status: 201, body: response });
+  return ok(response, 201);
 });
 
 route("PATCH", "/forwards/:id", "session", ({ account, body }, match) => {
@@ -686,41 +1035,41 @@ route("PATCH", "/forwards/:id", "session", ({ account, body }, match) => {
     if (!input.enabled && f.status === "paused") return err(409, "invalid_state", "转发已处于暂停状态");
     f.enabled = input.enabled;
     f.status = input.enabled ? "active" : "paused";
-  } else {
-    // 配置修改走策略校验（租户）
-    if (account.role !== "owner") {
-      const merged: ForwardCreateInput = {
-        protocols: input.protocols ?? f.protocols,
-        listen: input.listen ?? f.listen,
-        target: input.target ?? f.target,
-        path_mode: f.path_mode,
-        ingress_node_id: f.ingress_node_id,
-        exit_node_id: f.exit_node_id,
-        rate_limit: input.rate_limit !== undefined ? input.rate_limit : f.rate_limit,
-        traffic_quota_bytes: null,
-        expires_at: input.expires_at !== undefined ? input.expires_at : f.expires_at,
-        enabled: f.enabled,
-      };
-      const policyError = checkPolicy(account, f.tenant_id, merged);
-      if (policyError) return err(403, "policy_violation", policyError);
-    }
-    if (input.listen) {
-      const conflict = forwards.some(
-        (x) =>
-          x.id !== f.id &&
-          x.ingress_node_id === f.ingress_node_id &&
-          x.listen.address === input.listen!.address &&
-          x.listen.port === input.listen!.port,
-      );
-      if (conflict) return err(409, "listen_conflict", "该监听地址与端口已被占用");
-    }
-    const { resource_version: _rv, enabled: _en, ...patch } = input;
-    Object.assign(f, patch);
-  }
+	} else {
+		if (input.listen && (input.listen.address !== f.listen.address || input.listen.port !== f.listen.port))
+			return err(400, "line_locked", "监听地址由线路决定，无法修改");
+		const tenantEditing = account.role !== "owner";
+		if (tenantEditing && (input.rate_limit !== undefined || input.traffic_quota_bytes !== undefined || input.expires_at !== undefined))
+			return err(403, "forbidden", "限速、流量配额和到期时间由管理员管理");
+		const merged: ForwardCreateInput = {
+			protocols: input.protocols ?? f.protocols,
+			listen: f.listen,
+			target: input.target ?? f.target,
+			rate_limit: tenantEditing ? f.rate_limit : input.rate_limit !== undefined ? input.rate_limit : f.rate_limit,
+			traffic_quota_bytes: tenantEditing ? f.traffic_quota_bytes : input.traffic_quota_bytes !== undefined ? input.traffic_quota_bytes : f.traffic_quota_bytes,
+			expires_at: tenantEditing ? f.expires_at : input.expires_at !== undefined ? input.expires_at : f.expires_at,
+			enabled: input.enabled ?? f.enabled,
+			line_id: f.line_id,
+		};
+		if (tenantEditing) {
+			const currentCount = Math.max(0, forwards.filter((forward) => forward.tenant_id === f.tenant_id).length - 1);
+			const policyError = checkPolicy(account, f.tenant_id, merged, currentCount);
+			if (policyError) return err(403, "policy_violation", policyError);
+		}
+		if (input.protocols !== undefined) f.protocols = input.protocols;
+		if (input.target !== undefined) f.target = input.target;
+		if (!tenantEditing && input.rate_limit !== undefined) f.rate_limit = input.rate_limit;
+		if (!tenantEditing && input.traffic_quota_bytes !== undefined) f.traffic_quota_bytes = input.traffic_quota_bytes;
+		if (!tenantEditing && input.expires_at !== undefined) f.expires_at = input.expires_at;
+		if (input.enabled !== undefined) {
+			f.enabled = input.enabled;
+			f.status = input.enabled ? "active" : "paused";
+		}
+	}
 
   f.updated_at = new Date().toISOString();
   f.resource_version += 1;
-  f.rollout = rolloutFor(f.ingress_node_id);
+  f.rollout = rolloutFor(f.ingress_node_id!);
   addAudit({
     actor: account.username,
     actor_role: account.role,
@@ -731,7 +1080,7 @@ route("PATCH", "/forwards/:id", "session", ({ account, body }, match) => {
     source_ip: "127.0.0.1",
     detail: { changed: keys, enabled: f.enabled },
   });
-  return ok(f);
+  return ok(viewForward(f, account));
 });
 
 route("DELETE", "/forwards/:id", "session", ({ account, params }, match) => {
@@ -756,7 +1105,7 @@ route("DELETE", "/forwards/:id", "session", ({ account, params }, match) => {
       f.status = "draining";
       f.enabled = false;
     }
-    f.rollout = rolloutFor(f.ingress_node_id);
+    f.rollout = rolloutFor(f.ingress_node_id!);
     addAudit({
       actor: account.username,
       actor_role: account.role,
@@ -767,13 +1116,13 @@ route("DELETE", "/forwards/:id", "session", ({ account, params }, match) => {
       source_ip: "127.0.0.1",
       detail: { mode: "drain", drain_seconds: drainSeconds },
     });
-    return ok(f);
+    return ok(viewForward(f, account));
   }
 
   // force：立即中断并清理 conntrack，稍后从列表移除
   f.status = "force_deleting";
   f.enabled = false;
-  f.rollout = rolloutFor(f.ingress_node_id);
+  f.rollout = rolloutFor(f.ingress_node_id!);
   const remove = () => {
     const idx = forwards.indexOf(f);
     if (idx >= 0) {
@@ -796,7 +1145,7 @@ route("DELETE", "/forwards/:id", "session", ({ account, params }, match) => {
     source_ip: "127.0.0.1",
     detail: { mode: "force", conntrack_cleanup: true },
   });
-  return ok(f);
+  return ok(viewForward(f, account));
 });
 
 /* --------------------------------- 审计 --------------------------------- */
@@ -818,26 +1167,116 @@ route("GET", "/usage", "session", ({ account, params }) => {
   const parsedDays = Number(params.get("days") ?? 30);
   const days = parsedDays === 7 || parsedDays === 90 ? parsedDays : 30;
   const visible = visibleForwards(account);
+  const dailyShape = [0.56, 0.78, 0.67, 1.08, 0.94, 1.24, 0.89, 1.13, 0.74, 1.02, 1.34, 0.97, 0.82, 1.15];
   const series = Array.from({ length: days }, (_, index) => {
     const ts = new Date(Date.now() - (days - index - 1) * 86_400_000);
-    const bytes = visible.length === 0 ? 0 : Math.round((index + 1) * visible.length * 18_000_000);
-    return { ts: ts.toISOString(), bytes };
+    const bytes = visible.length === 0 ? 0 : Math.round(visible.length * 260_000_000 * dailyShape[index % dailyShape.length]!);
+    const upload_bytes = Math.round(bytes * 0.43);
+    return { ts: ts.toISOString(), upload_bytes, download_bytes: bytes - upload_bytes, bytes };
   });
   const tenant = account.tenant_id ? tenants.find((item) => item.id === account.tenant_id) : null;
   const policy = account.tenant_id ? tenantPolicies[account.tenant_id] : null;
+  const periodBytes = series.reduce((total, point) => total + point.bytes, 0);
+  const totalWeight = (visible.length * (visible.length + 1)) / 2;
+  let remainingBytes = periodBytes;
+  const byForward = visible.map((forward, index) => {
+    const bytes = index === visible.length - 1 ? remainingBytes : Math.floor((periodBytes * (index + 1)) / totalWeight);
+    remainingBytes -= bytes;
+    const upload_bytes = Math.round(bytes * (0.38 + (index % 4) * 0.07));
+    return {
+      forward,
+      result: {
+      forward_id: forward.id,
+      name: `${forward.listen.address}:${forward.listen.port}`,
+      protocol: ["tcp", "udp"]
+        .filter((protocol) => forward.protocols.includes(protocol as Forward["protocols"][number]))
+        .map((protocol) => protocol.toUpperCase())
+        .join(" / "),
+      upload_bytes,
+      download_bytes: bytes - upload_bytes,
+      bytes,
+      },
+    };
+  });
+  const lineTotals = new Map<string, { line_id: string; name: string; upload_bytes: number; download_bytes: number; bytes: number }>();
+  const nodeTotals = new Map<string, { node_id: string; name: string; upload_bytes: number; download_bytes: number; bytes: number }>();
+  const tenantTotals = new Map<string, { tenant_id: string; name: string; upload_bytes: number; download_bytes: number; bytes: number }>();
+  for (const { forward, result: item } of byForward) {
+    const lineID = forward.line_id;
+    const existingLine = lineTotals.get(lineID) ?? {
+      line_id: lineID,
+      name: forward.line_name,
+      upload_bytes: 0,
+      download_bytes: 0,
+      bytes: 0,
+    };
+    existingLine.upload_bytes += item.upload_bytes;
+    existingLine.download_bytes += item.download_bytes;
+    existingLine.bytes += item.bytes;
+    lineTotals.set(lineID, existingLine);
+
+    const ingressNodeID = forward.ingress_node_id!;
+    const existingNode = nodeTotals.get(ingressNodeID) ?? {
+      node_id: ingressNodeID,
+      name: forward.ingress_node_name ?? "节点已移除",
+      upload_bytes: 0,
+      download_bytes: 0,
+      bytes: 0,
+    };
+    existingNode.upload_bytes += item.upload_bytes;
+    existingNode.download_bytes += item.download_bytes;
+    existingNode.bytes += item.bytes;
+    nodeTotals.set(ingressNodeID, existingNode);
+
+    if (account.role === "owner") {
+      const tenant = tenants.find((item) => item.id === forward.tenant_id);
+      const existingTenant = tenantTotals.get(forward.tenant_id) ?? {
+        tenant_id: forward.tenant_id,
+        name: forward.tenant_id === "owner" ? "管理员自用" : tenant?.display_name ?? forward.tenant_name,
+        upload_bytes: 0,
+        download_bytes: 0,
+        bytes: 0,
+      };
+      existingTenant.upload_bytes += item.upload_bytes;
+      existingTenant.download_bytes += item.download_bytes;
+      existingTenant.bytes += item.bytes;
+      tenantTotals.set(forward.tenant_id, existingTenant);
+    }
+  }
+  const historyBytes = Math.round(visible.length * 260_000_000 * 240);
+  const historyUpload = Math.round(historyBytes * 0.44);
+  const monthlyBytes = Math.round(visible.length * 260_000_000 * 19);
+  const monthlyUpload = Math.round(monthlyBytes * 0.44);
+  const quotaMode = policy?.traffic_quota_mode ?? "unlimited";
+  const quotaBytes = quotaMode === "monthly" ? monthlyBytes : historyBytes;
+  const quotaUpload = quotaMode === "monthly" ? monthlyUpload : historyUpload;
+  const quotaPeriodStart = new Date();
+  quotaPeriodStart.setUTCDate(1);
+  quotaPeriodStart.setUTCHours(0, 0, 0, 0);
+  const quotaPeriodEnd = new Date(quotaPeriodStart);
+  quotaPeriodEnd.setUTCMonth(quotaPeriodEnd.getUTCMonth() + 1);
   const result: UsageSummary = {
+    scope: account.tenant_id ? "account" : "platform",
     measurement: "L3 bytes including IP headers and retransmissions",
     range_days: days,
     series,
-    by_forward: visible.slice(0, 8).map((forward, index) => ({
-      forward_id: forward.id,
-      name: `${forward.listen.address}:${forward.listen.port}`,
-      protocol: forward.protocols[0] ?? "tcp",
-      bytes: (index + 1) * 640_000_000,
-    })),
+    by_forward: byForward.map(({ result }) => result),
+    by_line: [...lineTotals.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name)),
+    by_node: account.role === "owner" ? [...nodeTotals.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name)) : [],
+    by_tenant: account.role === "owner" ? [...tenantTotals.values()].sort((a, b) => b.bytes - a.bytes || a.name.localeCompare(b.name)) : [],
+    history: {
+      used_bytes: historyBytes,
+      upload_bytes: historyUpload,
+      download_bytes: historyBytes - historyUpload,
+    },
     quota: {
-      used_bytes: series.reduce((total, point) => total + point.bytes, 0),
-      quota_bytes: policy?.traffic_quota_bytes ?? null,
+      mode: quotaMode,
+      used_bytes: quotaBytes,
+      upload_bytes: quotaUpload,
+      download_bytes: quotaBytes - quotaUpload,
+      quota_bytes: quotaMode === "unlimited" ? null : policy?.traffic_quota_bytes ?? null,
+      period_start: quotaMode === "monthly" ? quotaPeriodStart.toISOString() : null,
+      period_end: quotaMode === "monthly" ? quotaPeriodEnd.toISOString() : null,
     },
     rate_limit_mbps: policy?.ingress_rate_limit_bps ? policy.ingress_rate_limit_bps / 1_000_000 : null,
     expires_at: tenant?.expires_at ?? null,
@@ -852,6 +1291,7 @@ route("GET", "/system/status", "owner", () => {
     encryption: "Noise IK / X25519 / AES-256-GCM / SHA-256",
     uptime_seconds: 86_400,
     sqlite: { path: "./state/flux.db", size_bytes: 2_621_440, wal_enabled: true, healthy: true },
+    backup_configured: true,
     last_backup_at: latestMockBackup?.created_at ?? null,
     nodes_online: nodes.filter((node) => node.status === "online").length,
     nodes_total: nodes.length,

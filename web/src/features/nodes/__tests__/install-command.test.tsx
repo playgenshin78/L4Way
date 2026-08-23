@@ -18,6 +18,7 @@ describe("一次性安装命令", () => {
     await user.click(screen.getByRole("button", { name: "生成安装命令" }));
 
     expect(await screen.findByText(/curl --fail.*bash -s -- agent/)).toBeInTheDocument();
+    expect(screen.getByText(/--release-signing-public-key/)).toBeInTheDocument();
     expect(screen.getByText(/接入码只能使用一次/)).toBeInTheDocument();
     expect(screen.getByText(/剩余 (14:5\d|15:0[01])/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /复制完整命令/ })).toBeInTheDocument();

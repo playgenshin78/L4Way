@@ -16,19 +16,28 @@ import (
 	"flux.local/flux/internal/spec"
 )
 
+var (
+	errTenantManualListenPort = errors.New("tenant listen port must be allocated by the selected line")
+	errLinePortPoolExhausted  = errors.New("line port pool exhausted")
+)
+
 type forwardEndpointPayload struct {
 	Address string `json:"address"`
 	Port    uint16 `json:"port"`
 }
 
 type forwardInput struct {
-	TenantID        string                 `json:"tenant_id,omitempty"`
-	Protocols       []spec.Protocol        `json:"protocols"`
-	Listen          spec.Endpoint          `json:"listen"`
-	Target          forwardEndpointPayload `json:"target"`
-	PathMode        spec.PathMode          `json:"path_mode"`
-	IngressNodeID   string                 `json:"ingress_node_id"`
-	ExitNodeID      string                 `json:"exit_node_id,omitempty"`
+	TenantID  string                 `json:"tenant_id,omitempty"`
+	LineID    string                 `json:"line_id,omitempty"`
+	AutoPort  bool                   `json:"auto_port,omitempty"`
+	Protocols []spec.Protocol        `json:"protocols"`
+	Listen    spec.Endpoint          `json:"listen"`
+	Target    forwardEndpointPayload `json:"target"`
+	// Placement is derived solely from the selected line. These fields are
+	// internal so a caller cannot override a line's topology.
+	PathMode        spec.PathMode          `json:"-"`
+	IngressNodeID   string                 `json:"-"`
+	ExitNodeID      string                 `json:"-"`
 	RateLimit       *spec.RateLimitSpec    `json:"rate_limit,omitempty"`
 	TrafficQuota    *spec.TrafficQuotaSpec `json:"traffic_quota,omitempty"`
 	ExpiresAt       *time.Time             `json:"expires_at,omitempty"`
@@ -40,12 +49,14 @@ type forwardView struct {
 	ID              string                 `json:"id"`
 	TenantID        string                 `json:"tenant_id"`
 	TenantName      string                 `json:"tenant_name"`
+	LineID          string                 `json:"line_id,omitempty"`
+	LineName        string                 `json:"line_name,omitempty"`
 	Protocols       []spec.Protocol        `json:"protocols"`
 	Listen          spec.Endpoint          `json:"listen"`
 	Target          forwardEndpointPayload `json:"target"`
-	PathMode        spec.PathMode          `json:"path_mode"`
-	IngressNodeID   string                 `json:"ingress_node_id"`
-	IngressNodeName string                 `json:"ingress_node_name"`
+	PathMode        spec.PathMode          `json:"path_mode,omitempty"`
+	IngressNodeID   string                 `json:"ingress_node_id,omitempty"`
+	IngressNodeName string                 `json:"ingress_node_name,omitempty"`
 	ExitNodeID      string                 `json:"exit_node_id,omitempty"`
 	ExitNodeName    string                 `json:"exit_node_name,omitempty"`
 	RateLimit       *spec.RateLimitSpec    `json:"rate_limit,omitempty"`
@@ -55,6 +66,19 @@ type forwardView struct {
 	ResourceVersion uint64                 `json:"resource_version"`
 	Editable        bool                   `json:"editable"`
 	PlanRevision    uint64                 `json:"plan_revision"`
+}
+
+// rolloutView deliberately contains only the state needed by the web console.
+// Raw placement and desired-state data include node topology, so they must not
+// be returned from a Tenant-facing forward mutation response.
+type rolloutView struct {
+	Scheduled bool   `json:"scheduled"`
+	Revision  uint64 `json:"revision"`
+	LastError string `json:"last_error,omitempty"`
+}
+
+func rolloutViewFor(result store.ClusterApplyResult) rolloutView {
+	return rolloutView{Scheduled: result.Scheduled, Revision: result.Revision, LastError: result.LastError}
 }
 
 func (s *Server) handleListForwards(writer http.ResponseWriter, request *http.Request) {
@@ -98,8 +122,8 @@ func (s *Server) handleGetForward(writer http.ResponseWriter, request *http.Requ
 }
 
 func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.Request) {
-	s.planMutationMu.RLock()
-	defer s.planMutationMu.RUnlock()
+	s.planMutationMu.Lock()
+	defer s.planMutationMu.Unlock()
 
 	var input forwardInput
 	if err := decodeJSON(writer, request, &input); err != nil {
@@ -116,7 +140,21 @@ func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.R
 		s.writeRepositoryError(writer, err)
 		return
 	}
+	if session.Account.Role == iam.RoleTenant && tenantManagedForwardFields(input) {
+		writeError(writer, http.StatusForbidden, "forbidden", "限速、流量配额和到期时间由管理员管理")
+		return
+	}
 	record, err := s.repository.ActiveClusterPlan(request.Context(), s.config.PlanID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	input.LineID = strings.TrimSpace(input.LineID)
+	if input.LineID == "" {
+		writeError(writer, http.StatusBadRequest, "line_required", "请选择线路")
+		return
+	}
+	input, err = s.resolveTunnelForwardInput(request.Context(), session, tenantID, record.Plan, input)
 	if err != nil {
 		s.writeRepositoryError(writer, err)
 		return
@@ -136,6 +174,10 @@ func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if relayUDPTargetIsExitListenIP(record.Plan, forward, target) {
+		writeError(writer, http.StatusBadRequest, "relay_udp_local_target", "中转 UDP 的目标不能是出口节点自身 IP；请使用独立目标地址，或仅启用 TCP")
+		return
+	}
 	if err := validateManagementListenIP(record.Plan, forward); err != nil {
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
 		return
@@ -151,6 +193,12 @@ func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.R
 	}
 	plan.Forwards = append(plan.Forwards, forward)
 	plan.BackendPools = append(plan.BackendPools, pool)
+	if forward.PathMode == spec.PathViaExit {
+		if err := ensureRelayServiceCIDR(&plan); err != nil {
+			writeError(writer, http.StatusConflict, "relay_address_unavailable", err.Error())
+			return
+		}
+	}
 	plan.Revision = record.MaximumRevision + 1
 	result, err := s.applyManagementPlan(request, session, plan)
 	if err != nil {
@@ -165,12 +213,12 @@ func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.R
 	}
 	view = s.decorateForwardView(request, view)
 	s.auditSession(request.Context(), request, session, "forward.create", "forward", forwardID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID})
-	writeData(writer, http.StatusCreated, map[string]any{"forward": view, "rollout": result})
+	writeData(writer, http.StatusCreated, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
 }
 
 func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.Request) {
-	s.planMutationMu.RLock()
-	defer s.planMutationMu.RUnlock()
+	s.planMutationMu.Lock()
+	defer s.planMutationMu.Unlock()
 
 	var input forwardInput
 	if err := decodeJSON(writer, request, &input); err != nil {
@@ -192,6 +240,8 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 		s.writeRepositoryError(writer, iam.ErrConflict)
 		return
 	}
+	// Lifecycle-only updates avoid rewriting a target just to pause or resume.
+	lifecycleOnly := input.Enabled != nil && bareLifecycleInput(input)
 	if input.TenantID != "" && input.TenantID != existing.UserID {
 		s.writeRepositoryError(writer, iam.ErrForbidden)
 		return
@@ -200,9 +250,77 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 		s.writeRepositoryError(writer, fmt.Errorf("%w: deleting forwards cannot be edited", iam.ErrConflict))
 		return
 	}
+	if existing.TunnelID == "" {
+		writeError(writer, http.StatusConflict, "line_required", "该转发未关联线路，无法继续管理")
+		return
+	}
+	if requested := strings.TrimSpace(input.LineID); requested != "" && requested != existing.TunnelID {
+		writeError(writer, http.StatusBadRequest, "invalid_request", "已创建的转发不能更换线路")
+		return
+	}
+	input = lockedLineForwardInput(existing, input)
+	if session.Account.Role == iam.RoleTenant {
+		if tenantManagedForwardFields(input) {
+			writeError(writer, http.StatusForbidden, "forbidden", "限速、流量配额和到期时间由管理员管理")
+			return
+		}
+		// A tenant may edit its target and protocol, but cannot remove or loosen
+		// an Owner-defined per-forward cap through a handcrafted API request.
+		input.RateLimit = existing.RateLimit
+		input.TrafficQuota = existing.TrafficQuota
+		input.ExpiresAt = existing.ExpiresAt
+	}
+	if lifecycleOnly {
+		updated := existing
+		updated.DrainDeadline = nil
+		// An explicit operator action always takes ownership of a paused
+		// forward. Do not later revive it because an old monthly quota window
+		// changed.
+		updated.QuotaPausePeriodStart = nil
+		if *input.Enabled {
+			poolIndex, _ := editablePool(record.Plan, existing.BackendPoolID)
+			if poolIndex < 0 || len(record.Plan.BackendPools[poolIndex].Backends) == 0 {
+				s.writeRepositoryError(writer, fmt.Errorf("%w: this forward has no usable backend pool", iam.ErrConflict))
+				return
+			}
+			updated.Lifecycle = spec.LifecycleActive
+			count := tenantForwardCount(record.Plan, existing.UserID)
+			if count != 0 {
+				count--
+			}
+			if err := s.authorizeForward(request, session, updated, record.Plan.BackendPools[poolIndex].Backends[0].Target, count); err != nil {
+				s.writeRepositoryError(writer, err)
+				return
+			}
+		} else {
+			updated.Lifecycle = spec.LifecyclePaused
+		}
+		updated.ResourceVersion++
+		plan := record.Plan.Canonical()
+		plan.Forwards[index] = updated
+		plan.Revision = record.MaximumRevision + 1
+		result, err := s.applyManagementPlan(request, session, plan)
+		if err != nil {
+			s.writeRepositoryError(writer, err)
+			return
+		}
+		view, err := viewForForward(plan, index)
+		if err != nil {
+			s.internalError(writer, "render updated forward", err)
+			return
+		}
+		view = s.decorateForwardView(request, view)
+		s.auditSession(request.Context(), request, session, "forward.update", "forward", existing.ID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID, "lifecycle_only": true})
+		writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
+		return
+	}
 	poolIndex, editable := editablePool(record.Plan, existing.BackendPoolID)
-	if !editable {
+	if poolIndex < 0 {
 		s.writeRepositoryError(writer, fmt.Errorf("%w: this forward uses a shared or multi-target backend pool", iam.ErrConflict))
+		return
+	}
+	if !editable {
+		s.writeRepositoryError(writer, fmt.Errorf("%w: this forward cannot be edited because its target pool is no longer dedicated", iam.ErrConflict))
 		return
 	}
 	target, err := s.resolveForwardTarget(request.Context(), input.Target)
@@ -216,6 +334,10 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 		return
 	}
 	updated.BackendPoolID = existing.BackendPoolID
+	if relayUDPTargetIsExitListenIP(record.Plan, updated, target) {
+		writeError(writer, http.StatusBadRequest, "relay_udp_local_target", "中转 UDP 的目标不能是出口节点自身 IP；请使用独立目标地址，或仅启用 TCP")
+		return
+	}
 	if input.Enabled == nil {
 		updated.Lifecycle = existing.Lifecycle
 	}
@@ -257,12 +379,12 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 	}
 	view = s.decorateForwardView(request, view)
 	s.auditSession(request.Context(), request, session, "forward.update", "forward", existing.ID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID})
-	writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": result})
+	writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
 }
 
 func (s *Server) handleDeleteForward(writer http.ResponseWriter, request *http.Request) {
-	s.planMutationMu.RLock()
-	defer s.planMutationMu.RUnlock()
+	s.planMutationMu.Lock()
+	defer s.planMutationMu.Unlock()
 
 	session := sessionFromContext(request.Context())
 	record, index, err := s.managementForward(request, session)
@@ -321,7 +443,7 @@ func (s *Server) handleDeleteForward(writer http.ResponseWriter, request *http.R
 	}
 	view = s.decorateForwardView(request, view)
 	s.auditSession(request.Context(), request, session, "forward.delete."+mode, "forward", forward.ID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID})
-	writeData(writer, http.StatusAccepted, map[string]any{"forward": view, "rollout": result})
+	writeData(writer, http.StatusAccepted, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
 }
 
 func (s *Server) managementForward(request *http.Request, session iam.Session) (store.ActiveClusterPlan, int, error) {
@@ -414,7 +536,7 @@ func buildManagementForward(id, tenantID string, input forwardInput, target spec
 		return cluster.Forward{}, cluster.BackendPool{}, err
 	}
 	forward := cluster.Forward{
-		ID: id, UserID: tenantID, Protocols: append([]spec.Protocol(nil), input.Protocols...), Listen: input.Listen,
+		ID: id, UserID: tenantID, TunnelID: strings.TrimSpace(input.LineID), Protocols: append([]spec.Protocol(nil), input.Protocols...), Listen: input.Listen,
 		PathMode: input.PathMode, Ingress: cluster.NodeSelector{NodeIDs: []string{input.IngressNodeID}},
 		BackendPoolID: "pool_" + id, SNAT: spec.SNATSpec{Mode: spec.SNATMasquerade}, RateLimit: input.RateLimit,
 		TrafficQuota: input.TrafficQuota, ExpiresAt: input.ExpiresAt, Lifecycle: spec.LifecycleActive, ResourceVersion: resourceVersion,
@@ -443,17 +565,73 @@ func buildManagementForward(id, tenantID string, input forwardInput, target spec
 	return forward, pool, nil
 }
 
+// ensureRelayServiceCIDR makes the first relay forward self-contained. The
+// service VIP range is internal infrastructure, so a tenant should never need
+// to understand or configure it just to use an Owner-provided relay line.
+func ensureRelayServiceCIDR(plan *cluster.Plan) error {
+	if len(plan.ServiceCIDRs) != 0 {
+		return nil
+	}
+	for subnet := 0; subnet <= 255; subnet++ {
+		candidate := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, 253, byte(subnet), 0}), 24)
+		if !relayServiceCIDRConflicts(*plan, candidate) {
+			plan.ServiceCIDRs = []netip.Prefix{candidate}
+			return nil
+		}
+	}
+	return errors.New("系统无法为中转线路分配内部地址，请联系管理员检查节点、连接和目标网段")
+}
+
+func relayServiceCIDRConflicts(plan cluster.Plan, candidate netip.Prefix) bool {
+	contains := func(address netip.Addr) bool {
+		return address.IsValid() && candidate.Contains(address.Unmap())
+	}
+	for _, node := range plan.Nodes {
+		for _, address := range node.ListenIPs {
+			if contains(address) {
+				return true
+			}
+		}
+		for _, link := range node.FabricLinks {
+			local := link.LocalAddress.Masked()
+			if (local.IsValid() && (candidate.Contains(local.Addr().Unmap()) || local.Contains(candidate.Addr().Unmap()))) || contains(link.PeerAddress) {
+				return true
+			}
+		}
+	}
+	for _, pool := range plan.BackendPools {
+		for _, backend := range pool.Backends {
+			if contains(backend.Target.Address) || backend.ProbeEndpoint != nil && contains(backend.ProbeEndpoint.Address) {
+				return true
+			}
+		}
+	}
+	for _, forward := range plan.Forwards {
+		if contains(forward.Listen.Address) || forward.SNAT.Address != nil && contains(*forward.SNAT.Address) {
+			return true
+		}
+	}
+	return false
+}
+
+func tenantManagedForwardFields(input forwardInput) bool {
+	return input.RateLimit != nil || input.TrafficQuota != nil || input.ExpiresAt != nil
+}
+
 func viewForForward(plan cluster.Plan, forwardIndex int) (forwardView, error) {
 	if forwardIndex < 0 || forwardIndex >= len(plan.Forwards) {
 		return forwardView{}, iam.ErrNotFound
 	}
 	forward := plan.Forwards[forwardIndex]
+	if strings.TrimSpace(forward.TunnelID) == "" {
+		return forwardView{}, errors.New("forward is missing its line")
+	}
 	poolIndex, editable := editablePool(plan, forward.BackendPoolID)
 	if poolIndex < 0 || len(plan.BackendPools[poolIndex].Backends) == 0 {
 		return forwardView{}, fmt.Errorf("forward %s references an empty or missing backend pool", forward.ID)
 	}
 	view := forwardView{
-		ID: forward.ID, TenantID: forward.UserID, Protocols: append([]spec.Protocol(nil), forward.Protocols...),
+		ID: forward.ID, TenantID: forward.UserID, LineID: forward.TunnelID, Protocols: append([]spec.Protocol(nil), forward.Protocols...),
 		Listen: forward.Listen, Target: forwardTargetPayload(plan.BackendPools[poolIndex].Backends[0].Target), PathMode: forward.PathMode,
 		RateLimit: forward.RateLimit, TrafficQuota: forward.TrafficQuota, ExpiresAt: forward.ExpiresAt,
 		Lifecycle: forward.Lifecycle, ResourceVersion: forward.ResourceVersion, Editable: editable, PlanRevision: plan.Revision,
@@ -510,6 +688,20 @@ func forwardTargetPayload(endpoint spec.Endpoint) forwardEndpointPayload {
 }
 
 func (s *Server) decorateForwardView(request *http.Request, view forwardView) forwardView {
+	if template, err := s.repository.TunnelTemplateByID(request.Context(), view.LineID); err == nil {
+		view.LineName = template.Name
+	} else {
+		view.LineName = "线路已不可用"
+	}
+	if session := sessionFromContext(request.Context()); session.Account.Role == iam.RoleTenant {
+		// A tenant only needs the published connection address and line name.
+		// Node topology remains an Owner-only concern.
+		view.IngressNodeID = ""
+		view.IngressNodeName = ""
+		view.ExitNodeID = ""
+		view.ExitNodeName = ""
+		view.PathMode = ""
+	}
 	if view.TenantID == "owner" {
 		view.TenantName = "Owner"
 		return view
@@ -519,6 +711,137 @@ func (s *Server) decorateForwardView(request *http.Request, view forwardView) fo
 		view.TenantName = tenant.Name
 	}
 	return view
+}
+
+func (s *Server) resolveTunnelForwardInput(ctx context.Context, session iam.Session, tenantID string, plan cluster.Plan, input forwardInput) (forwardInput, error) {
+	if session.Account.Role == iam.RoleTenant && input.Listen.Port != 0 {
+		return forwardInput{}, errTenantManualListenPort
+	}
+	lineID := strings.TrimSpace(input.LineID)
+	if err := spec.ValidateIdentifier("line_id", lineID); err != nil {
+		return forwardInput{}, err
+	}
+	template, err := s.repository.TunnelTemplateByID(ctx, lineID)
+	if err != nil {
+		return forwardInput{}, err
+	}
+	if !template.Enabled {
+		return forwardInput{}, fmt.Errorf("%w: 这条线路暂不允许创建新转发，请选择其他线路", iam.ErrForbidden)
+	}
+	if tenantID != "owner" && !template.AllowsTenant(tenantID) {
+		return forwardInput{}, fmt.Errorf("%w: 这条线路未分配给当前租户，请选择其他线路", iam.ErrForbidden)
+	}
+	if err := s.validateTunnelTemplatePlan(ctx, plan, template); err != nil {
+		return forwardInput{}, err
+	}
+	port := input.Listen.Port
+	if input.AutoPort || port == 0 {
+		allocated, err := allocateTunnelPort(plan, template)
+		if err != nil {
+			if errors.Is(err, errLinePortPoolExhausted) {
+				message := "该线路端口池已耗尽，请扩大端口范围"
+				if session.Account.Role == iam.RoleTenant {
+					message = "当前线路没有可用端口，请联系管理员"
+				}
+				return forwardInput{}, fmt.Errorf("%w: %s", errLinePortPoolExhausted, message)
+			}
+			return forwardInput{}, err
+		}
+		port = allocated
+	} else {
+		if port < template.PortStart || port > template.PortEnd {
+			return forwardInput{}, fmt.Errorf("指定端口必须在这条线路的自动端口范围 %d-%d 内", template.PortStart, template.PortEnd)
+		}
+		if tunnelPortInUse(plan, template.ListenAddress, port) {
+			return forwardInput{}, fmt.Errorf("端口 %d 已被占用，请更换端口或自动分配", port)
+		}
+	}
+	input.LineID = template.ID
+	input.AutoPort = false
+	input.PathMode = template.PathMode
+	input.IngressNodeID = template.IngressNodeID
+	input.ExitNodeID = template.ExitNodeID
+	input.Listen = spec.Endpoint{Address: template.ListenAddress, Port: port}
+	return input, nil
+}
+
+func lockedLineForwardInput(existing cluster.Forward, input forwardInput) forwardInput {
+	input.LineID = existing.TunnelID
+	input.AutoPort = false
+	input.PathMode = existing.PathMode
+	input.IngressNodeID = ""
+	if len(existing.Ingress.NodeIDs) == 1 {
+		input.IngressNodeID = existing.Ingress.NodeIDs[0]
+	}
+	input.ExitNodeID = ""
+	if existing.Exit != nil && len(existing.Exit.NodeIDs) == 1 {
+		input.ExitNodeID = existing.Exit.NodeIDs[0]
+	}
+	input.Listen = existing.Listen
+	return input
+}
+
+// A UDP socket bound to all local addresses can choose the Fabric address as
+// its reply source when the relay target is the exit node itself. That reply no
+// longer matches the ingress NAT tuple and is silently dropped. Reject the
+// configuration up front; ordinary remote targets and TCP-only local services
+// are unaffected.
+func relayUDPTargetIsExitListenIP(plan cluster.Plan, forward cluster.Forward, target spec.Endpoint) bool {
+	if forward.PathMode != spec.PathViaExit || forward.Exit == nil || len(forward.Exit.NodeIDs) != 1 {
+		return false
+	}
+	hasUDP := false
+	for _, protocol := range forward.Protocols {
+		if protocol == spec.ProtocolUDP {
+			hasUDP = true
+			break
+		}
+	}
+	if !hasUDP {
+		return false
+	}
+	exitNodeID := forward.Exit.NodeIDs[0]
+	for _, node := range plan.Nodes {
+		if node.ID != exitNodeID {
+			continue
+		}
+		for _, listenIP := range node.ListenIPs {
+			if listenIP.Unmap() == target.Address.Unmap() {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+func bareLifecycleInput(input forwardInput) bool {
+	return strings.TrimSpace(input.TenantID) == "" && strings.TrimSpace(input.LineID) == "" && !input.AutoPort && len(input.Protocols) == 0 &&
+		!input.Listen.Address.IsValid() && input.Listen.Port == 0 && strings.TrimSpace(input.Target.Address) == "" && input.Target.Port == 0 &&
+		input.PathMode == "" && strings.TrimSpace(input.IngressNodeID) == "" && strings.TrimSpace(input.ExitNodeID) == "" &&
+		input.RateLimit == nil && input.TrafficQuota == nil && input.ExpiresAt == nil
+}
+
+func allocateTunnelPort(plan cluster.Plan, template store.TunnelTemplate) (uint16, error) {
+	for port := uint32(template.PortStart); port <= uint32(template.PortEnd); port++ {
+		candidate := uint16(port)
+		if !tunnelPortInUse(plan, template.ListenAddress, candidate) {
+			return candidate, nil
+		}
+	}
+	return 0, errLinePortPoolExhausted
+}
+
+// Auto-assigned ports are exclusive across TCP and UDP.  nftables could use
+// the same number for different protocols, but one address per forward is
+// substantially easier for tenants to reason about and avoids future clashes.
+func tunnelPortInUse(plan cluster.Plan, address netip.Addr, port uint16) bool {
+	for _, forward := range plan.Forwards {
+		if forward.Listen.Port == port && forward.Listen.Address.Unmap() == address.Unmap() {
+			return true
+		}
+	}
+	return false
 }
 
 func editablePool(plan cluster.Plan, poolID string) (int, bool) {

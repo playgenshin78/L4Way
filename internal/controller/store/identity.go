@@ -114,9 +114,6 @@ func (s *Store) CreateTenant(ctx context.Context, input TenantCreate) (iam.Tenan
 		if err := policy.Validate(); err != nil {
 			return iam.Tenant{}, iam.Account{}, iam.Policy{}, err
 		}
-		if err := validatePolicyNodesQuery(ctx, tx, policy); err != nil {
-			return iam.Tenant{}, iam.Account{}, iam.Policy{}, err
-		}
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO tenants(id,name,status,expires_at,created_at,updated_at)
@@ -126,22 +123,15 @@ VALUES ($1,$2,'active',$3,$4,$4)`, tenantID, name, input.ExpiresAt, now); err !=
 		}
 		return iam.Tenant{}, iam.Account{}, iam.Policy{}, fmt.Errorf("create tenant: %w", err)
 	}
-	allowedIngress, _ := json.Marshal(policy.AllowedIngressNodes)
-	allowedExit, _ := json.Marshal(policy.AllowedExitNodes)
-	allowedListen, _ := json.Marshal(policy.AllowedListenIPs)
-	allowedPorts, _ := json.Marshal(policy.AllowedPortRanges)
 	allowedProtocols, _ := json.Marshal(policy.AllowedProtocols)
-	allowedTargets, _ := json.Marshal(policy.AllowedTargetCIDRs)
 	deniedTargets, _ := json.Marshal(policy.DeniedTargetCIDRs)
 	if _, err := tx.Exec(ctx, `
 INSERT INTO tenant_policies(
-    tenant_id,allowed_ingress_nodes,allowed_exit_nodes,allowed_listen_ips,allowed_port_ranges,
-    allowed_protocols,allow_via_exit,max_forwards,ingress_rate_limit_bps,egress_rate_limit_bps,
-    traffic_quota_bytes,allowed_target_cidrs,denied_target_cidrs,created_at,updated_at
-) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14)`,
-		tenantID, allowedIngress, allowedExit, allowedListen, allowedPorts, allowedProtocols,
-		policy.AllowViaExit, policy.MaxForwards, policy.IngressRateLimitBPS, policy.EgressRateLimitBPS,
-		policy.TrafficQuotaBytes, allowedTargets, deniedTargets, now); err != nil {
+	    tenant_id,allowed_protocols,max_forwards,ingress_rate_limit_bps,egress_rate_limit_bps,
+	    traffic_quota_bytes,traffic_quota_mode,allow_private_targets,denied_target_cidrs,created_at,updated_at
+) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)`,
+		tenantID, allowedProtocols, policy.MaxForwards, policy.IngressRateLimitBPS, policy.EgressRateLimitBPS,
+		policy.TrafficQuotaBytes, policy.TrafficQuotaMode, policy.AllowPrivateTargets, deniedTargets, now); err != nil {
 		return iam.Tenant{}, iam.Account{}, iam.Policy{}, fmt.Errorf("create tenant policy: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
@@ -203,6 +193,14 @@ FROM tenants ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`, limit, offset)
 	return result, rows.Err()
 }
 
+func (s *Store) CountTenants(ctx context.Context) (int, error) {
+	var count int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count tenants: %w", err)
+	}
+	return count, nil
+}
+
 func (s *Store) UpdateTenant(ctx context.Context, tenantID, name string, status iam.Status, expiresAt *time.Time, expectedVersion uint64) (iam.Tenant, error) {
 	if err := iam.ValidateInternalID("tenant_id", tenantID); err != nil {
 		return iam.Tenant{}, err
@@ -245,9 +243,8 @@ func (s *Store) TenantPolicy(ctx context.Context, tenantID string) (iam.Policy, 
 		return iam.Policy{}, err
 	}
 	return scanPolicy(s.pool.QueryRow(ctx, `
-SELECT tenant_id,allowed_ingress_nodes,allowed_exit_nodes,allowed_listen_ips,allowed_port_ranges,
-       allowed_protocols,allow_via_exit,max_forwards,ingress_rate_limit_bps,egress_rate_limit_bps,
-       traffic_quota_bytes,allowed_target_cidrs,denied_target_cidrs,resource_version,created_at,updated_at
+SELECT tenant_id,allowed_protocols,max_forwards,ingress_rate_limit_bps,egress_rate_limit_bps,
+	       traffic_quota_bytes,traffic_quota_mode,allow_private_targets,denied_target_cidrs,resource_version,created_at,updated_at
 FROM tenant_policies WHERE tenant_id=$1`, tenantID))
 }
 
@@ -256,26 +253,16 @@ func (s *Store) UpdateTenantPolicy(ctx context.Context, policy iam.Policy) (iam.
 	if err := policy.Validate(); err != nil {
 		return iam.Policy{}, err
 	}
-	if err := s.validatePolicyNodes(ctx, policy); err != nil {
-		return iam.Policy{}, err
-	}
-	allowedIngress, _ := json.Marshal(policy.AllowedIngressNodes)
-	allowedExit, _ := json.Marshal(policy.AllowedExitNodes)
-	allowedListen, _ := json.Marshal(policy.AllowedListenIPs)
-	allowedPorts, _ := json.Marshal(policy.AllowedPortRanges)
 	allowedProtocols, _ := json.Marshal(policy.AllowedProtocols)
-	allowedTargets, _ := json.Marshal(policy.AllowedTargetCIDRs)
 	deniedTargets, _ := json.Marshal(policy.DeniedTargetCIDRs)
 	now := time.Now().UTC()
 	result, err := s.pool.Exec(ctx, `
 UPDATE tenant_policies SET
-    allowed_ingress_nodes=$2,allowed_exit_nodes=$3,allowed_listen_ips=$4,allowed_port_ranges=$5,
-    allowed_protocols=$6,allow_via_exit=$7,max_forwards=$8,ingress_rate_limit_bps=$9,
-    egress_rate_limit_bps=$10,traffic_quota_bytes=$11,allowed_target_cidrs=$12,denied_target_cidrs=$13,
-    resource_version=resource_version+1,updated_at=$14
-WHERE tenant_id=$1 AND resource_version=$15`, policy.TenantID, allowedIngress, allowedExit, allowedListen, allowedPorts,
-		allowedProtocols, policy.AllowViaExit, policy.MaxForwards, policy.IngressRateLimitBPS,
-		policy.EgressRateLimitBPS, policy.TrafficQuotaBytes, allowedTargets, deniedTargets, now, policy.ResourceVersion)
+	allowed_protocols=$2,max_forwards=$3,ingress_rate_limit_bps=$4,egress_rate_limit_bps=$5,
+	traffic_quota_bytes=$6,traffic_quota_mode=$7,allow_private_targets=$8,denied_target_cidrs=$9,resource_version=resource_version+1,updated_at=$10
+WHERE tenant_id=$1 AND resource_version=$11`, policy.TenantID, allowedProtocols, policy.MaxForwards,
+		policy.IngressRateLimitBPS, policy.EgressRateLimitBPS, policy.TrafficQuotaBytes, policy.TrafficQuotaMode,
+		policy.AllowPrivateTargets, deniedTargets, now, policy.ResourceVersion)
 	if err != nil {
 		return iam.Policy{}, fmt.Errorf("update tenant policy: %w", err)
 	}
@@ -286,28 +273,6 @@ WHERE tenant_id=$1 AND resource_version=$15`, policy.TenantID, allowedIngress, a
 		return iam.Policy{}, iam.ErrConflict
 	}
 	return s.TenantPolicy(ctx, policy.TenantID)
-}
-
-func (s *Store) validatePolicyNodes(ctx context.Context, policy iam.Policy) error {
-	return validatePolicyNodesQuery(ctx, s.pool, policy)
-}
-
-func validatePolicyNodesQuery(ctx context.Context, source queryer, policy iam.Policy) error {
-	seen := make(map[string]bool)
-	for _, nodeID := range append(append([]string{}, policy.AllowedIngressNodes...), policy.AllowedExitNodes...) {
-		if seen[nodeID] {
-			continue
-		}
-		seen[nodeID] = true
-		var exists bool
-		if err := source.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM nodes WHERE id=$1 AND revoked_at IS NULL)`, nodeID).Scan(&exists); err != nil {
-			return fmt.Errorf("validate tenant node grant: %w", err)
-		}
-		if !exists {
-			return fmt.Errorf("assigned node %q does not exist or is revoked", nodeID)
-		}
-	}
-	return nil
 }
 
 func (s *Store) AccountByUsername(ctx context.Context, username string) (iam.Account, error) {
@@ -374,6 +339,58 @@ WHERE account_id=$1 AND revoked_at IS NULL`, accountID, now); err != nil {
 		return iam.Account{}, fmt.Errorf("commit password replacement: %w", err)
 	}
 	return s.AccountByID(ctx, accountID)
+}
+
+// RecoverOwnerPassword is the offline recovery path used by the Controller
+// command. The caller must hold the Controller instance lock. Password change,
+// session revocation and the recovery audit event commit atomically.
+func (s *Store) RecoverOwnerPassword(ctx context.Context, username, passwordHash string) (iam.Account, error) {
+	username, err := iam.NormalizeUsername(username)
+	if err != nil {
+		return iam.Account{}, err
+	}
+	if len(passwordHash) < 32 || len(passwordHash) > 512 {
+		return iam.Account{}, errors.New("account password hash is invalid")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return iam.Account{}, fmt.Errorf("begin Owner password recovery: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	account, err := scanAccount(tx.QueryRow(ctx, accountSelect+` WHERE a.username=$1 AND a.role='owner'`, username))
+	if err != nil {
+		return iam.Account{}, err
+	}
+	now := time.Now().UTC()
+	result, err := tx.Exec(ctx, `
+UPDATE accounts
+SET password_hash=$2,failed_login_count=0,locked_until=NULL,resource_version=resource_version+1,updated_at=$3
+WHERE id=$1 AND role='owner'`, account.ID, passwordHash, now)
+	if err != nil {
+		return iam.Account{}, fmt.Errorf("recover Owner password: %w", err)
+	}
+	if result.RowsAffected() != 1 {
+		return iam.Account{}, iam.ErrConflict
+	}
+	if _, err := tx.Exec(ctx, `
+UPDATE management_sessions SET revoked_at=$2
+WHERE account_id=$1 AND revoked_at IS NULL`, account.ID, now); err != nil {
+		return iam.Account{}, fmt.Errorf("revoke sessions after Owner password recovery: %w", err)
+	}
+	detail, err := json.Marshal(map[string]string{"username": account.Username})
+	if err != nil {
+		return iam.Account{}, fmt.Errorf("encode Owner recovery audit: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO management_audit_events(actor_username,actor_role,action,resource_type,resource_id,outcome,detail,created_at)
+VALUES ('local-recovery','system','auth.owner_password_recovery','account',$1,'success',$2,$3)`, account.ID, detail, now); err != nil {
+		return iam.Account{}, fmt.Errorf("record Owner password recovery: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return iam.Account{}, fmt.Errorf("commit Owner password recovery: %w", err)
+	}
+	return s.AccountByID(ctx, account.ID)
 }
 
 func (s *Store) RecordLoginFailure(ctx context.Context, accountID string, now time.Time) error {
@@ -607,27 +624,28 @@ func scanTenant(source scanner) (iam.Tenant, error) {
 
 func scanPolicy(source scanner) (iam.Policy, error) {
 	var policy iam.Policy
-	var allowedIngress, allowedExit, allowedListen, allowedPorts, allowedProtocols, allowedTargets, deniedTargets []byte
-	if err := source.Scan(&policy.TenantID, &allowedIngress, &allowedExit, &allowedListen, &allowedPorts, &allowedProtocols,
-		&policy.AllowViaExit, &policy.MaxForwards, &policy.IngressRateLimitBPS, &policy.EgressRateLimitBPS,
-		&policy.TrafficQuotaBytes, &allowedTargets, &deniedTargets, &policy.ResourceVersion, &policy.CreatedAt, &policy.UpdatedAt); errors.Is(err, sql.ErrNoRows) {
+	var allowedProtocols, deniedTargets []byte
+	var trafficQuotaMode string
+	var allowPrivateTargets int64
+	if err := source.Scan(&policy.TenantID, &allowedProtocols, &policy.MaxForwards, &policy.IngressRateLimitBPS,
+		&policy.EgressRateLimitBPS, &policy.TrafficQuotaBytes, &trafficQuotaMode, &allowPrivateTargets, &deniedTargets, &policy.ResourceVersion,
+		&policy.CreatedAt, &policy.UpdatedAt); errors.Is(err, sql.ErrNoRows) {
 		return iam.Policy{}, iam.ErrNotFound
 	} else if err != nil {
 		return iam.Policy{}, fmt.Errorf("scan tenant policy: %w", err)
 	}
+	policy.AllowPrivateTargets = allowPrivateTargets == 1
 	for _, item := range []struct {
 		data   []byte
 		target any
 	}{
-		{allowedIngress, &policy.AllowedIngressNodes}, {allowedExit, &policy.AllowedExitNodes},
-		{allowedListen, &policy.AllowedListenIPs}, {allowedPorts, &policy.AllowedPortRanges},
-		{allowedProtocols, &policy.AllowedProtocols}, {allowedTargets, &policy.AllowedTargetCIDRs},
-		{deniedTargets, &policy.DeniedTargetCIDRs},
+		{allowedProtocols, &policy.AllowedProtocols}, {deniedTargets, &policy.DeniedTargetCIDRs},
 	} {
 		if err := json.Unmarshal(item.data, item.target); err != nil {
 			return iam.Policy{}, fmt.Errorf("decode tenant policy: %w", err)
 		}
 	}
+	policy.TrafficQuotaMode = iam.TrafficQuotaMode(trafficQuotaMode)
 	return policy, nil
 }
 

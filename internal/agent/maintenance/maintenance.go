@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -19,6 +20,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"flux.local/flux/internal/release"
 )
 
 const (
@@ -33,9 +36,10 @@ const (
 	DefaultStateDirectory      = "/var/lib/flux-agent"
 	DefaultForwardingSysctl    = "/etc/sysctl.d/90-flux-forwarding.conf"
 
-	maxArchiveBytes  = 512 << 20
-	maxBinaryBytes   = 256 << 20
-	maxChecksumBytes = 16 << 10
+	maxArchiveBytes   = 512 << 20
+	maxBinaryBytes    = 256 << 20
+	maxChecksumBytes  = 16 << 10
+	maxSignatureBytes = 1024
 )
 
 type Request struct {
@@ -58,11 +62,103 @@ func RequestPath(stateDirectory string) string {
 	return filepath.Join(stateDirectory, "maintenance", "request.json")
 }
 
-func StageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory string) (StageResult, error) {
-	return stageUpgrade(ctx, releaseURL, checksumURL, stateDirectory, secureHTTPClient())
+// ReleaseSigningPublicKeyPath is intentionally inside the root-owned Agent
+// state directory. It is pinned during installation and never comes from a
+// Controller-issued upgrade command.
+func ReleaseSigningPublicKeyPath(stateDirectory string) string {
+	return filepath.Join(stateDirectory, "release-signing-public-key")
 }
 
-func stageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory string, client *http.Client) (StageResult, error) {
+// PinReleaseSigningPublicKey writes the first configured release key. A later
+// install may repeat the same key, but cannot silently rotate it; rotation is
+// an explicit operator recovery procedure rather than a Controller command.
+func PinReleaseSigningPublicKey(stateDirectory, value string) error {
+	normalized, err := release.NormalizePublicKey(value)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(stateDirectory, 0o700); err != nil {
+		return fmt.Errorf("create Agent state directory for release key: %w", err)
+	}
+	path := ReleaseSigningPublicKeyPath(stateDirectory)
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("pinned release signing key must not be a symbolic link")
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("inspect pinned release signing key: %w", err)
+	}
+	if existing, err := os.ReadFile(path); err == nil {
+		current, normalizeErr := release.NormalizePublicKey(string(existing))
+		if normalizeErr != nil {
+			return fmt.Errorf("existing pinned release signing key is invalid: %w", normalizeErr)
+		}
+		if current != normalized {
+			return errors.New("existing Agent release signing key differs; refusing an implicit key rotation")
+		}
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read pinned release signing key: %w", err)
+	}
+	temporary, err := os.CreateTemp(stateDirectory, ".release-signing-key-")
+	if err != nil {
+		return fmt.Errorf("create pinned release signing key: %w", err)
+	}
+	temporaryPath := temporary.Name()
+	committed := false
+	defer func() {
+		_ = temporary.Close()
+		if !committed {
+			_ = os.Remove(temporaryPath)
+		}
+	}()
+	if err := temporary.Chmod(0o600); err != nil {
+		return err
+	}
+	if _, err := temporary.WriteString(normalized + "\n"); err != nil {
+		return err
+	}
+	if err := temporary.Sync(); err != nil {
+		return err
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	if err := os.Link(temporaryPath, path); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return PinReleaseSigningPublicKey(stateDirectory, normalized)
+		}
+		return fmt.Errorf("pin release signing key: %w", err)
+	}
+	if err := os.Remove(temporaryPath); err != nil {
+		return fmt.Errorf("remove release signing key temporary file: %w", err)
+	}
+	committed = true
+	return nil
+}
+
+func loadReleaseSigningPublicKey(stateDirectory string) (ed25519.PublicKey, error) {
+	encoded, err := os.ReadFile(ReleaseSigningPublicKeyPath(stateDirectory))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("release signing key is not configured; reinstall this Agent with a pinned release key before using web upgrades")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read pinned release signing key: %w", err)
+	}
+	key, err := release.ParsePublicKey(string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("parse pinned release signing key: %w", err)
+	}
+	return key, nil
+}
+
+func StageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory string) (StageResult, error) {
+	publicKey, err := loadReleaseSigningPublicKey(stateDirectory)
+	if err != nil {
+		return StageResult{}, err
+	}
+	return stageUpgrade(ctx, releaseURL, checksumURL, stateDirectory, publicKey, secureHTTPClient())
+}
+
+func stageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory string, publicKey ed25519.PublicKey, client *http.Client) (StageResult, error) {
 	if runtime.GOOS != "linux" || (runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64") {
 		return StageResult{}, errors.New("online Agent upgrade supports Linux amd64 and arm64 only")
 	}
@@ -71,6 +167,10 @@ func stageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory s
 	}
 	if err := validateHTTPSURL(checksumURL); err != nil {
 		return StageResult{}, fmt.Errorf("checksum URL: %w", err)
+	}
+	signatureURL := checksumURL + ".sig"
+	if err := validateHTTPSURL(signatureURL); err != nil {
+		return StageResult{}, fmt.Errorf("release signature URL: %w", err)
 	}
 	maintenanceDirectory := filepath.Join(stateDirectory, "maintenance")
 	if err := os.MkdirAll(maintenanceDirectory, 0o700); err != nil {
@@ -89,6 +189,13 @@ func stageUpgrade(ctx context.Context, releaseURL, checksumURL, stateDirectory s
 	expectedOuter, err := parseFirstChecksum(checksumBytes)
 	if err != nil {
 		return StageResult{}, fmt.Errorf("parse release checksum: %w", err)
+	}
+	signature, err := downloadBytes(ctx, client, signatureURL, maxSignatureBytes)
+	if err != nil {
+		return StageResult{}, fmt.Errorf("download release signature: %w", err)
+	}
+	if err := release.VerifyChecksum(expectedOuter, string(signature), publicKey); err != nil {
+		return StageResult{}, fmt.Errorf("verify release signature: %w", err)
 	}
 	archivePath := filepath.Join(temporaryDirectory, "release.tar.gz")
 	if err := downloadFile(ctx, client, releaseURL, archivePath, maxArchiveBytes); err != nil {
@@ -428,12 +535,18 @@ func fileChecksum(name string) (string, error) {
 }
 
 func safeAbsolutePath(value string) bool {
-	return value != "" && filepath.IsAbs(value) && !strings.ContainsAny(value, "\r\n\x00") && filepath.Clean(value) == value
+	// Maintenance requests are consumed by the Linux Agent, so their
+	// installation paths use POSIX semantics even when unit tests run elsewhere.
+	return value != "" && path.IsAbs(value) && !strings.ContainsAny(value, "\r\n\x00") && path.Clean(value) == value
 }
 
 func pathWithin(root, candidate string) bool {
-	relative, err := filepath.Rel(filepath.Clean(root), filepath.Clean(candidate))
-	return err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+	root = path.Clean(root)
+	candidate = path.Clean(candidate)
+	if root == "/" {
+		return candidate != "/" && strings.HasPrefix(candidate, "/")
+	}
+	return candidate != root && strings.HasPrefix(candidate, root+"/")
 }
 
 func replaceFile(source, destination string) error {

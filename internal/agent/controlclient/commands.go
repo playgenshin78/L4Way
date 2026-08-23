@@ -114,6 +114,9 @@ func (r *Runner) executeUpgrade(ctx context.Context, command *controlv1.NodeComm
 	}
 	stage, err := maintenance.StageUpgrade(ctx, command.ReleaseUrl, command.ChecksumUrl, r.config.StateDirectory)
 	if err != nil {
+		if strings.Contains(err.Error(), "release signing key is not configured") {
+			return commandCompletion{result: commandFailure(command, "manual_upgrade_required", "此节点尚未启用已签名升级，请使用新的节点安装命令手动升级一次", r.now())}
+		}
 		return commandCompletion{result: commandFailure(command, "upgrade_verification_failed", "下载或校验新版 Agent 失败", r.now())}
 	}
 	request := maintenance.Request{
@@ -178,9 +181,10 @@ func (r *Runner) executeUninstall(ctx context.Context, command *controlv1.NodeCo
 	return commandCompletion{
 		result: commandSuccess(command, r.now()),
 		finalize: func() {
-			if err := os.RemoveAll(r.config.StateDirectory); err != nil {
-				r.logger.Error("remove uninstalled Agent state", "error", err)
-			}
+			// The privileged maintenance service has already removed the state
+			// directory before reporting success. The running Agent is confined by
+			// systemd and may still see that path as a read-only bind mount, so a
+			// second cleanup attempt here would only produce a false error log.
 			if err := maintenance.StopAgent(r.config.SystemctlPath); err != nil {
 				r.logger.Error("stop uninstalled Agent", "error", err)
 			}

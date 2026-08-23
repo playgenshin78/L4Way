@@ -24,19 +24,19 @@ export function DataTablePagination({
 
   return (
     <div className="flex flex-col items-center justify-between gap-2 px-1 py-3 sm:flex-row">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
         <p className="text-xs text-muted-foreground" aria-live="polite">
           共 {total} 条，第 {start}–{end} 条
         </p>
         {pageSizeOptions && onPageSizeChange ? (
           <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
-            <SelectTrigger className="h-8 w-24" aria-label="每页显示条数">
+            <SelectTrigger className="h-8 w-32 shrink-0 whitespace-nowrap" aria-label="每页显示条数">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {pageSizeOptions.map((size) => (
                 <SelectItem key={size} value={String(size)}>
-                  {size} 条/页
+                  每页 {size} 条
                 </SelectItem>
               ))}
             </SelectContent>

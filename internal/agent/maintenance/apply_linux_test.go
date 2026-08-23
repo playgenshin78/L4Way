@@ -4,11 +4,27 @@ package maintenance
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestServiceTransitionAcceptedOnlyForSIGTERM(t *testing.T) {
+	terminated := exec.Command("sh", "-c", "kill -TERM $$").Run()
+	if terminated == nil || !serviceTransitionAccepted(terminated) {
+		t.Fatalf("SIGTERM transition error was not accepted: %v", terminated)
+	}
+	failed := exec.Command("sh", "-c", "exit 1").Run()
+	if failed == nil || serviceTransitionAccepted(failed) {
+		t.Fatalf("ordinary exit failure was accepted: %v", failed)
+	}
+	if serviceTransitionAccepted(errors.New("signal: terminated")) {
+		t.Fatal("plain error text must not be accepted as a process SIGTERM")
+	}
+}
 
 func TestApplyUpgradeInstallsVerifiedExecutable(t *testing.T) {
 	root := t.TempDir()
@@ -67,14 +83,31 @@ func TestApplyUninstallRemovesInstallationAfterDisablingService(t *testing.T) {
 	t.Setenv("FLUX_TEST_SYSTEMCTL_LOG", logPath)
 	systemctl := filepath.Join(root, "systemctl")
 	writeExecutable(t, systemctl, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FLUX_TEST_SYSTEMCTL_LOG\"\n")
+	stateDirectory := filepath.Join(root, "state")
+	identityDirectory := filepath.Join(stateDirectory, "identity")
+	maintenanceDirectory := filepath.Join(stateDirectory, "maintenance")
+	if err := os.MkdirAll(identityDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(maintenanceDirectory, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	request := Request{
 		AgentUnitPath:         filepath.Join(root, "flux-agent.service"),
 		MaintenanceUnitPath:   filepath.Join(root, "flux-agent-maintenance.service"),
 		DestinationExecutable: filepath.Join(root, "flux-agent"),
+		IdentityDirectory:     identityDirectory,
+		StateDirectory:        stateDirectory,
 	}
 	sysctlPath := filepath.Join(root, "90-flux-forwarding.conf")
-	requestPath := filepath.Join(root, "request.json")
-	for _, path := range []string{request.AgentUnitPath, request.MaintenanceUnitPath, request.DestinationExecutable, sysctlPath, requestPath} {
+	requestPath := filepath.Join(maintenanceDirectory, "request.json")
+	stateFiles := []string{
+		filepath.Join(identityDirectory, "identity.json"),
+		filepath.Join(stateDirectory, "state.json"),
+		filepath.Join(stateDirectory, "wireguard.key"),
+		filepath.Join(maintenanceDirectory, "flux-agent.previous"),
+	}
+	for _, path := range append([]string{request.AgentUnitPath, request.MaintenanceUnitPath, request.DestinationExecutable, sysctlPath, requestPath}, stateFiles...) {
 		if err := os.WriteFile(path, []byte("test"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -82,7 +115,7 @@ func TestApplyUninstallRemovesInstallationAfterDisablingService(t *testing.T) {
 	if err := applyUninstall(context.Background(), request, requestPath, systemctl, sysctlPath); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{request.AgentUnitPath, request.MaintenanceUnitPath, request.DestinationExecutable, sysctlPath, requestPath} {
+	for _, path := range []string{request.AgentUnitPath, request.MaintenanceUnitPath, request.DestinationExecutable, sysctlPath, request.StateDirectory} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("uninstall left %s: %v", path, err)
 		}

@@ -31,7 +31,7 @@ func TestResolvePlanTargetsRefreshesOwnerDomainWithoutPublishingHostname(t *test
 		BackendPools: []cluster.BackendPool{{ID: "pool", Backends: []cluster.Backend{{
 			ID: "primary", Target: spec.Endpoint{Address: netip.MustParseAddr("192.0.2.10"), Hostname: "example.com", Port: 443},
 		}}}},
-		Forwards: []cluster.Forward{{ID: "forward", UserID: "owner", BackendPoolID: "pool"}},
+		Forwards: []cluster.Forward{{ID: "forward", UserID: "owner", TunnelID: "line-owner", BackendPoolID: "pool"}},
 	}
 	resolved, err := repository.resolvePlanTargets(ctx, repository.pool, plan)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestResolvePlanTargetsRefreshesOwnerDomainWithoutPublishingHostname(t *test
 	}
 }
 
-func TestResolvePlanTargetsKeepsAllowedFallbackWhenDNSMovesOutsideTenantPolicy(t *testing.T) {
+func TestResolvePlanTargetsKeepsFallbackWhenDNSMovesIntoTenantDenyList(t *testing.T) {
 	ctx := context.Background()
 	repository, err := Open(ctx, filepath.Join(t.TempDir(), "flux.db"))
 	if err != nil {
@@ -57,7 +57,7 @@ func TestResolvePlanTargetsKeepsAllowedFallbackWhenDNSMovesOutsideTenantPolicy(t
 		t.Fatal(err)
 	}
 	policy := iam.EmptyPolicy("tenant_dns")
-	policy.AllowedTargetCIDRs = []string{"192.0.2.0/24"}
+	policy.DeniedTargetCIDRs = []string{"198.51.100.0/24"}
 	if _, _, _, err := repository.CreateTenant(ctx, TenantCreate{
 		ID: "tenant_dns", Name: "DNS tenant", Username: "dns-user", DisplayName: "DNS user",
 		PasswordHash: "0123456789abcdef0123456789abcdef", InitialPolicy: &policy,
@@ -71,7 +71,7 @@ func TestResolvePlanTargetsKeepsAllowedFallbackWhenDNSMovesOutsideTenantPolicy(t
 		BackendPools: []cluster.BackendPool{{ID: "pool", Backends: []cluster.Backend{{
 			ID: "primary", Target: spec.Endpoint{Address: netip.MustParseAddr("192.0.2.10"), Hostname: "example.com", Port: 443},
 		}}}},
-		Forwards: []cluster.Forward{{ID: "forward", UserID: "tenant_dns", BackendPoolID: "pool"}},
+		Forwards: []cluster.Forward{{ID: "forward", UserID: "tenant_dns", TunnelID: "line-dns", BackendPoolID: "pool"}},
 	}
 
 	resolved, err := repository.resolvePlanTargets(ctx, repository.pool, plan)

@@ -2,11 +2,18 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { AuditPage } from "@/features/audit/audit-page";
+import { actionLabel, AuditPage } from "@/features/audit/audit-page";
 import { loginAs, renderApp, resetTestState } from "@/test/utils";
 
 describe("审计文案", () => {
   beforeEach(resetTestState);
+
+  it("为线路、节点连接和节点配置使用明确的管理动作名称", () => {
+    expect(actionLabel("line.create")).toBe("创建线路");
+    expect(actionLabel("fabric.connection.create")).toBe("创建节点连接");
+    expect(actionLabel("fabric.connection.delete")).toBe("删除节点连接");
+    expect(actionLabel("node.configuration.update")).toBe("配置节点");
+  });
 
   it("用可读中文展示操作和详情，不暴露内部字段", async () => {
     await loginAs("owner");

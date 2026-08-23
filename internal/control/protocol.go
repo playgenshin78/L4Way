@@ -39,6 +39,10 @@ func DefaultCapabilities() []*controlv1.Capability {
 		{Name: "nft.protocol-block", Version: 1},
 		{Name: "diagnostics.tcp-connect", Version: 1},
 		{Name: "agent.maintenance", Version: 1},
+		// A node must explicitly advertise this capability before the Controller
+		// can ask it to install a web-delivered upgrade. Older Agents only check
+		// a downloadable checksum and do not have a locally pinned signing key.
+		{Name: "agent.maintenance.signed-release", Version: 1},
 	}
 }
 

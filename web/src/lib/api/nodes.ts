@@ -1,22 +1,56 @@
 import { apiConfig, request } from "./client";
-import type { FluxNode, InstallCommand, InstallCommandRequest, NodeActionResponse, NodeProtocolBlocksUpdate, Paginated } from "./types";
+import type {
+  FluxNode,
+  InstallCommand,
+  InstallCommandRequest,
+  NodeActionResponse,
+  NodeConfigurationUpdate,
+  NodeProtocolBlocksUpdate,
+  Paginated,
+} from "./types";
 
 const emptyProtocolBlocks = () => ({ http: false, https: false, socks: false, tls: false });
 
-export function listNodes() {
-  return request<{ items: FluxNode[]; total: number }>("/nodes?limit=200").then((raw) => ({
-    items: raw.items.map((node) => ({
-      ...node,
-      labels: node.labels ?? [],
-      listen_ips: node.listen_ips ?? [],
-      forwards_count: node.forwards_count ?? 0,
-      protocol_blocks: { ...emptyProtocolBlocks(), ...(node.protocol_blocks ?? {}) },
-      resource_version: node.resource_version ?? 1,
-    })),
+export interface NodeListQuery {
+  page?: number;
+  page_size?: number;
+}
+
+function normalizeNode(node: FluxNode): FluxNode {
+  return {
+    ...node,
+    labels: node.labels ?? [],
+    listen_ips: node.listen_ips ?? [],
+    forwards_count: node.forwards_count ?? 0,
+    protocol_blocks: { ...emptyProtocolBlocks(), ...(node.protocol_blocks ?? {}) },
+    resource_version: node.resource_version ?? 0,
+    configured: node.configured ?? false,
+    enabled: node.enabled ?? true,
+    roles: node.roles ?? [],
+    failure_domain: node.failure_domain ?? "",
+    capacity: node.capacity ?? { max_forwards: 0 },
+  };
+}
+
+/** 节点列表使用服务端分页；其他表单不传参数时仍会取得完整的常用节点列表。 */
+export async function listNodes(query: NodeListQuery = {}): Promise<Paginated<FluxNode>> {
+  const page = Math.max(1, query.page ?? 1);
+  const pageSize = Math.min(200, Math.max(1, query.page_size ?? 200));
+
+  if (apiConfig.USE_MOCK) {
+    const raw = await request<Paginated<FluxNode>>(`/nodes?page=${page}&page_size=${pageSize}`);
+    return { ...raw, items: raw.items.map(normalizeNode) };
+  }
+
+  const raw = await request<{ items: FluxNode[]; total: number }>(
+    `/nodes?limit=${pageSize}&offset=${(page - 1) * pageSize}`,
+  );
+  return {
+    items: raw.items.map(normalizeNode),
     total: raw.total,
-    page: 1,
-    page_size: 200,
-  } satisfies Paginated<FluxNode>));
+    page,
+    page_size: pageSize,
+  };
 }
 
 export async function createInstallCommand(input: InstallCommandRequest) {
@@ -50,10 +84,18 @@ export function updateNodeProtocolBlocks(nodeId: string, input: NodeProtocolBloc
   return request<void>(`/nodes/${encodeURIComponent(nodeId)}/protocol-blocks`, { method: "PATCH", body: input });
 }
 
+export function updateNodeConfiguration(nodeId: string, input: NodeConfigurationUpdate) {
+  return request<void>(`/nodes/${encodeURIComponent(nodeId)}/configuration`, { method: "PATCH", body: input });
+}
+
 export function upgradeNode(nodeId: string) {
   return request<NodeActionResponse>(`/nodes/${encodeURIComponent(nodeId)}/upgrade`, { method: "POST" });
 }
 
 export function uninstallNode(nodeId: string) {
   return request<NodeActionResponse>(`/nodes/${encodeURIComponent(nodeId)}/uninstall`, { method: "POST" });
+}
+
+export function revokeNode(nodeId: string) {
+  return request<void>(`/nodes/${encodeURIComponent(nodeId)}/revoke`, { method: "POST" });
 }

@@ -42,7 +42,7 @@ func (s *Server) handleForwardTCPCheck(writer http.ResponseWriter, request *http
 	if forward.PathMode == spec.PathDirect && len(forward.Ingress.NodeIDs) == 1 {
 		executionNode = forward.Ingress.NodeIDs[0]
 	} else if forward.PathMode == spec.PathViaExit && forward.Exit != nil && len(forward.Exit.NodeIDs) == 1 {
-		// A tunnel forward reaches the target from its exit node. The one-shot
+		// A relay-line forward reaches the target from its exit node. The one-shot
 		// tcping measures connect latency only; it never sends a speed-test payload.
 		executionNode = forward.Exit.NodeIDs[0]
 	}
@@ -75,10 +75,15 @@ func (s *Server) handleForwardTCPCheck(writer http.ResponseWriter, request *http
 		"reachable": result.Success, "latency_ms": float64(result.LatencyMicros) / 1000,
 		"execution_node_id": executionNode, "error_code": result.ErrorCode,
 	})
-	writeData(writer, http.StatusOK, map[string]any{
+	response := map[string]any{
 		"forward_id": forward.ID, "reachable": result.Success, "checked_at": checkedAt,
-		"latency_ms": float64(result.LatencyMicros) / 1000, "execution_node_id": executionNode, "message": result.ErrorMessage,
-	})
+		"latency_ms": float64(result.LatencyMicros) / 1000, "message": result.ErrorMessage,
+	}
+	// 诊断结果对租户只展示可连接性和延迟；实际执行节点属于 Owner 网络拓扑。
+	if session.Account.Role == "owner" {
+		response["execution_node_id"] = executionNode
+	}
+	writeData(writer, http.StatusOK, response)
 }
 
 func (s *Server) handleUpgradeNode(writer http.ResponseWriter, request *http.Request) {
@@ -91,8 +96,8 @@ func (s *Server) handleUpgradeNode(writer http.ResponseWriter, request *http.Req
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if !validHTTPSDownloadURL(s.config.NodeReleaseURL) {
-		writeError(writer, http.StatusConflict, "agent_upgrade_not_configured", "Controller 尚未配置 Agent 发行包地址")
+	if !validHTTPSDownloadURL(s.config.NodeReleaseURL) || s.config.NodeReleaseSigningPublicKey == "" {
+		writeError(writer, http.StatusConflict, "agent_upgrade_not_configured", "Controller 尚未配置已签名的 Agent 发行包")
 		return
 	}
 	node, err := s.nodeSummary(request.Context(), nodeID)
@@ -106,6 +111,10 @@ func (s *Server) handleUpgradeNode(writer http.ResponseWriter, request *http.Req
 	}
 	if !nodeHasCapability(node, "agent.maintenance", 1) {
 		writeError(writer, http.StatusConflict, "manual_upgrade_required", "当前 Agent 版本不支持网页升级，请先手动升级一次")
+		return
+	}
+	if !nodeHasCapability(node, "agent.maintenance.signed-release", 1) {
+		writeError(writer, http.StatusConflict, "manual_upgrade_required", "当前 Agent 尚未启用已签名升级，请使用新的节点安装命令手动升级一次")
 		return
 	}
 	// Once a maintenance command is queued, a browser disconnect must not
@@ -163,14 +172,6 @@ func (s *Server) handleUninstallNode(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusConflict, "node_not_active", "节点尚未接入或已经吊销")
 		return
 	}
-	if node.DesiredGeneration != node.AppliedGeneration {
-		writeError(writer, http.StatusConflict, "node_not_synced", "节点配置尚未同步完成，暂时不能卸载")
-		return
-	}
-	if !nodeHasCapability(node, "agent.maintenance", 1) {
-		writeError(writer, http.StatusConflict, "manual_uninstall_required", "当前 Agent 版本不支持网页卸载")
-		return
-	}
 	planRecord, err := s.repository.ActiveClusterPlan(request.Context(), s.config.PlanID)
 	if err != nil {
 		s.writeRepositoryError(writer, err)
@@ -178,6 +179,23 @@ func (s *Server) handleUninstallNode(writer http.ResponseWriter, request *http.R
 	}
 	if nodeUsedByForward(planRecord.Plan, nodeID) {
 		writeError(writer, http.StatusConflict, "node_in_use", "请先迁移或删除这个节点承载的全部转发")
+		return
+	}
+	usedByTunnel, err := s.nodeUsedByTunnel(request.Context(), nodeID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	if usedByTunnel {
+		writeError(writer, http.StatusConflict, "node_in_use", "请先删除或修改使用此节点的线路")
+		return
+	}
+	if node.DesiredGeneration != node.AppliedGeneration {
+		writeError(writer, http.StatusConflict, "node_not_synced", "节点配置尚未同步完成，暂时不能卸载")
+		return
+	}
+	if !nodeHasCapability(node, "agent.maintenance", 1) {
+		writeError(writer, http.StatusConflict, "manual_uninstall_required", "当前 Agent 版本不支持网页卸载")
 		return
 	}
 	commandContext, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), 100*time.Second)

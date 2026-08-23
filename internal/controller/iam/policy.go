@@ -12,7 +12,10 @@ import (
 	"flux.local/flux/internal/spec"
 )
 
-var protectedTargetCIDRs = mustPrefixes("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4")
+var (
+	protectedTargetCIDRs = mustPrefixes("0.0.0.0/8", "127.0.0.0/8", "169.254.0.0/16", "224.0.0.0/4", "240.0.0.0/4")
+	privateTargetCIDRs   = mustPrefixes("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+)
 
 func (p Policy) Validate() error {
 	if err := ValidateInternalID("tenant_id", p.TenantID); err != nil {
@@ -27,21 +30,17 @@ func (p Policy) Validate() error {
 	if p.IngressRateLimitBPS > math.MaxInt64 || p.EgressRateLimitBPS > math.MaxInt64 || p.TrafficQuotaBytes > math.MaxInt64 {
 		return errors.New("policy numeric limit exceeds SQLite integer range")
 	}
-	for name, values := range map[string][]string{
-		"allowed_ingress_nodes": p.AllowedIngressNodes,
-		"allowed_exit_nodes":    p.AllowedExitNodes,
-	} {
-		if err := validateIdentifiers(name, values); err != nil {
-			return err
+	switch p.EffectiveTrafficQuotaMode() {
+	case TrafficQuotaUnlimited:
+		if p.TrafficQuotaBytes != 0 {
+			return errors.New("unlimited traffic quota must not set quota bytes")
 		}
-	}
-	if err := validateListenIPs(p.AllowedListenIPs); err != nil {
-		return err
-	}
-	for index, portRange := range p.AllowedPortRanges {
-		if portRange.Start == 0 || portRange.End == 0 || portRange.Start > portRange.End {
-			return fmt.Errorf("allowed_port_ranges[%d] is invalid", index)
+	case TrafficQuotaLifetime, TrafficQuotaMonthly:
+		if p.TrafficQuotaBytes == 0 {
+			return errors.New("limited traffic quota must set quota bytes")
 		}
+	default:
+		return fmt.Errorf("traffic quota mode %q is unsupported", p.TrafficQuotaMode)
 	}
 	seenProtocols := make(map[spec.Protocol]bool)
 	for _, protocol := range p.AllowedProtocols {
@@ -52,9 +51,6 @@ func (p Policy) Validate() error {
 			return fmt.Errorf("allowed protocol %q is duplicated", protocol)
 		}
 		seenProtocols[protocol] = true
-	}
-	if _, err := parsePrefixes("allowed_target_cidrs", p.AllowedTargetCIDRs); err != nil {
-		return err
 	}
 	if _, err := parsePrefixes("denied_target_cidrs", p.DeniedTargetCIDRs); err != nil {
 		return err
@@ -69,35 +65,19 @@ func (p Policy) AuthorizeForward(forward spec.ForwardSpec, currentForwardCount u
 	if forward.UserID != p.TenantID {
 		return violation("forward does not belong to the authenticated tenant")
 	}
-	if p.MaxForwards == 0 || currentForwardCount >= p.MaxForwards {
+	// Zero means no count cap. The UI represents this as an empty limit field.
+	if p.MaxForwards > 0 && currentForwardCount >= p.MaxForwards {
 		return violation("forward limit has been reached")
 	}
-	if !contains(p.AllowedIngressNodes, forward.IngressNodeID) {
-		return violation("ingress node is not assigned to this tenant")
-	}
-	if forward.PathMode == spec.PathViaExit {
-		if !p.AllowViaExit {
-			return violation("cross-node forwarding is not allowed")
-		}
-		if forward.ExitNodeID == "" || !contains(p.AllowedExitNodes, forward.ExitNodeID) {
-			return violation("exit node is not assigned to this tenant")
-		}
-	} else if forward.PathMode != spec.PathDirect {
+	if forward.PathMode != spec.PathViaExit && forward.PathMode != spec.PathDirect {
 		return violation("forward path mode is unsupported")
 	}
-	listenIP := forward.Listen.Address
-	if !listenIP.Is4() || !contains(p.AllowedListenIPs, listenIP.String()) {
-		return violation("listen IP is not assigned to this tenant")
-	}
-	if !portAllowed(p.AllowedPortRanges, forward.Listen.Port) {
-		return violation("listen port is outside the assigned ranges")
-	}
 	if len(forward.Protocols) == 0 {
-		return violation("at least one protocol is required")
+		return violation("至少选择一种协议")
 	}
 	for _, protocol := range forward.Protocols {
 		if !protocolAllowed(p.AllowedProtocols, protocol) {
-			return violation("protocol is not assigned to this tenant")
+			return violation("所选协议不在允许范围内")
 		}
 	}
 	if err := p.AuthorizeTarget(forward.Target.Address); err != nil {
@@ -105,24 +85,24 @@ func (p Policy) AuthorizeForward(forward spec.ForwardSpec, currentForwardCount u
 	}
 	if forward.RateLimit != nil {
 		if p.IngressRateLimitBPS > 0 && forward.RateLimit.IngressBitsPerSecond > p.IngressRateLimitBPS {
-			return violation("upload rate exceeds the tenant policy")
+			return violation("限速不能超过账号上限")
 		}
 		if p.EgressRateLimitBPS > 0 && forward.RateLimit.EgressBitsPerSecond > p.EgressRateLimitBPS {
-			return violation("download rate exceeds the tenant policy")
+			return violation("限速不能超过账号上限")
 		}
 	}
-	if forward.TrafficQuota != nil && p.TrafficQuotaBytes > 0 && forward.TrafficQuota.Bytes > p.TrafficQuotaBytes {
-		return violation("traffic quota exceeds the tenant policy")
+	if forward.TrafficQuota != nil && p.EffectiveTrafficQuotaMode() == TrafficQuotaLifetime && forward.TrafficQuota.Bytes > p.TrafficQuotaBytes {
+		return violation("流量配额不能超过账号上限")
 	}
 	if forward.ExpiresAt != nil && !now.Before(*forward.ExpiresAt) {
-		return violation("forward expiry must be in the future")
+		return violation("到期时间必须晚于当前时间")
 	}
 	if tenantExpiresAt != nil {
 		if !now.Before(*tenantExpiresAt) {
-			return violation("tenant has expired")
+			return violation("账号已到期")
 		}
 		if forward.ExpiresAt == nil || forward.ExpiresAt.After(*tenantExpiresAt) {
-			return violation("forward expiry must not exceed tenant expiry")
+			return violation("到期时间不能晚于账号到期时间")
 		}
 	}
 	return nil
@@ -155,7 +135,7 @@ func (p Policy) DataPlanePolicy() (*spec.UserPolicySpec, error) {
 		}
 	}
 	var trafficQuota *spec.TrafficQuotaSpec
-	if p.TrafficQuotaBytes > 0 {
+	if p.EffectiveTrafficQuotaMode() == TrafficQuotaLifetime {
 		trafficQuota = &spec.TrafficQuotaSpec{Bytes: p.TrafficQuotaBytes, Policy: spec.QuotaPolicyPause}
 	}
 	if rateLimit == nil && trafficQuota == nil {
@@ -166,79 +146,55 @@ func (p Policy) DataPlanePolicy() (*spec.UserPolicySpec, error) {
 	}, nil
 }
 
-// AuthorizeTarget applies the tenant's protected, denied and allowed network
-// rules to a concrete address, including addresses refreshed from DNS.
+// AuthorizeTarget applies system protections, the private-network permission
+// and the tenant's deny list to a concrete address, including DNS refreshes.
 func (p Policy) AuthorizeTarget(address netip.Addr) error {
 	if !address.Is4() {
-		return violation("only IPv4 targets are supported")
+		return violation("目标地址暂只支持 IPv4")
 	}
 	for _, prefix := range protectedTargetCIDRs {
 		if prefix.Contains(address) {
-			return violation("target is in a protected system network")
+			return violation("目标地址位于系统保护网段内")
+		}
+	}
+	if !p.AllowPrivateTargets {
+		for _, prefix := range privateTargetCIDRs {
+			if prefix.Contains(address) {
+				return violation("当前账号未获准访问内网目标")
+			}
 		}
 	}
 	denied, _ := parsePrefixes("denied_target_cidrs", p.DeniedTargetCIDRs)
 	for _, prefix := range denied {
 		if prefix.Contains(address) {
-			return violation("target is explicitly denied by the tenant policy")
+			return violation("目标地址位于禁止网段内")
 		}
 	}
-	allowed, _ := parsePrefixes("allowed_target_cidrs", p.AllowedTargetCIDRs)
-	for _, prefix := range allowed {
-		if prefix.Contains(address) {
-			return nil
-		}
-	}
-	return violation("target is outside the assigned target networks")
+	return nil
 }
 
 func CanonicalizePolicy(policy Policy) Policy {
-	policy.AllowedIngressNodes = uniqueSorted(policy.AllowedIngressNodes)
-	policy.AllowedExitNodes = uniqueSorted(policy.AllowedExitNodes)
-	policy.AllowedListenIPs = uniqueSorted(policy.AllowedListenIPs)
-	policy.AllowedTargetCIDRs = canonicalCIDRs(policy.AllowedTargetCIDRs)
+	policy.TrafficQuotaMode = policy.EffectiveTrafficQuotaMode()
 	policy.DeniedTargetCIDRs = canonicalCIDRs(policy.DeniedTargetCIDRs)
-	sort.Slice(policy.AllowedPortRanges, func(i, j int) bool {
-		if policy.AllowedPortRanges[i].Start == policy.AllowedPortRanges[j].Start {
-			return policy.AllowedPortRanges[i].End < policy.AllowedPortRanges[j].End
-		}
-		return policy.AllowedPortRanges[i].Start < policy.AllowedPortRanges[j].Start
-	})
 	sort.Slice(policy.AllowedProtocols, func(i, j int) bool { return policy.AllowedProtocols[i] < policy.AllowedProtocols[j] })
 	return policy
 }
 
+// EffectiveTrafficQuotaMode preserves the behavior of management clients from
+// before quota windows were introduced: a non-zero quota meant a lifetime
+// account cap, while zero meant unlimited.
+func (p Policy) EffectiveTrafficQuotaMode() TrafficQuotaMode {
+	if p.TrafficQuotaMode != "" {
+		return p.TrafficQuotaMode
+	}
+	if p.TrafficQuotaBytes > 0 {
+		return TrafficQuotaLifetime
+	}
+	return TrafficQuotaUnlimited
+}
+
 func violation(message string) error {
 	return fmt.Errorf("%w: %s", ErrForbidden, message)
-}
-
-func validateIdentifiers(name string, values []string) error {
-	seen := make(map[string]bool)
-	for index, value := range values {
-		if err := ValidateInternalID(fmt.Sprintf("%s[%d]", name, index), value); err != nil {
-			return err
-		}
-		if seen[value] {
-			return fmt.Errorf("%s contains duplicate %q", name, value)
-		}
-		seen[value] = true
-	}
-	return nil
-}
-
-func validateListenIPs(values []string) error {
-	seen := make(map[netip.Addr]bool)
-	for index, value := range values {
-		address, err := netip.ParseAddr(value)
-		if err != nil || !address.Is4() || address.IsUnspecified() || address.IsMulticast() {
-			return fmt.Errorf("allowed_listen_ips[%d] is not a usable IPv4 address", index)
-		}
-		if seen[address] {
-			return fmt.Errorf("allowed_listen_ips contains duplicate %q", value)
-		}
-		seen[address] = true
-	}
-	return nil
 }
 
 func parsePrefixes(name string, values []string) ([]netip.Prefix, error) {
@@ -272,43 +228,9 @@ func canonicalCIDRs(values []string) []string {
 	return result
 }
 
-func uniqueSorted(values []string) []string {
-	result := append([]string(nil), values...)
-	sort.Strings(result)
-	write := 0
-	for _, value := range result {
-		if write == 0 || result[write-1] != value {
-			result[write] = value
-			write++
-		}
-	}
-	return result[:write]
-}
-
 func protocolAllowed(allowed []spec.Protocol, candidate spec.Protocol) bool {
 	for _, protocol := range allowed {
 		if protocol == candidate {
-			return true
-		}
-	}
-	return false
-}
-
-func portAllowed(ranges []PortRange, port uint16) bool {
-	if port == 0 {
-		return false
-	}
-	for _, portRange := range ranges {
-		if port >= portRange.Start && port <= portRange.End {
-			return true
-		}
-	}
-	return false
-}
-
-func contains(values []string, candidate string) bool {
-	for _, value := range values {
-		if value == candidate {
 			return true
 		}
 	}

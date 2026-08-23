@@ -50,9 +50,8 @@ func candidateAllowedForUsers(ctx context.Context, source queryer, address netip
 		if !exists {
 			var err error
 			policy, err = scanPolicy(source.QueryRow(ctx, `
-SELECT tenant_id,allowed_ingress_nodes,allowed_exit_nodes,allowed_listen_ips,allowed_port_ranges,
-       allowed_protocols,allow_via_exit,max_forwards,ingress_rate_limit_bps,egress_rate_limit_bps,
-       traffic_quota_bytes,allowed_target_cidrs,denied_target_cidrs,resource_version,created_at,updated_at
+SELECT tenant_id,allowed_protocols,max_forwards,ingress_rate_limit_bps,egress_rate_limit_bps,
+	       traffic_quota_bytes,traffic_quota_mode,allow_private_targets,denied_target_cidrs,resource_version,created_at,updated_at
 FROM tenant_policies WHERE tenant_id=$1`, userID))
 			if err != nil {
 				return false

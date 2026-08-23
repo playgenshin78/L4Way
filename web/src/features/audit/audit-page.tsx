@@ -30,6 +30,12 @@ const actionLabels: Record<string, string> = {
   "auth.login": "登录",
   "auth.logout": "退出登录",
   "auth.password.change": "修改密码",
+  "auth.owner_password_recovery": "本机恢复 Owner 密码",
+  "line.create": "创建线路",
+  "line.update": "修改线路",
+  "line.delete": "删除线路",
+  "fabric.connection.create": "创建节点连接",
+  "fabric.connection.delete": "删除节点连接",
   "authorization.denied": "权限校验拒绝",
   "csrf.denied": "页面安全校验拒绝",
   "forward.create": "创建转发",
@@ -40,7 +46,8 @@ const actionLabels: Record<string, string> = {
   "forward.tcp_check": "检查 TCP 连通性",
   "node.install_command": "生成节点安装命令",
   "node.install_command.create": "生成节点安装命令",
-  "node.revoke": "停用节点",
+  "node.configuration.update": "配置节点",
+  "node.revoke": "吊销节点身份",
   "node.delete": "删除节点",
   "node.protocol_blocks.update": "修改节点协议拦截",
   "node.upgrade": "升级节点程序",
@@ -51,6 +58,7 @@ const actionLabels: Record<string, string> = {
   "tenant.policy.enforce": "自动执行租户权限",
   "tenant.password.reset": "重置租户密码",
   "traffic.quota.enforce": "流量配额触发暂停",
+  "traffic.quota.monthly.reset": "重置月度流量额度",
   "system.backup.create": "创建备份",
   "system.backup.download": "下载备份",
 };
@@ -59,6 +67,8 @@ const resourceLabels: Record<string, string> = {
   account: "账号",
   backup: "备份",
   forward: "转发",
+  fabric_connection: "节点连接",
+  line: "线路",
   node: "节点",
   route: "页面请求",
   session: "登录会话",
@@ -91,25 +101,34 @@ const detailLabels: Record<string, string> = {
   token_ttl_seconds: "安装命令有效期",
   previous_version: "升级前版本",
   identity_revoked: "节点身份已吊销",
+  first_node_id: "第一台节点",
+  second_node_id: "第二台节点",
+  link_cidr: "连接私网",
+  roles: "节点角色",
+  listen_ips: "监听 IP",
   username: "用户名",
 };
 
 const fieldLabels: Record<string, string> = {
   max_forwards: "转发数量上限",
   traffic_quota_bytes: "流量配额",
-  allowed_ingress_nodes: "入口节点",
-  allowed_exit_nodes: "出口节点",
-  allowed_listen_ips: "监听地址",
-  allowed_port_ranges: "端口范围",
+  traffic_quota_mode: "流量额度周期",
+  allow_private_targets: "允许访问内网目标",
   allowed_protocols: "协议",
-  allowed_target_cidrs: "允许的目标网段",
   denied_target_cidrs: "禁止的目标网段",
+  allowed_ingress_nodes: "已移除的旧设置",
+  allowed_exit_nodes: "已移除的旧设置",
+  allowed_listen_ips: "已移除的旧设置",
+  allowed_port_ranges: "已移除的旧设置",
+  allowed_target_cidrs: "已移除的旧设置",
 };
 
-function actionLabel(action: string): string {
+export function actionLabel(action: string): string {
   if (actionLabels[action]) return actionLabels[action];
   if (action.startsWith("auth.")) return "账号操作";
   if (action.startsWith("forward.")) return "转发操作";
+  if (action.startsWith("fabric.connection.")) return "节点连接操作";
+  if (action.startsWith("line.")) return "线路操作";
   if (action.startsWith("node.")) return "节点操作";
   if (action.startsWith("tenant.")) return "租户操作";
   if (action.startsWith("system.")) return "系统操作";
@@ -138,6 +157,14 @@ function resourceName(event: AuditEvent): string {
   if (event.resource_type === "backup") return "数据备份";
   if (event.resource_type === "forward") {
     return typeof event.detail.listen === "string" ? `转发 ${event.detail.listen}` : "转发规则";
+  }
+  if (event.resource_type === "fabric_connection") {
+    const first = typeof event.detail.first_node_id === "string" ? event.detail.first_node_id : "";
+    const second = typeof event.detail.second_node_id === "string" ? event.detail.second_node_id : "";
+    return first && second ? `节点 ${first} ↔ ${second}` : "节点连接";
+  }
+  if (event.resource_type === "line") {
+    return event.resource_name ? `线路 ${event.resource_name}` : "线路";
   }
   if (event.resource_type === "tenant" || event.resource_type === "tenant_policy") {
     return typeof event.detail.username === "string" ? `租户 ${event.detail.username}` : "租户账号";
@@ -232,6 +259,8 @@ export function AuditPage() {
                 <SelectItem value="all">全部动作</SelectItem>
                 <SelectItem value="auth.">登录 / 登出</SelectItem>
                 <SelectItem value="forward.">转发操作</SelectItem>
+                <SelectItem value="line.">线路操作</SelectItem>
+                <SelectItem value="fabric.connection.">节点连接</SelectItem>
                 <SelectItem value="node.">节点操作</SelectItem>
                 <SelectItem value="tenant.">租户操作</SelectItem>
                 <SelectItem value="system.">系统操作</SelectItem>
@@ -291,7 +320,7 @@ export function AuditPage() {
           </div>
         ) : (
           <>
-            <Table>
+            <Table className="responsive-card-table min-w-[760px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>时间</TableHead>
@@ -314,21 +343,21 @@ export function AuditPage() {
                     tabIndex={0}
                     aria-label={`查看审计详情 ${actionLabel(e.action)}`}
                   >
-                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                    <TableCell data-label="时间" className="whitespace-nowrap text-xs text-muted-foreground">
                       {formatDateTime(e.created_at)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell data-label="操作者">
                       <span className="font-medium">{actorName(e)}</span>
                       {!isSystemActor(e) ? (
                         <span className="ml-1 text-xs text-muted-foreground">（{actorRoleLabel(e)}）</span>
                       ) : null}
                     </TableCell>
-                    <TableCell className="text-sm">{actionLabel(e.action)}</TableCell>
-                    <TableCell className="text-xs">{resourceName(e)}</TableCell>
-                    <TableCell>
+                    <TableCell data-label="动作" data-card-primary="true" className="text-sm font-medium">{actionLabel(e.action)}</TableCell>
+                    <TableCell data-label="操作对象" className="text-xs">{resourceName(e)}</TableCell>
+                    <TableCell data-label="结果">
                       <Badge variant={resultVariant[e.result]}>{resultLabel[e.result]}</Badge>
                     </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">{e.source_ip}</TableCell>
+                    <TableCell data-label="来源 IP" className="font-mono text-xs text-muted-foreground">{e.source_ip}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
