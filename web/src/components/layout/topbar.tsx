@@ -40,7 +40,7 @@ export function Topbar({ account }: { account: Account }) {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur-md">
       <div className="flex h-14 items-center gap-2 px-4 sm:px-6">
         <Button
           variant="ghost"

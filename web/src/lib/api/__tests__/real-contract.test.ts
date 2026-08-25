@@ -28,6 +28,16 @@ afterEach(() => {
 });
 
 describe("真实 Controller 契约适配", () => {
+  const state = {
+    desired_status: "active",
+    sync_status: "in_sync",
+    node_status: "online",
+    reachability: "unknown",
+    operation_status: "ready",
+    allowed_actions: ["edit", "edit_port", "pause", "delete"],
+    blocked_reasons: [],
+  };
+
   it("接受 204 无响应体", async () => {
     __setFetcherForTest(async () => new Response(null, { status: 204 }));
     await expect(logout()).resolves.toBeUndefined();
@@ -36,16 +46,22 @@ describe("真实 Controller 契约适配", () => {
   it("映射线路转发，并在 PATCH 时不回传节点拓扑", async () => {
     const requests: Array<{ method: string; body: unknown }> = [];
     const rawForward = {
+      ...state,
       id: "fwd_a",
       tenant_id: "tenant_a",
       line_id: "line_a",
       line_name: "欧洲线路",
       protocols: ["tcp"],
-      listen: { address: "198.51.100.10", port: 20000 },
+      listen: { address: "10.0.0.10", port: 20000 },
+      bind_endpoint: { address: "10.0.0.10", port: 20000 },
+      access_endpoint: { address: "198.51.100.10", port: 20000 },
       target: { address: "192.0.2.10", port: 443 },
       lifecycle: "active",
       resource_version: 3,
       editable: true,
+      port_editable: true,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
       rate_limit: {
         ingress_bits_per_second: 10_000_000,
         egress_bits_per_second: 10_000_000,
@@ -57,19 +73,19 @@ describe("真实 Controller 契约适配", () => {
       const method = init?.method ?? "GET";
       requests.push({ method, body: init?.body ? JSON.parse(String(init.body)) : null });
       if (method === "GET") return data(rawForward);
-      return data({ forward: { ...rawForward, lifecycle: "paused", resource_version: 4 }, rollout: { scheduled: true, revision: 8 } });
+      return data({ forward: { ...rawForward, lifecycle: "paused", desired_status: "paused", sync_status: "syncing", resource_version: 4 }, rollout: { scheduled: true, revision: 8 } });
     });
 
     const updated = await updateForward("fwd_a", { enabled: false, resource_version: 3 });
     expect(updated.status).toBe("paused");
-    expect(updated.rollout?.state).toBe("pending");
-    expect(requests[1].body).toMatchObject({
-      protocols: ["tcp"],
+    expect(updated.sync_status).toBe("syncing");
+    expect(updated.access_endpoint).toEqual({ address: "198.51.100.10", port: 20000 });
+    expect(requests[0].body).toMatchObject({
       enabled: false,
       resource_version: 3,
     });
-    expect(requests[1].body).not.toHaveProperty("path_mode");
-    expect(requests[1].body).not.toHaveProperty("ingress_node_id");
+    expect(requests[0].body).not.toHaveProperty("path_mode");
+    expect(requests[0].body).not.toHaveProperty("ingress_node_id");
   });
 
   it("在客户端完成真实列表分页和筛选", async () => {
@@ -77,28 +93,38 @@ describe("真实 Controller 契约适配", () => {
       data({
         items: [
           {
+            ...state,
             id: "fwd_tcp",
             tenant_id: "tenant_a",
             line_id: "line_a",
             line_name: "欧洲线路",
             protocols: ["tcp"],
-            listen: { address: "198.51.100.10", port: 20000 },
+            listen: { address: "10.0.0.10", port: 20000 },
+            access_endpoint: { address: "198.51.100.10", port: 20000 },
             target: { address: "192.0.2.10", port: 443 },
             lifecycle: "active",
             resource_version: 1,
             editable: true,
+            port_editable: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
           },
           {
+            ...state,
             id: "fwd_udp",
             tenant_id: "tenant_a",
             line_id: "line_a",
             line_name: "欧洲线路",
             protocols: ["udp"],
-            listen: { address: "198.51.100.10", port: 20001 },
+            listen: { address: "10.0.0.10", port: 20001 },
+            access_endpoint: { address: "198.51.100.10", port: 20001 },
             target: { address: "192.0.2.11", port: 53 },
             lifecycle: "paused",
             resource_version: 1,
             editable: true,
+            port_editable: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
           },
         ],
       }),

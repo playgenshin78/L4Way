@@ -7,6 +7,9 @@ import type {
   InstallCommand,
   Tenant,
   Line,
+  ResourceState,
+  CleanupOperation,
+  RolloutOperation,
 } from "../types";
 
 /**
@@ -20,6 +23,19 @@ const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString();
+
+export function mockResourceState(overrides: Partial<ResourceState> = {}): ResourceState {
+  return {
+    desired_status: "active",
+    sync_status: "in_sync",
+    node_status: "online",
+    reachability: "unknown",
+    operation_status: "ready",
+    allowed_actions: [],
+    blocked_reasons: [],
+    ...overrides,
+  };
+}
 
 /* --------------------------------- 账号 --------------------------------- */
 
@@ -37,6 +53,7 @@ export const accounts: StoredAccount[] = [
 
 export const nodes: L4WayNode[] = [
   {
+    ...mockResourceState({ desired_status: "accepting_new_work", allowed_actions: ["configure", "edit_protocol_policy", "upgrade"], blocked_reasons: ["node_has_forwards", "node_has_lines"] }),
     id: "fra-01",
     status: "online",
     agent_version: "0.9.4",
@@ -44,18 +61,32 @@ export const nodes: L4WayNode[] = [
     applied_generation: 5,
     last_seen_at: iso(now - 20_000),
     labels: ["eu", "de", "ssd"],
-    listen_ips: ["203.0.113.10", "203.0.113.11"],
+    listen_ips: ["10.0.0.10", "10.0.0.11"],
+    line_bind_addresses: ["10.0.0.10", "10.0.0.11"],
+    observed_addresses: [
+      { address: "10.0.0.10", interface_name: "ens3", scope: "private", default_route: true },
+      { address: "10.0.0.11", interface_name: "ens4", scope: "private", default_route: false },
+    ],
     forwards_count: 6,
+    lines_count: 3,
     protocol_blocks: { http: false, https: false, socks: false, tls: false },
+    applied_protocol_blocks: { http: false, https: false, socks: false, tls: false },
+    protocol_blocks_sync: "in_sync",
     created_at: iso(now - 92 * DAY),
     resource_version: 7,
     configured: true,
     enabled: true,
+    allow_new_work: true,
     roles: ["ingress", "exit"],
     failure_domain: "fra-zone-a",
     capacity: { max_forwards: 1000, ingress_bits_per_second: 1_000_000_000, egress_bits_per_second: 1_000_000_000 },
+    schema_compatible: true,
+    cleanup_capable: true,
+    capabilities: [{ name: "nft.force-delete", version: 1 }],
+    supported_schema_versions: [1],
   },
   {
+    ...mockResourceState({ desired_status: "accepting_new_work", allowed_actions: ["configure", "edit_protocol_policy", "upgrade"], blocked_reasons: ["node_has_forwards", "node_has_lines"] }),
     id: "fra-02",
     status: "online",
     agent_version: "0.9.4",
@@ -63,18 +94,29 @@ export const nodes: L4WayNode[] = [
     applied_generation: 3,
     last_seen_at: iso(now - 45_000),
     labels: ["eu", "de"],
-    listen_ips: ["203.0.113.20"],
+    listen_ips: ["10.0.0.20"],
+    line_bind_addresses: ["10.0.0.20"],
+    observed_addresses: [{ address: "10.0.0.20", interface_name: "ens3", scope: "private", default_route: true }],
     forwards_count: 4,
+    lines_count: 2,
     protocol_blocks: { http: true, https: false, socks: true, tls: false },
+    applied_protocol_blocks: { http: true, https: false, socks: true, tls: false },
+    protocol_blocks_sync: "in_sync",
     created_at: iso(now - 60 * DAY),
     resource_version: 4,
     configured: true,
     enabled: true,
+    allow_new_work: true,
     roles: ["ingress", "exit"],
     failure_domain: "fra-zone-b",
     capacity: { max_forwards: 1000, ingress_bits_per_second: 1_000_000_000, egress_bits_per_second: 1_000_000_000 },
+    schema_compatible: true,
+    cleanup_capable: true,
+    capabilities: [{ name: "nft.force-delete", version: 1 }],
+    supported_schema_versions: [1],
   },
   {
+    ...mockResourceState({ desired_status: "accepting_new_work", sync_status: "syncing", node_status: "offline", operation_status: "upgrade_required", allowed_actions: ["configure", "edit_protocol_policy"], blocked_reasons: ["node_offline", "node_not_synced", "agent_upgrade_required"] }),
     id: "nyc-01",
     status: "offline",
     agent_version: "0.9.2",
@@ -82,18 +124,32 @@ export const nodes: L4WayNode[] = [
     applied_generation: 7,
     last_seen_at: iso(now - 26 * HOUR),
     labels: ["us", "exit"],
-    listen_ips: ["198.51.100.10", "198.51.100.11"],
+    listen_ips: ["172.30.5.198", "172.30.5.199"],
+    line_bind_addresses: ["172.30.5.198"],
+    observed_addresses: [
+      { address: "172.30.5.198", interface_name: "ens3", scope: "private", default_route: true },
+      { address: "172.30.5.199", interface_name: "ens4", scope: "private", default_route: false },
+    ],
     forwards_count: 3,
+    lines_count: 1,
     protocol_blocks: { http: false, https: false, socks: false, tls: false },
+    applied_protocol_blocks: { http: false, https: false, socks: false, tls: false },
+    protocol_blocks_sync: "in_sync",
     created_at: iso(now - 120 * DAY),
     resource_version: 11,
     configured: true,
     enabled: true,
+    allow_new_work: true,
     roles: ["exit"],
     failure_domain: "nyc-zone-a",
     capacity: { max_forwards: 500 },
+    schema_compatible: false,
+    cleanup_capable: false,
+    capabilities: [],
+    supported_schema_versions: [0],
   },
   {
+    ...mockResourceState({ desired_status: "revoked", node_status: "revoked", operation_status: "revoked", blocked_reasons: ["node_has_lines"] }),
     id: "lon-01",
     status: "revoked",
     agent_version: "0.9.1",
@@ -102,15 +158,25 @@ export const nodes: L4WayNode[] = [
     last_seen_at: iso(now - 40 * DAY),
     labels: ["uk"],
     listen_ips: ["192.0.2.10"],
+    line_bind_addresses: [],
+    observed_addresses: [{ address: "192.0.2.10", interface_name: "ens3", scope: "global", default_route: true }],
     forwards_count: 0,
+    lines_count: 0,
     protocol_blocks: { http: false, https: false, socks: false, tls: false },
+    applied_protocol_blocks: { http: false, https: false, socks: false, tls: false },
+    protocol_blocks_sync: "in_sync",
     created_at: iso(now - 140 * DAY),
     resource_version: 3,
     configured: true,
     enabled: false,
+    allow_new_work: false,
     roles: ["ingress"],
     failure_domain: "lon-zone-a",
     capacity: { max_forwards: 500 },
+    schema_compatible: true,
+    cleanup_capable: true,
+    capabilities: [{ name: "nft.force-delete", version: 1 }],
+    supported_schema_versions: [1],
   },
 ];
 
@@ -187,75 +253,110 @@ export const tenantPolicies: Record<string, import("../types").TenantPolicy> = {
 /** 开发数据也走同一条产品路径：租户只会看到线路，不会得到节点拓扑。 */
 export const lines: Line[] = [
   {
+    ...mockResourceState({ desired_status: "accepting_new_forwards", allowed_actions: ["edit", "create_forward"], blocked_reasons: ["line_has_forwards"] }),
     id: "line-acme-eu",
     name: "欧洲中转线路",
     type: "relay",
     ingress_node_id: "fra-01",
     exit_node_id: "fra-02",
-    listen_address: "203.0.113.10",
+    listen_address: "10.0.0.10",
+    bind_address: "10.0.0.10",
+    access_host: "203.0.113.10",
     port_start: 20000,
     port_end: 20100,
     allow_new_forwards: true,
+    enabled: true,
     tenant_ids: ["t-acme"],
     resource_version: 1,
     created_at: iso(now - 20 * DAY),
     updated_at: iso(now - 1 * DAY),
+    forwards_count: 3,
+    ports_used: 3,
+    ports_available: 98,
   },
   {
+    ...mockResourceState({ desired_status: "accepting_new_forwards", allowed_actions: ["edit", "create_forward"], blocked_reasons: ["line_has_forwards"] }),
     id: "line-acme-direct",
     name: "欧洲直连线路",
     type: "direct",
     ingress_node_id: "fra-01",
-    listen_address: "203.0.113.11",
+    listen_address: "10.0.0.11",
+    bind_address: "10.0.0.11",
+    access_host: "203.0.113.11",
     port_start: 20200,
     port_end: 20299,
     allow_new_forwards: true,
+    enabled: true,
     tenant_ids: ["t-acme"],
     resource_version: 1,
     created_at: iso(now - 10 * DAY),
     updated_at: iso(now - 1 * DAY),
+    forwards_count: 2,
+    ports_used: 2,
+    ports_available: 98,
   },
   {
+    ...mockResourceState({ desired_status: "accepting_new_forwards", allowed_actions: ["edit", "create_forward"], blocked_reasons: ["line_has_forwards"] }),
     id: "line-acme-backup",
     name: "欧洲备用直连线路",
     type: "direct",
     ingress_node_id: "fra-02",
-    listen_address: "203.0.113.20",
+    listen_address: "10.0.0.20",
+    bind_address: "10.0.0.20",
+    access_host: "203.0.113.20",
     port_start: 20000,
     port_end: 30100,
     allow_new_forwards: true,
+    enabled: true,
     tenant_ids: ["t-acme"],
     resource_version: 1,
     created_at: iso(now - 9 * DAY),
     updated_at: iso(now - 1 * DAY),
+    forwards_count: 3,
+    ports_used: 3,
+    ports_available: 10_098,
   },
   {
+    ...mockResourceState({ desired_status: "accepting_new_forwards", allowed_actions: ["edit", "create_forward"], blocked_reasons: ["line_has_forwards"] }),
     id: "line-orbital-fra",
     name: "法兰克福直连线路",
     type: "direct",
     ingress_node_id: "fra-01",
-    listen_address: "203.0.113.10",
+    listen_address: "10.0.0.10",
+    bind_address: "10.0.0.10",
+    access_host: "203.0.113.10",
     port_start: 40000,
     port_end: 40099,
     allow_new_forwards: true,
+    enabled: true,
     tenant_ids: ["t-orbital"],
     resource_version: 1,
     created_at: iso(now - 14 * DAY),
     updated_at: iso(now - 1 * DAY),
+    forwards_count: 3,
+    ports_used: 3,
+    ports_available: 97,
   },
   {
+    ...mockResourceState({ desired_status: "accepting_new_forwards", sync_status: "not_confirmed", node_status: "offline", operation_status: "upgrade_required", blocked_reasons: ["line_node_offline", "agent_upgrade_required", "line_has_forwards"], allowed_actions: ["edit"] }),
     id: "line-orbital-nyc",
     name: "纽约直连线路",
     type: "direct",
     ingress_node_id: "nyc-01",
-    listen_address: "198.51.100.10",
+    listen_address: "172.30.5.198",
+    bind_address: "172.30.5.198",
+    access_host: "198.51.100.10",
     port_start: 40000,
     port_end: 40100,
     allow_new_forwards: true,
+    enabled: true,
     tenant_ids: ["t-orbital"],
     resource_version: 1,
     created_at: iso(now - 14 * DAY),
     updated_at: iso(now - 1 * DAY),
+    forwards_count: 2,
+    ports_used: 2,
+    ports_available: 99,
   },
 ];
 
@@ -265,15 +366,24 @@ export const tunnels = lines;
 /* --------------------------------- 转发 --------------------------------- */
 
 let fwdSeq = 0;
+type ForwardSeed = Omit<
+  Partial<Forward>,
+  "id" | "tenant_name" | "line_id" | "line_name" | "path_mode" | "ingress_node_id" | "ingress_node_name" | "exit_node_id" | "exit_node_name" | "access_endpoint" | "bind_endpoint"
+> & {
+  tenant_id: string;
+  protocols: Forward["protocols"];
+  listen: { address: string; port: number };
+  target: Forward["target"];
+};
+
 function fwd(
-  partial: Omit<Partial<Forward>, "id" | "tenant_name" | "line_id" | "line_name" | "path_mode" | "ingress_node_id" | "ingress_node_name" | "exit_node_id" | "exit_node_name"> &
-    Pick<Forward, "tenant_id" | "protocols" | "listen" | "target">,
+  partial: ForwardSeed,
 ): Forward {
   fwdSeq += 1;
   const tenant = tenants.find((t) => t.id === partial.tenant_id)!;
   const line = lines.find((item) =>
     item.tenant_ids?.includes(partial.tenant_id!) &&
-    item.listen_address === partial.listen?.address &&
+    item.access_host === partial.listen.address &&
     partial.listen.port >= (item.port_start ?? 0) &&
     partial.listen.port <= (item.port_end ?? 0),
   );
@@ -282,19 +392,40 @@ function fwd(
   const exit = line.exit_node_id ? nodes.find((n) => n.id === line.exit_node_id) ?? null : null;
   const createdAgo = (fwdSeq * 3 + 2) * DAY;
   const id = `fw-${String(fwdSeq).padStart(4, "0")}`;
+  const lifecycle = partial.lifecycle ?? partial.status ?? "active";
+  const requestedEndpoint = partial.listen;
+  const { status: _status, enabled: _enabled, lifecycle: _lifecycle, listen: _listen, ...rest } = partial;
+  const state = lifecycle === "draining"
+    ? mockResourceState({ desired_status: "draining", sync_status: "syncing", operation_status: "draining", allowed_actions: ["force_delete"], blocked_reasons: ["forward_deleting"] })
+    : lifecycle === "paused"
+      ? mockResourceState({ desired_status: "paused", allowed_actions: ["edit", "edit_port", "resume", "delete"] })
+      : mockResourceState({ desired_status: "active", allowed_actions: ["edit", "edit_port", "pause", "delete"] });
+  if (ingress.status === "offline") {
+    state.node_status = "offline";
+    state.sync_status = "not_confirmed";
+    state.blocked_reasons = [...new Set([...state.blocked_reasons, "required_node_unavailable"])];
+  }
   return {
+    ...state,
     id,
-    status: "active",
-    enabled: true,
+    lifecycle,
+    status: lifecycle,
+    enabled: lifecycle === "active",
     rate_limit: null,
     traffic_quota_bytes: null,
     expires_at: null,
     editable: true,
-    rollout: null,
+    port_editable: lifecycle === "active" || lifecycle === "paused",
     created_at: iso(now - createdAgo),
     updated_at: iso(now - createdAgo / 2),
     resource_version: 1,
-    ...partial,
+    ...rest,
+    tenant_id: partial.tenant_id,
+    protocols: partial.protocols,
+    target: partial.target,
+    listen: { address: line.bind_address ?? line.listen_address ?? "", port: requestedEndpoint.port },
+    bind_endpoint: { address: line.bind_address ?? line.listen_address ?? "", port: requestedEndpoint.port },
+    access_endpoint: { address: line.access_host, port: requestedEndpoint.port },
     tenant_name: tenant.display_name,
     line_id: line.id,
     line_name: line.name,
@@ -320,6 +451,98 @@ export const forwards: Forward[] = [
   fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40010 }, target: { address: "10.20.1.5", port: 8443 } }),
   fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40011 }, target: { address: "10.20.1.6", port: 8443 }, status: "paused", enabled: false }),
   fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40099 }, target: { address: "10.20.9.1", port: 9000 } }),
+];
+
+/* ---------------------------- 后台操作记录 ---------------------------- */
+
+export const cleanupOperations: CleanupOperation[] = [
+  {
+    ...mockResourceState({ desired_status: "deleted", sync_status: "syncing", node_status: "mixed", reachability: "not_applicable", operation_status: "cleaning", allowed_actions: ["abandon"] }),
+    id: "cleanup-demo-pending",
+    kind: "forward_cleanup",
+    resource_type: "forward",
+    resource_id: "fw-deleted-demo",
+    line_id: "line-acme-eu",
+    mode: "force",
+    status: "pending",
+    access_endpoint: { address: "203.0.113.10", port: 20050 },
+    listen_address: "10.0.0.10",
+    listen_port: 20050,
+    protocols: ["tcp"],
+    pending_nodes: 1,
+    applied_nodes: 1,
+    nodes: [
+      { node_id: "fra-01", status: "applied", applied_at: iso(now - 2 * MIN) },
+      { node_id: "nyc-01", status: "pending" },
+    ],
+    resource_version: 1,
+    created_at: iso(now - 4 * MIN),
+    updated_at: iso(now - 2 * MIN),
+  },
+  {
+    ...mockResourceState({ desired_status: "deleted", sync_status: "error", node_status: "offline", reachability: "not_applicable", operation_status: "upgrade_required", allowed_actions: ["abandon"], blocked_reasons: ["cleanup_failed", "agent_upgrade_required"] }),
+    id: "cleanup-demo-failed",
+    kind: "forward_cleanup",
+    resource_type: "forward",
+    resource_id: "fw-old-agent",
+    line_id: "line-orbital-nyc",
+    mode: "force",
+    status: "failed",
+    access_endpoint: { address: "198.51.100.10", port: 40020 },
+    listen_address: "172.30.5.198",
+    listen_port: 40020,
+    protocols: ["tcp"],
+    pending_nodes: 1,
+    applied_nodes: 0,
+    nodes: [{ node_id: "nyc-01", status: "permanent_error", error_code: "agent_upgrade_required", error_message: "Agent 不支持强制清理能力" }],
+    last_error: "节点 nyc-01 需要升级 Agent 后才能完成清理",
+    resource_version: 2,
+    created_at: iso(now - 2 * HOUR),
+    updated_at: iso(now - 90 * MIN),
+  },
+];
+
+export const cleanupOperationTenants: Record<string, string> = {
+  "cleanup-demo-pending": "t-acme",
+  "cleanup-demo-failed": "t-orbital",
+};
+
+export const rolloutOperations: RolloutOperation[] = [
+  {
+    ...mockResourceState({ desired_status: "revision_active", sync_status: "syncing", reachability: "not_applicable", operation_status: "syncing" }),
+    id: 18,
+    kind: "cluster_rollout",
+    resource_type: "plan",
+    resource_id: "default",
+    revision: 18,
+    action: "forward.update",
+    status: "awaiting_ack",
+    current_stage: 1,
+    wave: "full",
+    phase: "promote",
+    pending_nodes: 1,
+    applied_nodes: 2,
+    failed_nodes: 0,
+    created_at: iso(now - MIN),
+  },
+  {
+    ...mockResourceState({ desired_status: "revision_active", reachability: "not_applicable", operation_status: "completed" }),
+    id: 17,
+    kind: "cluster_rollout",
+    resource_type: "plan",
+    resource_id: "default",
+    revision: 17,
+    action: "line.update",
+    status: "completed",
+    current_stage: 1,
+    wave: "full",
+    phase: "promote",
+    pending_nodes: 0,
+    applied_nodes: 3,
+    failed_nodes: 0,
+    created_at: iso(now - DAY),
+    completed_at: iso(now - DAY + MIN),
+  },
 ];
 
 /* --------------------------------- 审计 --------------------------------- */
@@ -401,6 +624,7 @@ export function issueInstallCommand(nodeId: string, ttlSeconds: number): Install
     command: `set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 'https://downloads.example/l4way/install.sh' | sudo bash -s -- agent --release-url 'https://downloads.example/l4way/l4way-beta.tar.gz' --bundle-base64 '${bundle}' --release-signing-public-key 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' --enable-fabric`,
     bundle_base64: bundle,
     expires_at: new Date(expiresAt).toISOString(),
+    prerequisite: "在 Linux 节点终端执行；命令会下载并校验发行包，并固定后续网页升级的签名公钥",
   };
 }
 
@@ -409,9 +633,47 @@ export function issueInstallCommand(nodeId: string, ttlSeconds: number): Install
 export const idempotencyCache = new Map<string, { status: number; body: unknown }>();
 export const loginAttempts = new Map<string, number[]>();
 
+// Keep one immutable module-load snapshot so every test starts from the same
+// NAT, state-model and operation fixtures even after mutation-heavy UI flows.
+const initialMockState = {
+  accounts: JSON.stringify(accounts),
+  nodes: JSON.stringify(nodes),
+  fabricConnections: JSON.stringify(fabricConnections),
+  tenants: JSON.stringify(tenants),
+  tenantPolicies: JSON.stringify(tenantPolicies),
+  lines: JSON.stringify(lines),
+  forwards: JSON.stringify(forwards),
+  cleanupOperations: JSON.stringify(cleanupOperations),
+  cleanupOperationTenants: JSON.stringify(cleanupOperationTenants),
+  rolloutOperations: JSON.stringify(rolloutOperations),
+  auditEvents: JSON.stringify(auditEvents),
+};
+
+function restoreArray<T>(target: T[], serialized: string) {
+  target.splice(0, target.length, ...(JSON.parse(serialized) as T[]));
+}
+
+function restoreRecord<T>(target: Record<string, T>, serialized: string) {
+  for (const key of Object.keys(target)) delete target[key];
+  Object.assign(target, JSON.parse(serialized) as Record<string, T>);
+}
+
 /** 测试辅助：重置运行时状态 */
 export function resetMockRuntime() {
   destroySession();
+  restoreArray(accounts, initialMockState.accounts);
+  restoreArray(nodes, initialMockState.nodes);
+  restoreArray(fabricConnections, initialMockState.fabricConnections);
+  restoreArray(tenants, initialMockState.tenants);
+  restoreRecord(tenantPolicies, initialMockState.tenantPolicies);
+  restoreArray(lines, initialMockState.lines);
+  restoreArray(forwards, initialMockState.forwards);
+  restoreArray(cleanupOperations, initialMockState.cleanupOperations);
+  restoreRecord(cleanupOperationTenants, initialMockState.cleanupOperationTenants);
+  restoreArray(rolloutOperations, initialMockState.rolloutOperations);
+  restoreArray(auditEvents, initialMockState.auditEvents);
+  fwdSeq = forwards.length;
+  auditSeq = auditEvents.length;
   installTokens.length = 0;
   idempotencyCache.clear();
   loginAttempts.clear();

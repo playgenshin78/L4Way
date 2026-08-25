@@ -68,7 +68,7 @@ function breakdownMeta(view: BreakdownView) {
     case "tenant":
       return { title: "租户", description: "按租户账号汇总所选周期内的流量。", emptyTitle: "暂无租户流量" };
     default:
-      return { title: "转发", description: "每条连接地址的网络用量。", emptyTitle: "暂无转发流量" };
+      return { title: "转发", description: "每条客户端访问地址对应的网络用量。", emptyTitle: "暂无转发流量" };
   }
 }
 

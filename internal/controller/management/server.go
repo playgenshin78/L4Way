@@ -59,10 +59,18 @@ type Repository interface {
 	RecordManagementAudit(context.Context, iam.AuditEvent) error
 	ListManagementAudit(context.Context, int, int) ([]iam.AuditEvent, error)
 	ActiveClusterPlan(context.Context, string) (store.ActiveClusterPlan, error)
+	ClusterStatus(context.Context, string) (store.ClusterStatus, error)
 	ApplyClusterPlan(context.Context, cluster.Plan, string) (store.ClusterApplyResult, error)
+	ApplyClusterPlanWithForwardCleanup(context.Context, cluster.Plan, string, store.ForwardCleanupRequest) (store.ClusterApplyResult, store.ForwardCleanupTask, error)
+	ListForwardCleanupTasks(context.Context, string, string) ([]store.ForwardCleanupTask, error)
+	ListClusterRolloutOperations(context.Context, string, int) ([]store.ClusterRolloutOperation, error)
+	ForwardPortReserved(context.Context, string, uint16, string) (bool, error)
+	NodeHasPendingForwardCleanup(context.Context, string) (bool, error)
+	AbandonForwardCleanupTask(context.Context, string, time.Time) (store.ForwardCleanupTask, error)
 	LatestSnapshot(context.Context, string) (store.SnapshotRecord, bool, error)
 	CreateEnrollmentToken(context.Context, string, time.Duration) (string, time.Time, error)
 	ListNodes(context.Context, int, int) ([]store.NodeSummary, error)
+	AppliedDesiredState(context.Context, string) (spec.DesiredState, bool, error)
 	DeletePendingNode(context.Context, string) error
 	RevokeNode(context.Context, string, time.Time) error
 	ReadUsageSummary(context.Context, string, time.Time, time.Time) (store.UsageSummary, error)
@@ -206,6 +214,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/v1/auth/logout", s.authenticated(http.HandlerFunc(s.handleLogout), false, true))
 	mux.Handle("GET /api/v1/auth/me", s.authenticated(http.HandlerFunc(s.handleMe), false, false))
 	mux.Handle("POST /api/v1/auth/password", s.authenticated(http.HandlerFunc(s.handleChangePassword), false, true))
+	mux.Handle("GET /api/v1/summary", s.authenticated(http.HandlerFunc(s.handleSummary), false, false))
 	mux.Handle("GET /api/v1/tenants", s.authenticated(http.HandlerFunc(s.handleListTenants), true, false))
 	mux.Handle("POST /api/v1/tenants", s.authenticated(http.HandlerFunc(s.handleCreateTenant), true, true))
 	mux.Handle("GET /api/v1/tenants/{tenantID}", s.authenticated(http.HandlerFunc(s.handleGetTenant), false, false))
@@ -224,6 +233,8 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleGetForward), false, false))
 	mux.Handle("PATCH /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleUpdateForward), false, true))
 	mux.Handle("DELETE /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleDeleteForward), false, true))
+	mux.Handle("GET /api/v1/operations", s.authenticated(http.HandlerFunc(s.handleListOperations), false, false))
+	mux.Handle("POST /api/v1/operations/{operationID}/abandon", s.authenticated(http.HandlerFunc(s.handleAbandonOperation), true, true))
 	mux.Handle("POST /api/v1/forwards/{forwardID}/tcp-check", s.authenticated(http.HandlerFunc(s.handleForwardTCPCheck), false, true))
 	mux.Handle("POST /api/v1/nodes/install-command", s.authenticated(http.HandlerFunc(s.handleNodeInstallCommand), true, true))
 	mux.Handle("GET /api/v1/nodes", s.authenticated(http.HandlerFunc(s.handleListNodes), false, false))
@@ -617,10 +628,18 @@ func (s *Server) writeRepositoryError(writer http.ResponseWriter, err error) {
 			message = "线路端口池已耗尽"
 		}
 		writeError(writer, http.StatusConflict, "line_port_pool_exhausted", message)
+	case errors.Is(err, errLineNodeOffline):
+		writeError(writer, http.StatusConflict, "line_node_offline", "线路所需节点当前离线；节点恢复在线后再创建转发")
+	case errors.Is(err, errLineAgentUpgrade):
+		writeError(writer, http.StatusConflict, "agent_upgrade_required", "线路所需节点尚未升级到当前 L4Way Agent；请先完成 Agent 升级")
+	case errors.Is(err, errLineBindNotObserved):
+		writeError(writer, http.StatusBadRequest, "line_bind_address_not_observed", "线路绑定地址不是入口 Agent 当前报告的本机 IPv4；公网 IP 或域名请填写在客户端访问地址")
 	case errors.Is(err, iam.ErrNotFound):
 		writeError(writer, http.StatusNotFound, "not_found", "未找到该资源，可能已被删除")
 	case errors.Is(err, store.ErrNodeNotFound):
 		writeError(writer, http.StatusNotFound, "not_found", "未找到该节点，请刷新页面后重试")
+	case errors.Is(err, store.ErrForwardCleanupNotFound):
+		writeError(writer, http.StatusNotFound, "not_found", "未找到该清理任务，可能已经被移除")
 	case errors.Is(err, store.ErrNodeDeletionConflict):
 		writeError(writer, http.StatusConflict, "node_delete_conflict", "只能删除尚未接入的待处理节点")
 	case errors.Is(err, store.ErrClusterPlanNotFound):

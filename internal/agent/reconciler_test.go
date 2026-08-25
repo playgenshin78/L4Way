@@ -257,11 +257,35 @@ func TestPurgeRefusesAppliedForwards(t *testing.T) {
 	if _, err := reconciler.Apply(context.Background(), agentState(1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := reconciler.Purge(context.Background(), "node-a"); err == nil || !strings.Contains(err.Error(), "forwards are still applied") {
+	if err := reconciler.Purge(context.Background(), "node-a"); err == nil || !strings.Contains(err.Error(), "forwards or cleanup tasks are still applied") {
 		t.Fatalf("Purge() error = %v", err)
 	}
 	if !backend.installed.Exists {
 		t.Fatal("Purge removed the dataplane despite an applied forward")
+	}
+}
+
+func TestPurgeRefusesPendingCleanupTasks(t *testing.T) {
+	store := newMemoryStore()
+	backend := &fakeBackend{}
+	reconciler, err := NewReconciler(
+		nft.DefaultCompiler(), backend, store, func() time.Time { return time.Unix(1000, 0).UTC() }, WithConntrackCleaner(&fakeCleaner{}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := agentState(1)
+	forward := active.Forwards[0]
+	active.Forwards = nil
+	active.CleanupTasks = []spec.ForwardCleanupSpec{{ID: "cleanup-a", Forward: forward}}
+	if _, err := reconciler.Apply(context.Background(), active); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconciler.Purge(context.Background(), "node-a"); err == nil || !strings.Contains(err.Error(), "cleanup tasks are still applied") {
+		t.Fatalf("Purge() error = %v", err)
+	}
+	if !backend.installed.Exists {
+		t.Fatal("Purge removed the dataplane despite pending cleanup work")
 	}
 }
 
@@ -424,6 +448,38 @@ func TestForceDeleteBlocksThenCleansConntrack(t *testing.T) {
 	}
 	if cleaner.calls != 1 || result.ConntrackDeleted != 1 || store.record.Applied == nil || !store.record.Applied.ForceCleanupComplete {
 		t.Fatalf("result=%+v cleaner=%+v state=%+v", result, cleaner, store.record)
+	}
+}
+
+func TestCleanupTombstoneRemovesForwardAndIsIdempotent(t *testing.T) {
+	store := newMemoryStore()
+	backend := &fakeBackend{}
+	cleaner := &fakeCleaner{}
+	reconciler, err := NewReconciler(
+		nft.DefaultCompiler(), backend, store, func() time.Time { return time.Unix(1000, 0).UTC() }, WithConntrackCleaner(cleaner),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := agentState(1)
+	if _, err := reconciler.Apply(context.Background(), active); err != nil {
+		t.Fatal(err)
+	}
+	cleanup := agentState(2)
+	cleanup.Forwards = nil
+	cleanup.CleanupTasks = []spec.ForwardCleanupSpec{{ID: "cleanup-web", Forward: active.Forwards[0]}}
+	result, err := reconciler.Apply(context.Background(), cleanup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleaner.calls != 1 || len(cleaner.seen) != 1 || cleaner.seen[0] != active.Forwards[0].ID || result.ConntrackDeleted != 1 {
+		t.Fatalf("cleanup was not executed exactly once: result=%+v cleaner=%+v", result, cleaner)
+	}
+	if _, err := reconciler.Apply(context.Background(), cleanup); err != nil {
+		t.Fatal(err)
+	}
+	if cleaner.calls != 1 {
+		t.Fatalf("idempotent cleanup ran %d times", cleaner.calls)
 	}
 }
 

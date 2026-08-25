@@ -1,12 +1,16 @@
 import { apiConfig, makeIdempotencyKey, request } from "./client";
 import type {
+  CleanupOperation,
   Forward,
   ForwardCreateInput,
   ForwardDeleteMode,
+  ForwardDeleteResult,
   ForwardListQuery,
+  ForwardMutationResult,
   ForwardTCPCheck,
   ForwardUpdateInput,
   Paginated,
+  ResourceState,
 } from "./types";
 
 interface RawRateLimit {
@@ -20,44 +24,20 @@ interface RawTrafficQuota {
   policy: "pause";
 }
 
-interface RawForward {
-  id: string;
-  tenant_id: string;
-  tenant_name?: string;
-  line_id: string;
-  line_name: string;
-  protocols: Forward["protocols"];
-  listen: Forward["listen"];
-  target: Forward["target"];
-  path_mode?: Forward["path_mode"];
-  ingress_node_id?: string;
-  ingress_node_name?: string;
-  exit_node_id?: string;
-  exit_node_name?: string;
-  rate_limit?: RawRateLimit;
-  traffic_quota?: RawTrafficQuota;
-  expires_at?: string;
-  lifecycle: Forward["status"];
-  resource_version: number;
-  editable: boolean;
-}
-
-interface RawMutation {
-  forward: RawForward;
-  rollout: {
-    scheduled?: boolean;
-    revision?: number;
-    last_error?: string;
+type RawForward = Omit<Forward, "status" | "enabled" | "rate_limit" | "traffic_quota_bytes" | keyof ResourceState> &
+  Partial<ResourceState> & {
+    rate_limit?: RawRateLimit | number | null;
+    traffic_quota?: RawTrafficQuota;
+    traffic_quota_bytes?: number | null;
   };
-}
 
 function qs(query: Record<string, string | number | undefined>): string {
-  const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) {
-    if (v !== undefined && v !== "") p.set(k, String(v));
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
   }
-  const s = p.toString();
-  return s ? `?${s}` : "";
+  const encoded = params.toString();
+  return encoded ? `?${encoded}` : "";
 }
 
 function rateLimit(value: number | null | undefined): RawRateLimit | undefined {
@@ -73,45 +53,56 @@ function quota(value: number | null | undefined): RawTrafficQuota | undefined {
   return value == null ? undefined : { bytes: value, policy: "pause" };
 }
 
-function toForward(raw: RawForward): Forward {
-  if ("status" in raw && "enabled" in raw) {
-    return raw as unknown as Forward;
+function requireState(raw: Partial<ResourceState>, resource: string): ResourceState {
+  if (
+    typeof raw.desired_status !== "string" ||
+    typeof raw.sync_status !== "string" ||
+    typeof raw.node_status !== "string" ||
+    typeof raw.reachability !== "string" ||
+    typeof raw.operation_status !== "string" ||
+    !Array.isArray(raw.allowed_actions) ||
+    !Array.isArray(raw.blocked_reasons)
+  ) {
+    throw new Error(`Controller returned ${resource} without the v1.2 resource state`);
   }
-  if (!raw.line_id || !raw.line_name) {
-    throw new Error("Controller returned a forward without a line");
-  }
-  const rate = raw.rate_limit
-    ? Math.max(raw.rate_limit.ingress_bits_per_second, raw.rate_limit.egress_bits_per_second)
-    : null;
   return {
-    ...raw,
-    tenant_name: raw.tenant_name ?? (raw.tenant_id === "owner" ? "管理员" : raw.tenant_id),
-    line_id: raw.line_id,
-    line_name: raw.line_name,
-    path_mode: raw.path_mode,
-    ingress_node_id: raw.ingress_node_id,
-    ingress_node_name: raw.ingress_node_name,
-    exit_node_id: raw.exit_node_id,
-    exit_node_name: raw.exit_node_name,
-    status: raw.lifecycle,
-    enabled: raw.lifecycle === "active",
-    rate_limit: rate,
-    traffic_quota_bytes: raw.traffic_quota?.bytes ?? null,
-    expires_at: raw.expires_at ?? null,
-    created_at: "",
-    updated_at: "",
+    desired_status: raw.desired_status,
+    sync_status: raw.sync_status,
+    node_status: raw.node_status,
+    reachability: raw.reachability,
+    operation_status: raw.operation_status,
+    allowed_actions: raw.allowed_actions,
+    blocked_reasons: raw.blocked_reasons,
   };
 }
 
-function toMutation(raw: RawMutation | RawForward): Forward {
-  if (!("forward" in raw)) return toForward(raw);
-  const forward = toForward(raw.forward);
-  forward.rollout = {
-    state: raw.rollout.last_error ? "error" : raw.rollout.scheduled ? "pending" : "acked",
-    desired_generation: raw.rollout.revision ?? 0,
-    last_error: raw.rollout.last_error ?? null,
+function toForward(raw: RawForward | Forward): Forward {
+  if (!raw.line_id || !raw.line_name || !raw.access_endpoint) {
+    throw new Error("Controller returned a forward without its line or access_endpoint");
+  }
+  const rawRate = raw.rate_limit;
+  const rate = typeof rawRate === "number"
+    ? rawRate
+    : rawRate
+      ? Math.max(rawRate.ingress_bits_per_second, rawRate.egress_bits_per_second)
+      : null;
+  const rawQuota = "traffic_quota" in raw ? raw.traffic_quota : undefined;
+  const trafficQuota = rawQuota?.bytes ?? raw.traffic_quota_bytes ?? null;
+  const state = requireState(raw, `forward ${raw.id}`);
+  return {
+    ...raw,
+    ...state,
+    tenant_name: raw.tenant_name ?? (raw.tenant_id === "owner" ? "管理员" : raw.tenant_id),
+    lifecycle: raw.lifecycle,
+    status: raw.lifecycle,
+    enabled: raw.lifecycle === "active",
+    rate_limit: rate,
+    traffic_quota_bytes: trafficQuota,
+    expires_at: raw.expires_at ?? null,
+    port_editable: raw.port_editable ?? false,
+    created_at: raw.created_at ?? "",
+    updated_at: raw.updated_at ?? "",
   };
-  return forward;
 }
 
 function createBody(input: ForwardCreateInput) {
@@ -129,21 +120,28 @@ function createBody(input: ForwardCreateInput) {
   };
 }
 
+function mutationForward(result: ForwardMutationResult | Forward): Forward {
+  return toForward("forward" in result ? result.forward : result);
+}
+
 export async function listForwards(query: ForwardListQuery): Promise<Paginated<Forward>> {
   if (apiConfig.USE_MOCK) {
-    return request<Paginated<Forward>>(`/forwards${qs({ ...query })}`);
+    const result = await request<Paginated<RawForward | Forward>>(`/forwards${qs({ ...query })}`);
+    return { ...result, items: result.items.map(toForward) };
   }
+
   const raw = await request<{ items: RawForward[] }>("/forwards");
   const search = query.search?.trim().toLowerCase() ?? "";
   const filtered = raw.items.map(toForward).filter((item) => {
-    if (query.status && item.status !== query.status) return false;
+    if (query.status && item.lifecycle !== query.status) return false;
     if (query.protocol && !item.protocols.includes(query.protocol)) return false;
     if (!search) return true;
     return [
       item.id,
       item.tenant_name,
-      item.listen.address,
-      String(item.listen.port),
+      item.line_name,
+      item.access_endpoint.address,
+      String(item.access_endpoint.port),
       item.target.address,
       String(item.target.port),
     ].some((value) => value.toLowerCase().includes(search));
@@ -154,67 +152,68 @@ export async function listForwards(query: ForwardListQuery): Promise<Paginated<F
   return { items: filtered.slice(start, start + pageSize), total: filtered.length, page, page_size: pageSize };
 }
 
-async function getRawForward(id: string) {
-  return request<RawForward>(`/forwards/${id}`);
+export async function getForward(id: string): Promise<Forward> {
+  return toForward(await request<RawForward>(`/forwards/${encodeURIComponent(id)}`));
 }
 
-export async function getForward(id: string) {
-  return toForward(await getRawForward(id));
-}
-
-export async function createForward(input: ForwardCreateInput, idempotencyKey = makeIdempotencyKey()) {
-  const result = await request<RawMutation | RawForward>("/forwards", {
+export async function createForward(input: ForwardCreateInput, idempotencyKey = makeIdempotencyKey()): Promise<Forward> {
+  const result = await request<ForwardMutationResult | Forward>("/forwards", {
     method: "POST",
     body: apiConfig.USE_MOCK ? input : createBody(input),
     idempotencyKey,
   });
-  return toMutation(result);
+  return mutationForward(result);
 }
 
-export async function updateForward(id: string, input: ForwardUpdateInput) {
-  if (apiConfig.USE_MOCK) {
-    return request<Forward>(`/forwards/${id}`, { method: "PATCH", body: input });
-  }
-  const current = await getRawForward(id);
-  const body = {
-    protocols: input.protocols ?? current.protocols,
-    listen: input.listen ?? current.listen,
-    target: input.target ?? current.target,
-    auto_port: false,
-    resource_version: input.resource_version,
-    ...(input.rate_limit !== undefined ? { rate_limit: rateLimit(input.rate_limit) } : {}),
-    ...(input.traffic_quota_bytes !== undefined ? { traffic_quota: quota(input.traffic_quota_bytes) } : {}),
-    ...(input.expires_at !== undefined ? { expires_at: input.expires_at } : {}),
-    ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
-  };
-  return toMutation(await request<RawMutation>(`/forwards/${id}`, { method: "PATCH", body }));
+export async function updateForward(id: string, input: ForwardUpdateInput): Promise<Forward> {
+  const body = apiConfig.USE_MOCK
+    ? input
+    : {
+        protocols: input.protocols,
+        listen: input.listen,
+        target: input.target,
+        expires_at: input.expires_at,
+        enabled: input.enabled,
+        resource_version: input.resource_version,
+        ...(input.rate_limit !== undefined ? { rate_limit: rateLimit(input.rate_limit) } : {}),
+        ...(input.traffic_quota_bytes !== undefined ? { traffic_quota: quota(input.traffic_quota_bytes) } : {}),
+      };
+  const result = await request<ForwardMutationResult | Forward>(`/forwards/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body,
+  });
+  return mutationForward(result);
 }
 
-/** 暂停 / 恢复通过 PATCH enabled 实现 */
-export function setForwardEnabled(id: string, enabled: boolean, resourceVersion: number) {
-	if (apiConfig.USE_MOCK) {
-		return request<Forward>(`/forwards/${id}`, { method: "PATCH", body: { enabled, resource_version: resourceVersion } });
-	}
-	return request<RawMutation>(`/forwards/${encodeURIComponent(id)}`, {
-		method: "PATCH",
-		body: { enabled, resource_version: resourceVersion },
-	}).then(toMutation);
+export function setForwardEnabled(id: string, enabled: boolean, resourceVersion: number): Promise<Forward> {
+  return request<ForwardMutationResult | Forward>(`/forwards/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { enabled, resource_version: resourceVersion },
+  }).then(mutationForward);
 }
 
 export interface DeleteForwardParams {
   id: string;
   mode: ForwardDeleteMode;
   resourceVersion: number;
-  /** 仅 drain 模式：30–86400 秒 */
   drainSeconds?: number;
 }
 
-export function deleteForward({ id, mode, resourceVersion, drainSeconds }: DeleteForwardParams) {
-  const q = qs({ mode, resource_version: resourceVersion, drain_seconds: mode === "drain" ? drainSeconds : undefined });
-  if (apiConfig.USE_MOCK) {
-    return request<Forward>(`/forwards/${id}${q}`, { method: "DELETE" });
-  }
-  return request<RawMutation>(`/forwards/${id}${q}`, { method: "DELETE" }).then(toMutation);
+export async function deleteForward({ id, mode, resourceVersion, drainSeconds }: DeleteForwardParams): Promise<ForwardDeleteResult> {
+  const query = qs({
+    mode,
+    resource_version: resourceVersion,
+    drain_seconds: mode === "drain" ? drainSeconds : undefined,
+  });
+  const result = await request<ForwardDeleteResult | Forward>(`/forwards/${encodeURIComponent(id)}${query}`, {
+    method: "DELETE",
+  });
+  if ("id" in result) return { forward: toForward(result) };
+  return {
+    ...result,
+    forward: result.forward ? toForward(result.forward) : undefined,
+    cleanup_task: result.cleanup_task as CleanupOperation | undefined,
+  };
 }
 
 export function checkForwardTCP(id: string) {

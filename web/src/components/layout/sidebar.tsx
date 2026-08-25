@@ -16,7 +16,7 @@ export function SidebarNav({ account, onNavigate }: { account: Account; onNaviga
   const items = navForRole(account.role);
   const groups = Array.from(new Set(items.map((item) => item.group)));
   return (
-    <nav aria-label="主导航" className="flex flex-col gap-4 px-3">
+    <nav aria-label="主导航" className="flex flex-col gap-5 px-3">
       {groups.map((group) => (
         <div key={group} className="space-y-0.5">
           {account.role === "owner" || group === "account" ? <p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{groupLabels[group]}</p> : null}
@@ -27,12 +27,12 @@ export function SidebarNav({ account, onNavigate }: { account: Account; onNaviga
               onClick={onNavigate}
               className={({ isActive }) =>
                 cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isActive && "bg-accent text-foreground",
+                  "group flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isActive && "bg-primary/10 text-primary",
                 )
               }
             >
-              <item.icon className="h-4 w-4" aria-hidden />
+              <item.icon className="h-4 w-4 transition-transform group-hover:scale-105" aria-hidden />
               {item.label}
             </NavLink>
           ))}

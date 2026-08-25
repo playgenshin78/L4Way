@@ -23,7 +23,7 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var migrationCount int
-	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM l4way_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 7 {
+	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM l4way_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 8 {
 		t.Fatalf("migration count = %d, err = %v", migrationCount, err)
 	}
 

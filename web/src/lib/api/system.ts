@@ -5,6 +5,7 @@ import type {
   AuditResult,
   BackupResult,
   Paginated,
+  PlatformSummary,
   SystemStatus,
   UsageSummary,
 } from "./types";
@@ -65,6 +66,10 @@ export function getUsage(days: 7 | 30 | 90) {
 
 export function getSystemStatus() {
   return request<SystemStatus>("/system/status");
+}
+
+export function getSummary() {
+  return request<PlatformSummary>("/summary");
 }
 
 export function createBackup() {

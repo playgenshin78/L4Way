@@ -67,6 +67,7 @@ type Config struct {
 	HealthConcurrency  int
 	StateDirectory     string
 	SystemctlPath      string
+	AddressProvider    func() []*controlv1.ObservedAddress
 }
 
 type Runner struct {
@@ -137,6 +138,9 @@ func New(config Config, reconciler Reconciler, stateStore StateStore, logger *sl
 	}
 	if config.SystemctlPath == "" {
 		config.SystemctlPath = "systemctl"
+	}
+	if config.AddressProvider == nil {
+		config.AddressProvider = discoverObservedAddresses
 	}
 	if logger == nil {
 		logger = slog.Default()
@@ -627,6 +631,7 @@ func (r *Runner) buildHello() (*controlv1.AgentHello, *controlv1.ApplyResult, er
 		ProtocolVersion: shared.ProtocolVersion, NodeId: r.config.NodeID, AgentVersion: r.config.AgentVersion,
 		SupportedSchemaVersions: spec.SupportedSchemaVersions(), Capabilities: r.config.Capabilities, SessionNonce: nonce,
 		WireguardPublicKey: r.config.WireGuardPublicKey,
+		ObservedAddresses:  r.config.AddressProvider(),
 	}
 	var applied *controlv1.ApplyResult
 	if record.Applied != nil {
@@ -672,7 +677,9 @@ func (r *Runner) sendUsage(stream controlv1.AgentControl_ConnectClient, batches 
 }
 
 func (r *Runner) sendHeartbeat(stream controlv1.AgentControl_ConnectClient) error {
-	event := &controlv1.AgentEvent{Payload: &controlv1.AgentEvent_Heartbeat{Heartbeat: &controlv1.AgentHeartbeat{NodeId: r.config.NodeID, ObservedAtUnix: r.now().Unix()}}}
+	event := &controlv1.AgentEvent{Payload: &controlv1.AgentEvent_Heartbeat{Heartbeat: &controlv1.AgentHeartbeat{
+		NodeId: r.config.NodeID, ObservedAtUnix: r.now().Unix(), ObservedAddresses: r.config.AddressProvider(),
+	}}}
 	if err := stream.Send(event); err != nil {
 		return fmt.Errorf("send heartbeat: %w", err)
 	}

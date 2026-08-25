@@ -245,8 +245,8 @@ func (r *Reconciler) Purge(ctx context.Context, nodeID string) error {
 	if record.Pending != nil {
 		return errors.New("cannot purge while a desired state is pending")
 	}
-	if record.Applied != nil && len(record.Applied.Desired.Forwards) != 0 {
-		return errors.New("cannot purge while forwards are still applied")
+	if record.Applied != nil && (len(record.Applied.Desired.Forwards) != 0 || len(record.Applied.Desired.CleanupTasks) != 0) {
+		return errors.New("cannot purge while forwards or cleanup tasks are still applied")
 	}
 	clean := spec.DesiredState{
 		SchemaVersion: spec.CurrentSchemaVersion,
@@ -570,6 +570,7 @@ func (r *Reconciler) rollbackDataplane(ctx context.Context, record StateRecord, 
 		rollbackChecksum = record.Applied.Checksum
 	} else {
 		rollbackDesired.Forwards = nil
+		rollbackDesired.CleanupTasks = nil
 		rollbackDesired.UserPolicies = nil
 		rollbackDesired.FabricLinks = nil
 		rollbackDesired.ServiceCIDRs = nil
@@ -770,7 +771,10 @@ func desiredHasFabric(desired spec.DesiredState) bool {
 }
 
 func explicitForceDeletes(desired spec.DesiredState) []spec.ForwardSpec {
-	var result []spec.ForwardSpec
+	result := make([]spec.ForwardSpec, 0, len(desired.CleanupTasks))
+	for _, cleanup := range desired.CleanupTasks {
+		result = append(result, cleanup.Forward)
+	}
 	for _, forward := range desired.Forwards {
 		if forward.Lifecycle == spec.LifecycleForceDeleting {
 			result = append(result, forward)

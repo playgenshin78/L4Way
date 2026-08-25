@@ -145,7 +145,7 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>账号</CardTitle>
-              <CardDescription>账号状态和有效期的修改会立即生效</CardDescription>
+              <CardDescription>账号状态立即写入 Controller；关联转发的变化仍需等待节点同步。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between gap-4">
@@ -227,7 +227,7 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>可用协议</CardTitle>
-              <CardDescription>线路决定连接地址和路径；这里仅限制租户可以创建的协议。</CardDescription>
+              <CardDescription>线路决定客户端访问地址和转发路径；这里仅限制租户可以创建的协议。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <fieldset>

@@ -66,7 +66,7 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply bg-background font-sans text-foreground antialiased;
+    @apply min-w-[320px] bg-background font-sans text-foreground antialiased;
     line-height: 1.5;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
     font-optical-sizing: auto;
@@ -87,15 +87,85 @@
   ::selection {
     @apply bg-primary/20;
   }
+  :focus-visible {
+    scroll-margin: 5rem;
+  }
 }
 
 @layer components {
+  .surface-section {
+    @apply rounded-xl border bg-card p-4 shadow-hairline;
+  }
+
+  .form-section {
+    @apply space-y-4 rounded-xl border bg-card p-4 shadow-hairline sm:p-5;
+  }
+
+  .section-title {
+    @apply text-sm font-semibold leading-6 text-foreground;
+  }
+
+  .section-description {
+    @apply mt-0.5 text-xs leading-5 text-muted-foreground;
+  }
+
+  .field-label {
+    @apply text-xs font-medium leading-5 text-muted-foreground;
+  }
+
+  .technical-value {
+    @apply font-mono text-sm tabular-nums;
+  }
+
+  .form-error {
+    @apply rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm leading-6 text-destructive;
+  }
+
+  .advanced-panel {
+    @apply rounded-xl border bg-muted/20 p-4 open:bg-card open:shadow-hairline;
+  }
+
+  .advanced-panel > summary {
+    @apply flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&::-webkit-details-marker]:hidden;
+  }
+
+  .metric-card {
+    @apply rounded-xl border bg-card p-4 shadow-hairline;
+  }
+
+  .metric-compact {
+    @apply rounded-lg border bg-muted/20 p-3;
+  }
+
+  .metric-compact > p {
+    @apply text-xs leading-5 text-muted-foreground;
+  }
+
+  .metric-compact > strong {
+    @apply mt-1 block font-mono text-sm font-semibold tabular-nums;
+  }
+
+  .page-toolbar {
+    @apply flex flex-col gap-3 border-b bg-muted/20 p-3 sm:flex-row sm:items-center sm:justify-between;
+  }
+
+  .danger-zone {
+    @apply rounded-xl border border-destructive/30 bg-destructive/5 p-4;
+  }
+
+  .login-backdrop {
+    background:
+      radial-gradient(circle at 18% 10%, hsl(var(--primary) / 0.12), transparent 34rem),
+      radial-gradient(circle at 90% 90%, hsl(var(--primary) / 0.07), transparent 30rem),
+      hsl(var(--background));
+  }
+
   /*
-   * Dense operational tables become labelled cards on phones. Keeping one
-   * semantic table in the DOM avoids duplicated controls while making every
-   * field readable without horizontal scrolling.
+   * Dense operational tables become labelled cards before the desktop layout
+   * becomes too narrow. Keeping one semantic table in the DOM avoids duplicated
+   * controls while making every field and row action reachable without horizontal scrolling.
    */
-  @media (max-width: 767px) {
+  @media (max-width: 1199px) {
     table.responsive-card-table {
       display: block;
       width: 100%;
@@ -117,6 +187,7 @@
       width: 100%;
       gap: 0.625rem;
       padding: 1rem;
+      border-bottom: 1px solid hsl(var(--border));
     }
 
     table.responsive-card-table tbody td {
@@ -165,6 +236,10 @@
       justify-content: flex-end;
       border-top: 1px solid hsl(var(--border));
       padding-top: 0.625rem;
+    }
+
+    table.responsive-card-table tbody tr:last-child {
+      border-bottom: 0;
     }
   }
 }

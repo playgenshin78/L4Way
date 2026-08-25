@@ -15,8 +15,8 @@ export function AppShell() {
   const account = data.account;
 
   return (
-    <div className="min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-card lg:flex">
+    <div className="min-h-screen bg-muted/10">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r bg-card/95 lg:flex">
         <SidebarBrand />
         <SidebarNav account={account} />
         <div className="mt-auto px-6 py-4">
@@ -27,8 +27,8 @@ export function AppShell() {
       <div className="flex min-h-screen flex-col lg:pl-60">
         <OfflineBanner />
         <Topbar account={account} />
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto w-full max-w-6xl">
+        <main className="flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
+          <div className="mx-auto w-full max-w-[80rem]">
             <Outlet />
           </div>
         </main>

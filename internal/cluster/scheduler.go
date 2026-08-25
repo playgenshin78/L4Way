@@ -77,6 +77,15 @@ func Place(plan Plan, runtimes map[string]NodeRuntime, observations map[HealthKe
 
 func chooseNode(plan Plan, forward Forward, role NodeRole, selector NodeSelector, oppositeID, previousID string, nodes map[string]Node, runtimes map[string]NodeRuntime, usage map[string]nodeUsage, pool BackendPool) (Node, error) {
 	reservation := effectiveReservation(forward)
+	// A committed placement is sticky. Ordinary edits, admission changes,
+	// temporary health loss and capacity changes must not silently migrate an
+	// existing forward. Changing the selector so that it no longer matches the
+	// committed node is the explicit migration boundary.
+	if previousID != "" {
+		if previous, exists := nodes[previousID]; exists && previous.ID != oppositeID && selectorMatches(selector, previous) {
+			return previous, nil
+		}
+	}
 	candidates := make([]Node, 0, len(nodes))
 	for _, node := range nodes {
 		if node.ID == oppositeID || !node.Enabled || !nodeHasRole(node, role) || !selectorMatches(selector, node) || !fits(node, usage[node.ID], reservation) {
@@ -101,13 +110,6 @@ func chooseNode(plan Plan, forward Forward, role NodeRole, selector NodeSelector
 	}
 	if len(candidates) == 0 {
 		return Node{}, errors.New("selector, health, capability, fabric, failure-domain, or capacity constraints rejected every node")
-	}
-	if previousID != "" {
-		for _, node := range candidates {
-			if node.ID == previousID {
-				return node, nil
-			}
-		}
 	}
 	sort.Slice(candidates, func(i, j int) bool {
 		if oppositeID != "" && effectiveFailurePolicy(forward.FailureDomainPolicy) == FailureDomainPrefer {

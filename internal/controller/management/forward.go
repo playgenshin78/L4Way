@@ -19,6 +19,9 @@ import (
 var (
 	errTenantManualListenPort = errors.New("tenant listen port must be allocated by the selected line")
 	errLinePortPoolExhausted  = errors.New("line port pool exhausted")
+	errLineNodeOffline        = errors.New("line node is offline")
+	errLineAgentUpgrade       = errors.New("line node agent upgrade is required")
+	errLineBindNotObserved    = errors.New("line bind address is not observed on ingress node")
 )
 
 type forwardEndpointPayload struct {
@@ -52,7 +55,9 @@ type forwardView struct {
 	LineID          string                 `json:"line_id,omitempty"`
 	LineName        string                 `json:"line_name,omitempty"`
 	Protocols       []spec.Protocol        `json:"protocols"`
-	Listen          spec.Endpoint          `json:"listen"`
+	Listen          *spec.Endpoint         `json:"listen,omitempty"`
+	BindEndpoint    *spec.Endpoint         `json:"bind_endpoint,omitempty"`
+	AccessEndpoint  forwardEndpointPayload `json:"access_endpoint"`
 	Target          forwardEndpointPayload `json:"target"`
 	PathMode        spec.PathMode          `json:"path_mode,omitempty"`
 	IngressNodeID   string                 `json:"ingress_node_id,omitempty"`
@@ -65,7 +70,9 @@ type forwardView struct {
 	Lifecycle       spec.Lifecycle         `json:"lifecycle"`
 	ResourceVersion uint64                 `json:"resource_version"`
 	Editable        bool                   `json:"editable"`
-	PlanRevision    uint64                 `json:"plan_revision"`
+	PortEditable    bool                   `json:"port_editable"`
+	PlanRevision    uint64                 `json:"plan_revision,omitempty"`
+	ResourceState
 }
 
 // rolloutView deliberately contains only the state needed by the web console.
@@ -73,7 +80,7 @@ type forwardView struct {
 // be returned from a Tenant-facing forward mutation response.
 type rolloutView struct {
 	Scheduled bool   `json:"scheduled"`
-	Revision  uint64 `json:"revision"`
+	Revision  uint64 `json:"revision,omitempty"`
 	LastError string `json:"last_error,omitempty"`
 }
 
@@ -81,11 +88,24 @@ func rolloutViewFor(result store.ClusterApplyResult) rolloutView {
 	return rolloutView{Scheduled: result.Scheduled, Revision: result.Revision, LastError: result.LastError}
 }
 
+func rolloutViewForSession(result store.ClusterApplyResult, session iam.Session) rolloutView {
+	view := rolloutViewFor(result)
+	if session.Account.Role == iam.RoleTenant {
+		view.Revision = 0
+	}
+	return view
+}
+
 func (s *Server) handleListForwards(writer http.ResponseWriter, request *http.Request) {
 	session := sessionFromContext(request.Context())
 	record, err := s.repository.ActiveClusterPlan(request.Context(), s.config.PlanID)
 	if err != nil {
 		s.writeRepositoryError(writer, err)
+		return
+	}
+	runtime, err := s.forwardRuntimeContext(request.Context())
+	if err != nil {
+		s.internalError(writer, "read forward runtime state", err)
 		return
 	}
 	items := make([]forwardView, 0, len(record.Plan.Forwards))
@@ -99,10 +119,15 @@ func (s *Server) handleListForwards(writer http.ResponseWriter, request *http.Re
 			s.internalError(writer, "render forward", err)
 			return
 		}
-		view = s.decorateForwardView(request, view)
+		view = s.decorateForwardView(request, view, runtime)
 		items = append(items, view)
 	}
-	writeData(writer, http.StatusOK, map[string]any{"items": items, "plan_id": record.Plan.ID, "plan_revision": record.Plan.Revision})
+	payload := map[string]any{"items": items}
+	if session.Account.Role == iam.RoleOwner {
+		payload["plan_id"] = record.Plan.ID
+		payload["plan_revision"] = record.Plan.Revision
+	}
+	writeData(writer, http.StatusOK, payload)
 }
 
 func (s *Server) handleGetForward(writer http.ResponseWriter, request *http.Request) {
@@ -117,7 +142,12 @@ func (s *Server) handleGetForward(writer http.ResponseWriter, request *http.Requ
 		s.internalError(writer, "render forward", err)
 		return
 	}
-	view = s.decorateForwardView(request, view)
+	runtime, err := s.forwardRuntimeContext(request.Context())
+	if err != nil {
+		s.internalError(writer, "read forward runtime state", err)
+		return
+	}
+	view = s.decorateForwardView(request, view, runtime)
 	writeData(writer, http.StatusOK, view)
 }
 
@@ -211,9 +241,9 @@ func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.R
 		s.internalError(writer, "render created forward", err)
 		return
 	}
-	view = s.decorateForwardView(request, view)
+	view = s.decorateForwardMutationView(request, view)
 	s.auditSession(request.Context(), request, session, "forward.create", "forward", forwardID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID})
-	writeData(writer, http.StatusCreated, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
+	writeData(writer, http.StatusCreated, map[string]any{"forward": view, "rollout": rolloutViewForSession(result, session)})
 }
 
 func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.Request) {
@@ -258,7 +288,63 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusBadRequest, "invalid_request", "已创建的转发不能更换线路")
 		return
 	}
+	requestedPort := input.Listen.Port
+	requestedAddress := input.Listen.Address
+	requestedAutoPort := input.AutoPort
+	portOnly := (requestedPort != 0 || requestedAutoPort) && barePortUpdateInput(input)
 	input = lockedLineForwardInput(existing, input)
+	if requestedAddress.IsValid() && requestedAddress.Unmap() != existing.Listen.Address.Unmap() {
+		writeError(writer, http.StatusBadRequest, "invalid_request", "入口地址由线路管理，转发只能修改入口端口")
+		return
+	}
+	if requestedPort != 0 || requestedAutoPort {
+		port, err := s.resolveExistingForwardPort(request.Context(), session, record.Plan, existing, requestedPort, requestedAutoPort)
+		if err != nil {
+			s.writeRepositoryError(writer, err)
+			return
+		}
+		input.Listen.Port = port
+	}
+	if portOnly {
+		if input.Listen.Port == existing.Listen.Port {
+			view, viewErr := viewForForward(record.Plan, index)
+			if viewErr != nil {
+				s.internalError(writer, "render unchanged forward port", viewErr)
+				return
+			}
+			runtime, runtimeErr := s.forwardRuntimeContext(request.Context())
+			if runtimeErr != nil {
+				s.internalError(writer, "read forward runtime state", runtimeErr)
+				return
+			}
+			view = s.decorateForwardView(request, view, runtime)
+			writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewForSession(store.ClusterApplyResult{}, session)})
+			return
+		}
+		updated := existing
+		updated.Listen.Port = input.Listen.Port
+		updated.ResourceVersion++
+		plan := record.Plan.Canonical()
+		plan.Forwards[index] = updated
+		plan.Revision = record.MaximumRevision + 1
+		result, applyErr := s.applyManagementPlan(request, session, plan)
+		if applyErr != nil {
+			s.writeRepositoryError(writer, applyErr)
+			return
+		}
+		view, viewErr := viewForForward(plan, index)
+		if viewErr != nil {
+			s.internalError(writer, "render updated forward port", viewErr)
+			return
+		}
+		view = s.decorateForwardMutationView(request, view)
+		s.auditSession(request.Context(), request, session, "forward.port.update", "forward", existing.ID, "success", map[string]any{
+			"previous_port": existing.Listen.Port, "listen_port": updated.Listen.Port,
+			"plan_revision": plan.Revision, "rollout_id": result.RolloutID,
+		})
+		writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewForSession(result, session)})
+		return
+	}
 	if session.Account.Role == iam.RoleTenant {
 		if tenantManagedForwardFields(input) {
 			writeError(writer, http.StatusForbidden, "forbidden", "限速、流量配额和到期时间由管理员管理")
@@ -309,9 +395,9 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 			s.internalError(writer, "render updated forward", err)
 			return
 		}
-		view = s.decorateForwardView(request, view)
+		view = s.decorateForwardMutationView(request, view)
 		s.auditSession(request.Context(), request, session, "forward.update", "forward", existing.ID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID, "lifecycle_only": true})
-		writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
+		writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewForSession(result, session)})
 		return
 	}
 	poolIndex, editable := editablePool(record.Plan, existing.BackendPoolID)
@@ -340,12 +426,6 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 	}
 	if input.Enabled == nil {
 		updated.Lifecycle = existing.Lifecycle
-	}
-	if updated.Listen != existing.Listen {
-		if err := validateManagementListenIP(record.Plan, updated); err != nil {
-			writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
-			return
-		}
 	}
 	count := tenantForwardCount(record.Plan, existing.UserID)
 	if count != 0 {
@@ -377,9 +457,9 @@ func (s *Server) handleUpdateForward(writer http.ResponseWriter, request *http.R
 		s.internalError(writer, "render updated forward", err)
 		return
 	}
-	view = s.decorateForwardView(request, view)
+	view = s.decorateForwardMutationView(request, view)
 	s.auditSession(request.Context(), request, session, "forward.update", "forward", existing.ID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID})
-	writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
+	writeData(writer, http.StatusOK, map[string]any{"forward": view, "rollout": rolloutViewForSession(result, session)})
 }
 
 func (s *Server) handleDeleteForward(writer http.ResponseWriter, request *http.Request) {
@@ -387,14 +467,42 @@ func (s *Server) handleDeleteForward(writer http.ResponseWriter, request *http.R
 	defer s.planMutationMu.Unlock()
 
 	session := sessionFromContext(request.Context())
-	record, index, err := s.managementForward(request, session)
-	if err != nil {
-		s.writeRepositoryError(writer, err)
-		return
-	}
 	expected, err := strconv.ParseUint(request.URL.Query().Get("resource_version"), 10, 64)
 	if err != nil || expected == 0 {
 		writeError(writer, http.StatusBadRequest, "invalid_request", "resource_version query parameter is required")
+		return
+	}
+	record, index, err := s.managementForward(request, session)
+	if err != nil {
+		if errors.Is(err, iam.ErrNotFound) {
+			userID := ""
+			if session.Account.Role == iam.RoleTenant {
+				userID = session.Account.TenantID
+			}
+			tasks, listErr := s.repository.ListForwardCleanupTasks(request.Context(), s.config.PlanID, userID)
+			if listErr != nil {
+				s.writeRepositoryError(writer, listErr)
+				return
+			}
+			for _, task := range tasks {
+				if task.ForwardID != request.PathValue("forwardID") {
+					continue
+				}
+				if task.ResourceVersion != expected {
+					s.writeRepositoryError(writer, iam.ErrConflict)
+					return
+				}
+				view := cleanupOperationViewFor(task, session.Account.Role == iam.RoleOwner)
+				s.decorateCleanupAccessEndpoint(request.Context(), &view)
+				status := http.StatusAccepted
+				if task.Status == "completed" || task.Status == "abandoned" {
+					status = http.StatusOK
+				}
+				writeData(writer, status, map[string]any{"cleanup_task": view, "idempotent": true})
+				return
+			}
+		}
+		s.writeRepositoryError(writer, err)
 		return
 	}
 	forward := record.Plan.Forwards[index]
@@ -409,8 +517,28 @@ func (s *Server) handleDeleteForward(writer http.ResponseWriter, request *http.R
 	now := s.config.Now().UTC()
 	switch mode {
 	case "force":
-		forward.Lifecycle = spec.LifecycleForceDeleting
-		forward.DrainDeadline = nil
+		plan := planWithoutForward(record.Plan, index)
+		plan.Revision = record.MaximumRevision + 1
+		cleanupID, err := store.NewForwardCleanupID()
+		if err != nil {
+			s.internalError(writer, "generate cleanup identity", err)
+			return
+		}
+		actor := string(session.Account.Role) + ":" + session.Account.Username
+		result, task, err := s.repository.ApplyClusterPlanWithForwardCleanup(request.Context(), plan, actor, store.ForwardCleanupRequest{
+			ID: cleanupID, PlanID: plan.ID, Forward: forward, Mode: "force",
+		})
+		if err != nil {
+			s.writeRepositoryError(writer, err)
+			return
+		}
+		s.auditSession(request.Context(), request, session, "forward.delete.force", "forward", forward.ID, "success", map[string]any{
+			"plan_revision": plan.Revision, "rollout_id": result.RolloutID, "cleanup_task_id": task.ID,
+		})
+		cleanupView := cleanupOperationViewFor(task, session.Account.Role == iam.RoleOwner)
+		s.decorateCleanupAccessEndpoint(request.Context(), &cleanupView)
+		writeData(writer, http.StatusAccepted, map[string]any{"cleanup_task": cleanupView, "rollout": rolloutViewForSession(result, session)})
+		return
 	case "drain":
 		drainSeconds := uint64(300)
 		if raw := strings.TrimSpace(request.URL.Query().Get("drain_seconds")); raw != "" {
@@ -441,9 +569,214 @@ func (s *Server) handleDeleteForward(writer http.ResponseWriter, request *http.R
 		s.internalError(writer, "render deleting forward", err)
 		return
 	}
-	view = s.decorateForwardView(request, view)
+	view = s.decorateForwardMutationView(request, view)
 	s.auditSession(request.Context(), request, session, "forward.delete."+mode, "forward", forward.ID, "success", map[string]any{"plan_revision": plan.Revision, "rollout_id": result.RolloutID})
-	writeData(writer, http.StatusAccepted, map[string]any{"forward": view, "rollout": rolloutViewFor(result)})
+	writeData(writer, http.StatusAccepted, map[string]any{"forward": view, "rollout": rolloutViewForSession(result, session)})
+}
+
+func (s *Server) handleListOperations(writer http.ResponseWriter, request *http.Request) {
+	session := sessionFromContext(request.Context())
+	userID := ""
+	if session.Account.Role == iam.RoleTenant {
+		userID = session.Account.TenantID
+	}
+	tasks, err := s.repository.ListForwardCleanupTasks(request.Context(), s.config.PlanID, userID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	lines, err := s.repository.ListTunnelTemplates(request.Context(), "")
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	linesByID := make(map[string]store.TunnelTemplate, len(lines))
+	for _, line := range lines {
+		linesByID[line.ID] = line
+	}
+	cleanupViews := make([]cleanupOperationView, 0, len(tasks))
+	for _, task := range tasks {
+		view := cleanupOperationViewFor(task, session.Account.Role == iam.RoleOwner)
+		if line, exists := linesByID[task.LineID]; exists {
+			view.AccessEndpoint = forwardEndpointPayload{Address: line.AccessHost, Port: task.ListenPort}
+		}
+		cleanupViews = append(cleanupViews, view)
+	}
+	rollouts := []rolloutOperationView{}
+	if session.Account.Role == iam.RoleOwner {
+		storedRollouts, listErr := s.repository.ListClusterRolloutOperations(request.Context(), s.config.PlanID, 100)
+		err = listErr
+		if err != nil {
+			s.writeRepositoryError(writer, err)
+			return
+		}
+		rollouts = make([]rolloutOperationView, 0, len(storedRollouts))
+		for _, rollout := range storedRollouts {
+			rollouts = append(rollouts, rolloutOperationViewFor(rollout))
+		}
+	}
+	writeData(writer, http.StatusOK, map[string]any{"items": cleanupViews, "cleanup_tasks": cleanupViews, "rollouts": rollouts})
+}
+
+type rolloutOperationView struct {
+	ID             int64      `json:"id"`
+	Kind           string     `json:"kind"`
+	ResourceType   string     `json:"resource_type"`
+	ResourceID     string     `json:"resource_id"`
+	Revision       uint64     `json:"revision"`
+	Action         string     `json:"action"`
+	Status         string     `json:"status"`
+	CurrentStage   int        `json:"current_stage"`
+	Wave           string     `json:"wave,omitempty"`
+	Phase          string     `json:"phase,omitempty"`
+	PendingNodes   int        `json:"pending_nodes"`
+	AppliedNodes   int        `json:"applied_nodes"`
+	FailedNodes    int        `json:"failed_nodes"`
+	FailureMessage string     `json:"failure_message,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	CompletedAt    *time.Time `json:"completed_at,omitempty"`
+	ResourceState
+}
+
+func rolloutOperationViewFor(operation store.ClusterRolloutOperation) rolloutOperationView {
+	view := rolloutOperationView{
+		ID: operation.ID, Kind: "cluster_rollout", ResourceType: "plan", ResourceID: operation.PlanID,
+		Revision: operation.Revision, Action: operation.Action, Status: operation.Status, CurrentStage: operation.CurrentStage,
+		Wave: operation.Wave, Phase: operation.Phase, PendingNodes: operation.PendingNodes, AppliedNodes: operation.AppliedNodes,
+		FailedNodes: operation.FailedNodes, FailureMessage: operation.FailureMessage,
+		CreatedAt: operation.CreatedAt, CompletedAt: operation.CompletedAt,
+		ResourceState: newResourceState("revision_active"),
+	}
+	view.Reachability = stateNotApplicable
+	view.SyncStatus = syncSyncing
+	view.OperationStatus = operationSyncing
+	switch operation.Status {
+	case "completed":
+		view.SyncStatus = syncInSync
+		view.OperationStatus = operationCompleted
+	case "rolled_back":
+		view.DesiredStatus = "rolled_back"
+		view.SyncStatus = syncInSync
+		view.OperationStatus = operationCompleted
+	case "failed":
+		view.SyncStatus = syncError
+		view.OperationStatus = operationFailed
+	}
+	return view
+}
+
+type cleanupOperationView struct {
+	ID              string                     `json:"id"`
+	Kind            string                     `json:"kind"`
+	ResourceType    string                     `json:"resource_type"`
+	ResourceID      string                     `json:"resource_id"`
+	LineID          string                     `json:"line_id"`
+	Mode            string                     `json:"mode"`
+	Status          string                     `json:"status"`
+	AccessEndpoint  forwardEndpointPayload     `json:"access_endpoint"`
+	ListenAddress   string                     `json:"listen_address,omitempty"`
+	ListenPort      uint16                     `json:"listen_port,omitempty"`
+	Protocols       []spec.Protocol            `json:"protocols"`
+	PendingNodes    int                        `json:"pending_nodes"`
+	AppliedNodes    int                        `json:"applied_nodes"`
+	Nodes           []store.ForwardCleanupNode `json:"nodes,omitempty"`
+	LastError       string                     `json:"last_error,omitempty"`
+	ResourceVersion uint64                     `json:"resource_version"`
+	CreatedAt       time.Time                  `json:"created_at"`
+	UpdatedAt       time.Time                  `json:"updated_at"`
+	CompletedAt     *time.Time                 `json:"completed_at,omitempty"`
+	ResourceState
+}
+
+func cleanupOperationViewFor(task store.ForwardCleanupTask, owner bool) cleanupOperationView {
+	view := cleanupOperationView{
+		ID: task.ID, Kind: "forward_cleanup", ResourceType: "forward", ResourceID: task.ForwardID, LineID: task.LineID,
+		Mode: task.Mode, Status: task.Status, ResourceState: newResourceState("deleted"),
+		Protocols: append([]spec.Protocol(nil), task.Protocols...), PendingNodes: task.PendingNodes, AppliedNodes: task.AppliedNodes,
+		LastError: task.LastError, ResourceVersion: task.ResourceVersion,
+		CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt, CompletedAt: task.CompletedAt,
+	}
+	view.SyncStatus = syncSyncing
+	view.OperationStatus = operationCleaning
+	view.Reachability = stateNotApplicable
+	if owner {
+		view.ListenAddress = task.ListenAddress
+		view.ListenPort = task.ListenPort
+		view.Nodes = append([]store.ForwardCleanupNode(nil), task.Nodes...)
+	}
+	switch task.Status {
+	case "completed":
+		view.SyncStatus = syncInSync
+		view.OperationStatus = operationCompleted
+	case "abandoned":
+		view.SyncStatus = syncNotConfirmed
+		view.OperationStatus = operationAbandoned
+		view.block("residual_rules_may_remain")
+	case "failed":
+		view.SyncStatus = syncError
+		view.OperationStatus = operationFailed
+		view.block("cleanup_failed")
+		for _, node := range task.Nodes {
+			if node.ErrorCode == "agent_upgrade_required" || node.ErrorCode == "APPLY_ERROR_CODE_UNSUPPORTED_CAPABILITY" {
+				view.OperationStatus = operationUpgradeRequired
+				view.block("agent_upgrade_required")
+				break
+			}
+		}
+		if owner {
+			view.allow("abandon")
+		}
+	default:
+		if owner && task.PendingNodes != 0 {
+			view.allow("abandon")
+		}
+	}
+	return view
+}
+
+func (s *Server) decorateCleanupAccessEndpoint(ctx context.Context, view *cleanupOperationView) {
+	line, err := s.repository.TunnelTemplateByID(ctx, view.LineID)
+	if err == nil {
+		view.AccessEndpoint = forwardEndpointPayload{Address: line.AccessHost, Port: view.ListenPort}
+		return
+	}
+	if errors.Is(err, iam.ErrNotFound) {
+		return
+	}
+	s.logger.Error("read cleanup access endpoint after committed mutation", "operation_id", view.ID, "error", err)
+	view.markProjectionUnavailable()
+}
+
+func (s *Server) handleAbandonOperation(writer http.ResponseWriter, request *http.Request) {
+	s.planMutationMu.Lock()
+	defer s.planMutationMu.Unlock()
+
+	var input struct {
+		ConfirmResidualRules bool `json:"confirm_residual_rules"`
+	}
+	if err := decodeJSON(writer, request, &input); err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if !input.ConfirmResidualRules {
+		writeError(writer, http.StatusBadRequest, "confirmation_required", "必须确认离线节点上可能残留转发规则")
+		return
+	}
+	taskID := strings.TrimSpace(request.PathValue("operationID"))
+	if err := spec.ValidateIdentifier("operation_id", taskID); err != nil {
+		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	task, err := s.repository.AbandonForwardCleanupTask(request.Context(), taskID, s.config.Now().UTC())
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	session := sessionFromContext(request.Context())
+	s.auditSession(request.Context(), request, session, "forward.cleanup.abandon", "forward", task.ForwardID, "success", map[string]any{
+		"cleanup_task_id": task.ID, "residual_rules_may_remain": true,
+	})
+	writeData(writer, http.StatusOK, cleanupOperationViewFor(task, true))
 }
 
 func (s *Server) managementForward(request *http.Request, session iam.Session) (store.ActiveClusterPlan, int, error) {
@@ -630,11 +963,28 @@ func viewForForward(plan cluster.Plan, forwardIndex int) (forwardView, error) {
 	if poolIndex < 0 || len(plan.BackendPools[poolIndex].Backends) == 0 {
 		return forwardView{}, fmt.Errorf("forward %s references an empty or missing backend pool", forward.ID)
 	}
+	listen := forward.Listen
 	view := forwardView{
 		ID: forward.ID, TenantID: forward.UserID, LineID: forward.TunnelID, Protocols: append([]spec.Protocol(nil), forward.Protocols...),
-		Listen: forward.Listen, Target: forwardTargetPayload(plan.BackendPools[poolIndex].Backends[0].Target), PathMode: forward.PathMode,
+		Listen: &listen, BindEndpoint: &listen, Target: forwardTargetPayload(plan.BackendPools[poolIndex].Backends[0].Target), PathMode: forward.PathMode,
 		RateLimit: forward.RateLimit, TrafficQuota: forward.TrafficQuota, ExpiresAt: forward.ExpiresAt,
-		Lifecycle: forward.Lifecycle, ResourceVersion: forward.ResourceVersion, Editable: editable, PlanRevision: plan.Revision,
+		Lifecycle: forward.Lifecycle, ResourceVersion: forward.ResourceVersion, Editable: editable, PortEditable: true, PlanRevision: plan.Revision,
+		ResourceState: newResourceState(string(forward.Lifecycle)),
+	}
+	view.allow("edit_port", "pause", "delete")
+	if editable {
+		view.AllowedActions = appendUniqueStateValues([]string{"edit"}, view.AllowedActions...)
+	}
+	if forward.Lifecycle == spec.LifecyclePaused {
+		view.AllowedActions = []string{"edit_port", "resume", "delete"}
+		if editable {
+			view.AllowedActions = appendUniqueStateValues([]string{"edit"}, view.AllowedActions...)
+		}
+	}
+	if forward.Lifecycle == spec.LifecycleDraining || forward.Lifecycle == spec.LifecycleForceDeleting {
+		view.Editable = false
+		view.PortEditable = false
+		view.AllowedActions = []string{"force_delete"}
 	}
 	if len(forward.Ingress.NodeIDs) == 1 {
 		view.IngressNodeID = forward.Ingress.NodeIDs[0]
@@ -687,20 +1037,141 @@ func forwardTargetPayload(endpoint spec.Endpoint) forwardEndpointPayload {
 	return forwardEndpointPayload{Address: address, Port: endpoint.Port}
 }
 
-func (s *Server) decorateForwardView(request *http.Request, view forwardView) forwardView {
-	if template, err := s.repository.TunnelTemplateByID(request.Context(), view.LineID); err == nil {
+type forwardRuntimeViewContext struct {
+	nodes               map[string]store.NodeSummary
+	placements          map[string]cluster.Placement
+	lines               map[string]store.TunnelTemplate
+	planMutationBlocked bool
+	now                 time.Time
+}
+
+func (s *Server) forwardRuntimeContext(ctx context.Context) (forwardRuntimeViewContext, error) {
+	runtime := newForwardRuntimeViewContext(s.config.Now().UTC())
+	nodes, err := s.listAllNodes(ctx)
+	if err != nil {
+		return forwardRuntimeViewContext{}, fmt.Errorf("list nodes: %w", err)
+	}
+	for _, node := range nodes {
+		runtime.nodes[node.ID] = node
+	}
+	status, err := s.repository.ClusterStatus(ctx, s.config.PlanID)
+	if err != nil {
+		return forwardRuntimeViewContext{}, fmt.Errorf("read cluster placements: %w", err)
+	}
+	for _, placement := range status.Placements {
+		runtime.placements[placement.ForwardID] = placement
+	}
+	runtime.planMutationBlocked = rolloutBlocksPlanMutation(status.LatestRollout)
+	lines, err := s.repository.ListTunnelTemplates(ctx, "")
+	if err != nil {
+		return forwardRuntimeViewContext{}, fmt.Errorf("list lines: %w", err)
+	}
+	for _, line := range lines {
+		runtime.lines[line.ID] = line
+	}
+	return runtime, nil
+}
+
+func newForwardRuntimeViewContext(now time.Time) forwardRuntimeViewContext {
+	return forwardRuntimeViewContext{
+		nodes: make(map[string]store.NodeSummary), placements: make(map[string]cluster.Placement),
+		lines: make(map[string]store.TunnelTemplate), now: now,
+	}
+}
+
+func (s *Server) decorateForwardMutationView(request *http.Request, view forwardView) forwardView {
+	runtime, err := s.forwardRuntimeContext(request.Context())
+	if err != nil {
+		// The plan mutation has already committed. Returning a generic 500 would
+		// invite clients to repeat a non-idempotent create/update, while silently
+		// using empty maps would falsely report in_sync. Preserve the successful
+		// mutation, mark the projection unavailable, and still run role redaction.
+		s.logger.Error("read forward runtime state after committed mutation", "forward_id", view.ID, "error", err)
+		view.markProjectionUnavailable()
+		runtime = newForwardRuntimeViewContext(s.config.Now().UTC())
+	}
+	return s.decorateForwardView(request, view, runtime)
+}
+
+func (s *Server) decorateForwardView(request *http.Request, view forwardView, runtime forwardRuntimeViewContext) forwardView {
+	desiredIngressNodeID, desiredExitNodeID := view.IngressNodeID, view.ExitNodeID
+	if placement, exists := runtime.placements[view.ID]; exists {
+		view.PathMode = placement.PathMode
+		view.IngressNodeID = placement.IngressID
+		view.IngressNodeName = placement.IngressID
+		view.ExitNodeID = placement.ExitID
+		view.ExitNodeName = placement.ExitID
+	} else {
+		view.SyncStatus = syncError
+		view.OperationStatus = operationFailed
+		view.block("placement_unavailable")
+	}
+	ingressNodeID, exitNodeID := view.IngressNodeID, view.ExitNodeID
+	if template, exists := runtime.lines[view.LineID]; exists {
 		view.LineName = template.Name
+		view.AccessEndpoint = forwardEndpointPayload{Address: template.AccessHost}
+		if view.Listen != nil {
+			view.AccessEndpoint.Port = view.Listen.Port
+		}
 	} else {
 		view.LineName = "线路已不可用"
+		view.SyncStatus = syncError
+		view.OperationStatus = operationFailed
+		view.block("line_unavailable")
+	}
+	required := appendUniqueStateValues(nil, ingressNodeID, exitNodeID, desiredIngressNodeID, desiredExitNodeID)
+	allOnline := len(required) != 0
+	missingNode := false
+	nodeSyncing := false
+	for _, nodeID := range required {
+		node, exists := runtime.nodes[nodeID]
+		if !exists {
+			missingNode = true
+			allOnline = false
+			continue
+		}
+		if !s.nodeOnline(node, runtime.now) {
+			allOnline = false
+		}
+		if node.DesiredGeneration != node.AppliedGeneration {
+			nodeSyncing = true
+		}
+	}
+	if len(required) != 0 {
+		if allOnline {
+			view.NodeStatus = "online"
+		} else {
+			view.NodeStatus = "offline"
+		}
+	}
+	if missingNode {
+		view.SyncStatus = syncError
+		view.OperationStatus = operationFailed
+		view.block("required_node_unavailable")
+	} else if nodeSyncing && view.SyncStatus != syncError {
+		view.SyncStatus = syncSyncing
+		view.OperationStatus = operationSyncing
+	}
+	if view.Lifecycle == spec.LifecycleDraining {
+		view.OperationStatus = operationDraining
+		view.block("forward_deleting")
+	}
+	if runtime.planMutationBlocked {
+		view.disallow("edit", "edit_port", "pause", "resume", "delete")
+		view.allow("force_delete")
+		view.block("config_syncing")
 	}
 	if session := sessionFromContext(request.Context()); session.Account.Role == iam.RoleTenant {
-		// A tenant only needs the published connection address and line name.
-		// Node topology remains an Owner-only concern.
+		// A tenant gets the public endpoint and operational state, never the
+		// node-local bind address or placement topology.
 		view.IngressNodeID = ""
 		view.IngressNodeName = ""
 		view.ExitNodeID = ""
 		view.ExitNodeName = ""
 		view.PathMode = ""
+		view.Listen = nil
+		view.BindEndpoint = nil
+		view.PlanRevision = 0
 	}
 	if view.TenantID == "owner" {
 		view.TenantName = "Owner"
@@ -731,12 +1202,12 @@ func (s *Server) resolveTunnelForwardInput(ctx context.Context, session iam.Sess
 	if tenantID != "owner" && !template.AllowsTenant(tenantID) {
 		return forwardInput{}, fmt.Errorf("%w: 这条线路未分配给当前租户，请选择其他线路", iam.ErrForbidden)
 	}
-	if err := s.validateTunnelTemplatePlan(ctx, plan, template); err != nil {
+	if err := s.validateTunnelTemplatePlan(ctx, plan, template, true); err != nil {
 		return forwardInput{}, err
 	}
 	port := input.Listen.Port
 	if input.AutoPort || port == 0 {
-		allocated, err := allocateTunnelPort(plan, template)
+		allocated, err := s.allocateTunnelPortAvailable(ctx, plan, template)
 		if err != nil {
 			if errors.Is(err, errLinePortPoolExhausted) {
 				message := "该线路端口池已耗尽，请扩大端口范围"
@@ -754,6 +1225,13 @@ func (s *Server) resolveTunnelForwardInput(ctx context.Context, session iam.Sess
 		}
 		if tunnelPortInUse(plan, template.ListenAddress, port) {
 			return forwardInput{}, fmt.Errorf("端口 %d 已被占用，请更换端口或自动分配", port)
+		}
+		reserved, err := s.repository.ForwardPortReserved(ctx, template.ListenAddress.String(), port, "")
+		if err != nil {
+			return forwardInput{}, err
+		}
+		if reserved {
+			return forwardInput{}, fmt.Errorf("端口 %d 正在等待旧转发清理完成，暂时不能复用", port)
 		}
 	}
 	input.LineID = template.ID
@@ -779,6 +1257,49 @@ func lockedLineForwardInput(existing cluster.Forward, input forwardInput) forwar
 	}
 	input.Listen = existing.Listen
 	return input
+}
+
+func (s *Server) resolveExistingForwardPort(ctx context.Context, session iam.Session, plan cluster.Plan, existing cluster.Forward, requested uint16, automatic bool) (uint16, error) {
+	template, err := s.repository.TunnelTemplateByID(ctx, existing.TunnelID)
+	if err != nil {
+		return 0, err
+	}
+	if session.Account.Role == iam.RoleTenant && !template.AllowsTenant(session.Account.TenantID) {
+		return 0, iam.ErrForbidden
+	}
+	if automatic {
+		for port := uint32(template.PortStart); port <= uint32(template.PortEnd); port++ {
+			candidate := uint16(port)
+			if candidate == existing.Listen.Port || tunnelPortInUseExcept(plan, template.ListenAddress, candidate, existing.ID) {
+				continue
+			}
+			reserved, err := s.repository.ForwardPortReserved(ctx, template.ListenAddress.String(), candidate, existing.ID)
+			if err != nil {
+				return 0, err
+			}
+			if !reserved {
+				return candidate, nil
+			}
+		}
+		return 0, errLinePortPoolExhausted
+	}
+	if requested < template.PortStart || requested > template.PortEnd {
+		return 0, fmt.Errorf("指定端口必须在线路端口范围 %d-%d 内", template.PortStart, template.PortEnd)
+	}
+	if requested == existing.Listen.Port {
+		return requested, nil
+	}
+	if tunnelPortInUseExcept(plan, template.ListenAddress, requested, existing.ID) {
+		return 0, fmt.Errorf("端口 %d 已被占用，请更换端口或自动分配", requested)
+	}
+	reserved, err := s.repository.ForwardPortReserved(ctx, template.ListenAddress.String(), requested, existing.ID)
+	if err != nil {
+		return 0, err
+	}
+	if reserved {
+		return 0, fmt.Errorf("端口 %d 正在等待旧转发清理完成，暂时不能复用", requested)
+	}
+	return requested, nil
 }
 
 // A UDP socket bound to all local addresses can choose the Fabric address as
@@ -822,6 +1343,13 @@ func bareLifecycleInput(input forwardInput) bool {
 		input.RateLimit == nil && input.TrafficQuota == nil && input.ExpiresAt == nil
 }
 
+func barePortUpdateInput(input forwardInput) bool {
+	return strings.TrimSpace(input.TenantID) == "" && len(input.Protocols) == 0 &&
+		!input.Listen.Address.IsValid() && strings.TrimSpace(input.Target.Address) == "" && input.Target.Port == 0 &&
+		input.PathMode == "" && strings.TrimSpace(input.IngressNodeID) == "" && strings.TrimSpace(input.ExitNodeID) == "" &&
+		input.RateLimit == nil && input.TrafficQuota == nil && input.ExpiresAt == nil && input.Enabled == nil
+}
+
 func allocateTunnelPort(plan cluster.Plan, template store.TunnelTemplate) (uint16, error) {
 	for port := uint32(template.PortStart); port <= uint32(template.PortEnd); port++ {
 		candidate := uint16(port)
@@ -832,16 +1360,67 @@ func allocateTunnelPort(plan cluster.Plan, template store.TunnelTemplate) (uint1
 	return 0, errLinePortPoolExhausted
 }
 
+func (s *Server) allocateTunnelPortAvailable(ctx context.Context, plan cluster.Plan, template store.TunnelTemplate) (uint16, error) {
+	for port := uint32(template.PortStart); port <= uint32(template.PortEnd); port++ {
+		candidate := uint16(port)
+		if tunnelPortInUse(plan, template.ListenAddress, candidate) {
+			continue
+		}
+		reserved, err := s.repository.ForwardPortReserved(ctx, template.ListenAddress.String(), candidate, "")
+		if err != nil {
+			return 0, err
+		}
+		if !reserved {
+			return candidate, nil
+		}
+	}
+	return 0, errLinePortPoolExhausted
+}
+
 // Auto-assigned ports are exclusive across TCP and UDP.  nftables could use
 // the same number for different protocols, but one address per forward is
 // substantially easier for tenants to reason about and avoids future clashes.
 func tunnelPortInUse(plan cluster.Plan, address netip.Addr, port uint16) bool {
+	return tunnelPortInUseExcept(plan, address, port, "")
+}
+
+func tunnelPortInUseExcept(plan cluster.Plan, address netip.Addr, port uint16, exceptForwardID string) bool {
 	for _, forward := range plan.Forwards {
-		if forward.Listen.Port == port && forward.Listen.Address.Unmap() == address.Unmap() {
+		if (exceptForwardID == "" || forward.ID != exceptForwardID) && forward.Listen.Port == port && forward.Listen.Address.Unmap() == address.Unmap() {
 			return true
 		}
 	}
 	return false
+}
+
+func planWithoutForward(source cluster.Plan, index int) cluster.Plan {
+	plan := source.Canonical()
+	if index < 0 || index >= len(plan.Forwards) {
+		return plan
+	}
+	poolID := plan.Forwards[index].BackendPoolID
+	forwardID := plan.Forwards[index].ID
+	keptForwards := make([]cluster.Forward, 0, len(plan.Forwards)-1)
+	for _, forward := range plan.Forwards {
+		if forward.ID != forwardID {
+			keptForwards = append(keptForwards, forward)
+		}
+	}
+	plan.Forwards = keptForwards
+	poolUsed := false
+	for _, forward := range plan.Forwards {
+		poolUsed = poolUsed || forward.BackendPoolID == poolID
+	}
+	if !poolUsed {
+		keptPools := make([]cluster.BackendPool, 0, len(plan.BackendPools)-1)
+		for _, pool := range plan.BackendPools {
+			if pool.ID != poolID {
+				keptPools = append(keptPools, pool)
+			}
+		}
+		plan.BackendPools = keptPools
+	}
+	return plan
 }
 
 func editablePool(plan cluster.Plan, poolID string) (int, bool) {

@@ -76,9 +76,12 @@ export function useUpdateTenantPolicy(id: string) {
   return useMutation({
     mutationFn: (input: TenantPolicyUpdate) => api.updateTenantPolicy(id, input),
     onSuccess: (data) => {
-      toast.success("权限设置已保存并立即生效");
+      toast.success("权限设置已提交；关联转发变化正在同步");
       qc.setQueryData(tenantKeys.policy(id), data);
       void qc.invalidateQueries({ queryKey: tenantKeys.detail(id) });
+      void qc.invalidateQueries({ queryKey: ["forwards"] });
+      void qc.invalidateQueries({ queryKey: ["summary"] });
+      void qc.invalidateQueries({ queryKey: ["operations"] });
     },
   });
 }

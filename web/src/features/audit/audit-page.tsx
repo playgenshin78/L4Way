@@ -86,7 +86,7 @@ const detailLabels: Record<string, string> = {
   execution_node_id: "执行检查的节点",
   expires_at: "有效期",
   from: "修改前",
-  listen: "监听地址",
+  listen: "节点接收地址",
   mode: "删除方式",
   note: "备注",
   protocols: "协议",
@@ -105,7 +105,7 @@ const detailLabels: Record<string, string> = {
   second_node_id: "第二台节点",
   link_cidr: "连接私网",
   roles: "节点角色",
-  listen_ips: "监听 IP",
+  listen_ips: "允许绑定地址",
   username: "用户名",
 };
 

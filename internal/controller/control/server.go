@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/netip"
+	"sort"
 	"strings"
 	"time"
 
@@ -29,7 +31,7 @@ type Repository interface {
 	RecordHello(context.Context, store.HelloRecord) error
 	LatestSnapshot(context.Context, string) (store.SnapshotRecord, bool, error)
 	RecordApplyResult(context.Context, store.ApplyRecord) error
-	RecordHeartbeat(context.Context, string, time.Time) error
+	RecordHeartbeat(context.Context, store.HeartbeatRecord) error
 	RecordUsageBatch(context.Context, usage.Batch) error
 	RecordBackendHealth(context.Context, health.Report) error
 }
@@ -120,11 +122,33 @@ func (s *Server) Connect(stream controlv1.AgentControl_ConnectServer) error {
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "capabilities cannot be encoded")
 	}
+	observedAddresses, err := encodeObservedAddresses(hello.ObservedAddresses)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	supportedSchemas, err := json.Marshal(hello.SupportedSchemaVersions)
+	if err != nil {
+		return status.Error(codes.InvalidArgument, "supported schemas cannot be encoded")
+	}
 	if err := s.repository.RecordHello(stream.Context(), store.HelloRecord{
 		NodeID: nodeID, KeyFingerprint: keyFingerprint, AgentVersion: hello.AgentVersion,
-		Capabilities: capabilities, WireGuardPublicKey: hello.WireguardPublicKey, ObservedAt: s.now().UTC(),
+		Capabilities: capabilities, WireGuardPublicKey: hello.WireguardPublicKey, ObservedAddresses: observedAddresses,
+		SupportedSchemas: supportedSchemas, ObservedAt: s.now().UTC(),
 	}); err != nil {
 		return status.Errorf(codes.Unavailable, "record hello: %v", err)
+	}
+	// The Agent's durable applied snapshot is authoritative after a stream or
+	// Controller restart. Replaying it through the normal ACK path closes the
+	// crash window where the kernel was cleaned but the original ACK was lost;
+	// the operation/tombstone can then finish instead of staying pending.
+	if hello.AppliedGeneration != 0 {
+		if err := s.repository.RecordApplyResult(stream.Context(), store.ApplyRecord{
+			NodeID: nodeID, Generation: hello.AppliedGeneration, DesiredChecksum: hello.AppliedDesiredChecksum,
+			ProgramChecksum: hello.AppliedProgramChecksum, Status: "applied",
+			ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_NONE.String(), ObservedAt: s.now().UTC(),
+		}); err != nil {
+			return status.Errorf(codes.FailedPrecondition, "reconcile applied hello state: %v", err)
+		}
 	}
 
 	notifications, unsubscribe := s.notifier.Subscribe(nodeID)
@@ -323,7 +347,11 @@ func (s *Server) handleEvent(stream controlv1.AgentControl_ConnectServer, nodeID
 		if payload.Heartbeat.ObservedAtUnix <= 0 {
 			return status.Error(codes.InvalidArgument, "heartbeat observed time is invalid")
 		}
-		if err := s.repository.RecordHeartbeat(ctx, nodeID, s.now().UTC()); err != nil {
+		observedAddresses, err := encodeObservedAddresses(payload.Heartbeat.ObservedAddresses)
+		if err != nil {
+			return status.Error(codes.InvalidArgument, err.Error())
+		}
+		if err := s.repository.RecordHeartbeat(ctx, store.HeartbeatRecord{NodeID: nodeID, ObservedAddresses: observedAddresses, ObservedAt: s.now().UTC()}); err != nil {
 			return status.Errorf(codes.Unavailable, "record heartbeat: %v", err)
 		}
 		return nil
@@ -433,6 +461,48 @@ func (s *Server) handleEvent(stream controlv1.AgentControl_ConnectServer, nodeID
 	default:
 		return status.Error(codes.InvalidArgument, "agent event payload is required")
 	}
+}
+
+func encodeObservedAddresses(values []*controlv1.ObservedAddress) (json.RawMessage, error) {
+	if len(values) > 128 {
+		return nil, errors.New("observed addresses exceed limit 128")
+	}
+	result := make([]store.ObservedAddress, 0, len(values))
+	seen := make(map[string]struct{}, len(values))
+	for _, value := range values {
+		if value == nil || len(value.InterfaceName) == 0 || len(value.InterfaceName) > 64 || strings.ContainsAny(value.InterfaceName, "\r\n\x00") {
+			return nil, errors.New("observed address interface name is invalid")
+		}
+		address, err := netip.ParseAddr(strings.TrimSpace(value.Address))
+		if err != nil {
+			return nil, errors.New("observed address is invalid")
+		}
+		address = address.Unmap()
+		if !address.Is4() || address.IsUnspecified() || address.IsLoopback() || address.IsLinkLocalUnicast() || address.IsMulticast() {
+			return nil, errors.New("observed address must be a usable IPv4 address")
+		}
+		key := value.InterfaceName + "\x00" + address.String()
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		scope := "public"
+		if address.IsPrivate() {
+			scope = "private"
+		}
+		result = append(result, store.ObservedAddress{Address: address.String(), InterfaceName: value.InterfaceName, Scope: scope, DefaultRoute: value.DefaultRoute})
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].InterfaceName == result[j].InterfaceName {
+			return result[i].Address < result[j].Address
+		}
+		return result[i].InterfaceName < result[j].InterfaceName
+	})
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return nil, fmt.Errorf("encode observed addresses: %w", err)
+	}
+	return encoded, nil
 }
 
 func peerNodeIdentity(ctx context.Context) (string, []byte, string, error) {

@@ -7,6 +7,35 @@
 
 export type Role = "owner" | "tenant";
 
+/* ------------------------------ 权威状态母版 ------------------------------ */
+
+export type SyncStatus = "in_sync" | "syncing" | "error" | "not_confirmed" | string;
+export type OperationStatus =
+  | "ready"
+  | "syncing"
+  | "cleaning"
+  | "draining"
+  | "completed"
+  | "failed"
+  | "abandoned"
+  | "upgrade_required"
+  | "revoked"
+  | string;
+
+/**
+ * Controller v1.2 的唯一状态模型。界面只能展示这些服务端事实，不能再由
+ * generation、心跳或 mutation 的 HTTP 状态自行推导“已同步/已完成”。
+ */
+export interface ResourceState {
+  desired_status: string;
+  sync_status: SyncStatus;
+  node_status: string;
+  reachability: string;
+  operation_status: OperationStatus;
+  allowed_actions: string[];
+  blocked_reasons: string[];
+}
+
 export interface Account {
   id: string;
   username: string;
@@ -47,17 +76,20 @@ export interface ForwardEndpoint {
   port: number;
 }
 
-/**
- * 变更响应中携带的下发状态。没有独立的 rollout 查询接口，
- * 列表同步状态由节点的 desired/applied generation 推导。
- */
-export interface Rollout {
-  state: "pending" | "applying" | "acked" | "error";
-  desired_generation: number;
-  last_error: string | null;
+/** 修改入口端口时地址由线路锁定，前端不重复提交节点接收地址。 */
+export interface ForwardListenUpdate {
+  address?: string;
+  port: number;
 }
 
-export interface Forward {
+/** 变更响应中的提交回执；长期进度以资源状态母版和 Operations API 为准。 */
+export interface RolloutReceipt {
+  scheduled: boolean;
+  revision?: number;
+  last_error?: string;
+}
+
+export interface Forward extends ResourceState {
   id: string;
   tenant_id: string;
   tenant_name: string;
@@ -65,7 +97,12 @@ export interface Forward {
   line_id: string;
   line_name: string;
   protocols: Protocol[];
-  listen: ForwardEndpoint;
+  /** Owner-only local listener compatibility field. Never present it to a Tenant. */
+  listen?: ForwardEndpoint;
+  /** Owner-only Agent binding endpoint. */
+  bind_endpoint?: ForwardEndpoint;
+  /** The only endpoint a client should connect to or copy. */
+  access_endpoint: ForwardEndpoint;
   target: ForwardEndpoint;
   /** 仅管理员响应可用，租户永远不会拿到节点拓扑。 */
   path_mode?: PathMode;
@@ -73,16 +110,18 @@ export interface Forward {
   ingress_node_name?: string;
   exit_node_id?: string | null;
   exit_node_name?: string | null;
+  lifecycle: ForwardStatus;
+  /** UI compatibility aliases; never use them to infer sync/completion. */
   status: ForwardStatus;
   enabled: boolean;
   /** 速率上限，单位 bps；null 为不限 */
   rate_limit: number | null;
   traffic_quota_bytes: number | null;
   expires_at: string | null;
-  /** false 表示该转发当前不能安全修改目标。 */
+  /** Backend field-level affordances. */
   editable: boolean;
-  /** 仅变更响应中携带；查询响应不保证返回 */
-  rollout?: Rollout | null;
+  port_editable: boolean;
+  plan_revision?: number;
   created_at: string;
   updated_at: string;
   resource_version: number;
@@ -101,7 +140,7 @@ export interface ForwardCreateInput {
   /** Owner advanced setting; Tenant requests intentionally omit it. */
   expires_at?: string | null;
   enabled?: boolean;
-  /** 选择线路后，连接地址由后端锁定，不由租户提交。 */
+  /** 选择线路后，访问地址和节点绑定地址均由线路决定。 */
   line_id?: string;
   /** 从线路端口池中原子选取未占用端口。 */
   auto_port?: boolean;
@@ -109,7 +148,7 @@ export interface ForwardCreateInput {
 
 export interface ForwardUpdateInput {
   protocols?: Protocol[];
-  listen?: ForwardEndpoint;
+  listen?: ForwardListenUpdate;
   target?: ForwardEndpoint;
   rate_limit?: number | null;
   traffic_quota_bytes?: number | null;
@@ -117,6 +156,11 @@ export interface ForwardUpdateInput {
   /** 暂停 / 恢复通过 PATCH enabled 实现 */
   enabled?: boolean;
   resource_version: number;
+}
+
+export interface ForwardMutationResult {
+  forward: Forward;
+  rollout: RolloutReceipt;
 }
 
 export type ForwardDeleteMode = "drain" | "force";
@@ -139,12 +183,78 @@ export interface ForwardTCPCheck {
   message: string;
 }
 
+export interface CleanupOperationNode {
+  node_id: string;
+  target_generation?: number;
+  status: string;
+  error_code?: string;
+  error_message?: string;
+  applied_at?: string;
+}
+
+export interface CleanupOperation extends ResourceState {
+  id: string;
+  kind: "forward_cleanup";
+  resource_type: "forward";
+  resource_id: string;
+  line_id: string;
+  mode: ForwardDeleteMode;
+  status: string;
+  access_endpoint: ForwardEndpoint;
+  /** Owner-only internal binding facts. */
+  listen_address?: string;
+  listen_port?: number;
+  protocols: Protocol[];
+  pending_nodes: number;
+  applied_nodes: number;
+  nodes?: CleanupOperationNode[];
+  last_error?: string;
+  resource_version: number;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string;
+}
+
+export interface RolloutOperation extends ResourceState {
+  id: number;
+  kind: "cluster_rollout";
+  resource_type: "plan";
+  resource_id: string;
+  revision: number;
+  action: string;
+  status: string;
+  current_stage: number;
+  wave?: string;
+  phase?: string;
+  pending_nodes: number;
+  applied_nodes: number;
+  failed_nodes: number;
+  failure_message?: string;
+  created_at: string;
+  completed_at?: string;
+}
+
+export type Operation = CleanupOperation | RolloutOperation;
+
+export interface OperationsResponse {
+  items: CleanupOperation[];
+  cleanup_tasks: CleanupOperation[];
+  rollouts: RolloutOperation[];
+}
+
+export interface ForwardDeleteResult {
+  cleanup_task?: CleanupOperation;
+  forward?: Forward;
+  rollout?: RolloutReceipt;
+  idempotent?: boolean;
+}
+
 /* ---------------------------------- 线路 ---------------------------------- */
 
 /** Owner 创建的可复用转发路径；Tenant 不会收到节点拓扑或其他租户信息。 */
 export type LineType = "direct" | "relay";
 
-export interface Line {
+export interface Line extends ResourceState {
   id: string;
   name: string;
   /** 仅管理员收到线路类型与连接配置。 */
@@ -152,13 +262,21 @@ export interface Line {
   ingress_node_id?: string;
   exit_node_id?: string;
   listen_address?: string;
+  /** Agent 在入口节点本机接收流量的地址。Owner-only。 */
+  bind_address?: string;
+  /** 客户端访问的公网 IP、域名或上游入口。 */
+  access_host: string;
   port_start?: number;
   port_end?: number;
   allow_new_forwards: boolean;
+  enabled: boolean;
   tenant_ids?: string[];
   resource_version: number;
   created_at: string;
   updated_at: string;
+  forwards_count: number;
+  ports_used: number;
+  ports_available: number;
 }
 
 export interface LineInput {
@@ -166,7 +284,10 @@ export interface LineInput {
   type: LineType;
   ingress_node_id: string;
   exit_node_id?: string;
-  listen_address: string;
+  /** Historic compatibility field intentionally omitted by new UI requests. */
+  listen_address?: string;
+  bind_address: string;
+  access_host: string;
   port_start: number;
   port_end: number;
   tenant_ids: string[];
@@ -197,7 +318,14 @@ export interface NodeProtocolBlocks {
   tls: boolean;
 }
 
-export interface L4WayNode {
+export interface NodeObservedAddress {
+  address: string;
+  interface_name: string;
+  scope: string;
+  default_route: boolean;
+}
+
+export interface L4WayNode extends ResourceState {
   id: string;
   status: NodeStatus;
   agent_version: string | null;
@@ -206,25 +334,38 @@ export interface L4WayNode {
   last_seen_at: string | null;
   labels: string[];
   listen_ips: string[];
+  line_bind_addresses: string[];
+  observed_addresses: NodeObservedAddress[];
   forwards_count: number;
+  lines_count: number;
   protocol_blocks: NodeProtocolBlocks;
+  applied_protocol_blocks: NodeProtocolBlocks | null;
+  protocol_blocks_sync: SyncStatus;
   created_at: string;
   resource_version: number;
   configured: boolean;
   enabled: boolean;
+  allow_new_work: boolean;
   roles: NodeRole[];
   failure_domain: string;
   capacity: NodeCapacity;
+  schema_compatible: boolean;
+  cleanup_capable: boolean;
+  capabilities: unknown;
+  supported_schema_versions: number[];
+  revoked_at?: string | null;
+  updated_at?: string;
 }
 
 export interface NodeConfigurationUpdate {
   resource_version: number;
-  enabled: boolean;
-  roles: NodeRole[];
-  listen_ips: string[];
-  labels: Record<string, string>;
-  failure_domain: string;
-  capacity: NodeCapacity;
+  allow_new_work?: boolean;
+  enabled?: boolean;
+  roles?: NodeRole[];
+  listen_ips?: string[];
+  labels?: Record<string, string>;
+  failure_domain?: string;
+  capacity?: NodeCapacity;
 }
 
 export type FabricTransport = "wireguard" | "direct_l3" | "gre";
@@ -261,6 +402,20 @@ export interface NodeProtocolBlocksUpdate {
   protocol_blocks: NodeProtocolBlocks;
 }
 
+export interface NodeProtocolBlocksResult {
+  desired: NodeProtocolBlocks;
+  applied: NodeProtocolBlocks;
+  sync_status: SyncStatus;
+  rollout?: RolloutReceipt;
+}
+
+export interface NodeConfigurationResult {
+  node_id: string;
+  desired_status: string;
+  sync_status: SyncStatus;
+  rollout?: RolloutReceipt;
+}
+
 export interface InstallCommandRequest {
   node_id: string;
   /** token 有效期，秒 */
@@ -273,6 +428,7 @@ export interface InstallCommand {
   command: string;
   bundle_base64: string;
   expires_at: string;
+  prerequisite?: string;
 }
 
 export interface NodeActionResponse {
@@ -441,6 +597,33 @@ export interface UsageSummary {
 
 /* ---------------------------------- 系统 ---------------------------------- */
 
+export interface SummaryCounts {
+  lines_total: number;
+  forwards_total: number;
+  cleanup_pending: number;
+  cleanup_failed: number;
+  nodes_total?: number;
+  nodes_revoked?: number;
+  nodes_online?: number;
+  nodes_needing_configuration?: number;
+  nodes_upgrade_required?: number;
+  tenants_total?: number;
+}
+
+export interface SummaryAttention {
+  code: string;
+  count: number;
+}
+
+export interface PlatformSummary {
+  role: Role;
+  counts: SummaryCounts;
+  attention: SummaryAttention[];
+  state: ResourceState;
+  /** Owner-only. */
+  plan_revision?: number;
+}
+
 export interface SystemStatus {
   controller_version: string;
   agent_min_version: string;
@@ -456,6 +639,10 @@ export interface SystemStatus {
   last_backup_at: string | null;
   nodes_online: number;
   nodes_total: number;
+  node_install_configured: boolean;
+  signed_release_configured: boolean;
+  nodes_upgrade_required: number;
+  cleanup_tasks_pending: number;
 }
 
 export interface BackupResult {

@@ -10,6 +10,7 @@ const AccountPage = lazy(async () => ({ default: (await import("@/features/accou
 const AuditPage = lazy(async () => ({ default: (await import("@/features/audit/audit-page")).AuditPage }));
 const ForwardsPage = lazy(async () => ({ default: (await import("@/features/forwards/forwards-page")).ForwardsPage }));
 const NodesPage = lazy(async () => ({ default: (await import("@/features/nodes/nodes-page")).NodesPage }));
+const OperationsPage = lazy(async () => ({ default: (await import("@/features/operations/operations-page")).OperationsPage }));
 const OverviewPage = lazy(async () => ({ default: (await import("@/features/overview/overview-page")).OverviewPage }));
 const SettingsPage = lazy(async () => ({ default: (await import("@/features/settings/settings-page")).SettingsPage }));
 const TenantDetailPage = lazy(async () => ({ default: (await import("@/features/tenants/tenant-detail-page")).TenantDetailPage }));
@@ -47,6 +48,7 @@ export const router = createBrowserRouter([
     children: [
       { path: "/", element: <HomeRedirect /> },
       { path: "/forwards", element: <DeferredPage><ForwardsPage /></DeferredPage> },
+      { path: "/operations", element: <DeferredPage><OperationsPage /></DeferredPage> },
       {
         element: <RequireOwner />,
         children: [

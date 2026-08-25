@@ -15,13 +15,13 @@ const transportLabels: Record<FabricConnection["transport"], string> = {
   gre: "GRE（可信网络）",
 };
 
-export function FabricConnectionsCard({ nodes, online }: { nodes: L4WayNode[]; online: boolean }) {
+export function FabricConnectionsCard({ nodes }: { nodes: L4WayNode[] }) {
   const connections = useFabricConnections();
   const remove = useDeleteFabricConnection();
   const [createOpen, setCreateOpen] = useState(false);
   const [deletingID, setDeletingID] = useState<string | null>(null);
   const current = connections.data?.find((connection) => connection.id === deletingID) ?? null;
-  const eligibleNodeCount = nodes.filter((node) => node.status === "online" && node.configured && node.enabled).length;
+  const eligibleNodeCount = nodes.filter((node) => node.node_status === "online" && node.configured && node.allow_new_work).length;
 
   return (
     <Card className="mb-4">
@@ -30,7 +30,7 @@ export function FabricConnectionsCard({ nodes, online }: { nodes: L4WayNode[]; o
           <CardTitle className="flex items-center gap-2 text-base"><Cable className="size-4 text-primary" aria-hidden />节点连接</CardTitle>
           <CardDescription className="mt-1">中转线路需要先在入口和出口节点之间建立加密节点连接。直连线路不需要此步骤。</CardDescription>
         </div>
-        <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!online || eligibleNodeCount < 2}><Plus aria-hidden />连接节点</Button>
+        <Button size="sm" onClick={() => setCreateOpen(true)} disabled={eligibleNodeCount < 2}><Plus aria-hidden />连接节点</Button>
       </CardHeader>
       <CardContent>
         {connections.isPending ? <Skeleton className="h-12 w-full" /> : connections.isError ? (
@@ -43,7 +43,7 @@ export function FabricConnectionsCard({ nodes, online }: { nodes: L4WayNode[]; o
                   <p className="font-medium"><span className="font-mono">{connection.first_node_id}</span> <span className="text-muted-foreground">↔</span> <span className="font-mono">{connection.second_node_id}</span></p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{transportLabels[connection.transport]} · {connection.link_cidr} · MTU {connection.mtu}</p>
                 </div>
-                {connection.managed ? <Button variant="ghost" size="icon" className="shrink-0 text-destructive hover:text-destructive" aria-label={`删除 ${connection.first_node_id} 与 ${connection.second_node_id} 的节点连接`} disabled={!online || remove.isPending} onClick={() => setDeletingID(connection.id)}><Trash2 aria-hidden /></Button> : <span className="shrink-0 text-xs text-muted-foreground">高级配置</span>}
+                {connection.managed ? <Button variant="ghost" size="icon" className="shrink-0 text-destructive hover:text-destructive" aria-label={`删除 ${connection.first_node_id} 与 ${connection.second_node_id} 的节点连接`} disabled={remove.isPending} onClick={() => setDeletingID(connection.id)}><Trash2 aria-hidden /></Button> : <span className="shrink-0 text-xs text-muted-foreground">高级配置</span>}
               </div>
             ))}
           </div>

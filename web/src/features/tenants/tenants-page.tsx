@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useOnline } from "@/lib/hooks/use-online";
 import type { Tenant } from "@/lib/api/types";
 import { daysUntil, formatDate } from "@/lib/utils";
 import { CreateTenantDialog } from "./create-tenant-dialog";
@@ -19,7 +18,6 @@ import { useTenants } from "./hooks";
 import { TenantDetailSheet } from "./tenant-detail-sheet";
 
 export function TenantsPage() {
-  const online = useOnline();
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -41,7 +39,7 @@ export function TenantsPage() {
         title="租户"
         description="管理租户账号、使用权限和有效期"
         actions={
-          <Button onClick={() => setCreateOpen(true)} disabled={!online}>
+          <Button onClick={() => setCreateOpen(true)}>
             <Plus aria-hidden />
             创建租户
           </Button>
@@ -66,7 +64,7 @@ export function TenantsPage() {
               title="还没有租户"
               description="创建租户后，再通过线路分配可用的转发入口"
               action={
-                <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!online}>
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
                   <Plus aria-hidden />
                   创建租户
                 </Button>

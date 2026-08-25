@@ -60,7 +60,15 @@ type HelloRecord struct {
 	AgentVersion       string
 	Capabilities       json.RawMessage
 	WireGuardPublicKey string
+	ObservedAddresses  json.RawMessage
+	SupportedSchemas   json.RawMessage
 	ObservedAt         time.Time
+}
+
+type HeartbeatRecord struct {
+	NodeID            string
+	ObservedAddresses json.RawMessage
+	ObservedAt        time.Time
 }
 
 type SnapshotRecord struct {
@@ -158,6 +166,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		"migrations/005_line_only_tenant_policy.sql",
 		"migrations/006_tenant_quota_windows.sql",
 		"migrations/007_private_target_policy.sql",
+		"migrations/008_ux_state_model.sql",
 	}
 	for version, path := range paths {
 		migrationVersion := int64(version + 1)
@@ -422,10 +431,23 @@ func (s *Store) RecordHello(ctx context.Context, record HelloRecord) error {
 	} else if err != nil {
 		return fmt.Errorf("lock node hello state: %w", err)
 	}
+	if len(record.ObservedAddresses) == 0 {
+		record.ObservedAddresses = json.RawMessage(`[]`)
+	}
+	if !json.Valid(record.ObservedAddresses) {
+		return errors.New("observed addresses must be valid JSON")
+	}
+	if len(record.SupportedSchemas) == 0 {
+		record.SupportedSchemas = json.RawMessage(`[]`)
+	}
+	if !json.Valid(record.SupportedSchemas) {
+		return errors.New("supported schemas must be valid JSON")
+	}
 	if _, err := tx.Exec(ctx, `
 UPDATE nodes SET agent_version=$2,capabilities=$3,last_seen_at=$4,
-    wireguard_public_key=COALESCE(NULLIF($5,''),wireguard_public_key),updated_at=now()
-WHERE id=$1`, record.NodeID, record.AgentVersion, record.Capabilities, record.ObservedAt, record.WireGuardPublicKey); err != nil {
+	    wireguard_public_key=COALESCE(NULLIF($5,''),wireguard_public_key),observed_addresses=$6,
+	    supported_schema_versions=$7,updated_at=now()
+WHERE id=$1`, record.NodeID, record.AgentVersion, record.Capabilities, record.ObservedAt, record.WireGuardPublicKey, record.ObservedAddresses, record.SupportedSchemas); err != nil {
 		return fmt.Errorf("record agent hello: %w", err)
 	}
 	if record.WireGuardPublicKey != "" && (previousPublicKey == nil || *previousPublicKey != record.WireGuardPublicKey) {
@@ -546,6 +568,14 @@ VALUES ('node.snapshot.ready',$1,$2,$3)`, nodeID, int64(generation), payload); e
 	if _, err := tx.Exec(ctx, `UPDATE nodes SET desired_generation=$2,updated_at=now() WHERE id=$1`, nodeID, int64(generation)); err != nil {
 		return SnapshotRecord{}, fmt.Errorf("advance desired generation: %w", err)
 	}
+	for _, cleanup := range desired.CleanupTasks {
+		if _, err := tx.Exec(ctx, `
+UPDATE forward_cleanup_nodes
+SET target_generation=$3
+WHERE task_id=$1 AND node_id=$2 AND status NOT IN ('applied','abandoned')`, cleanup.ID, nodeID, int64(generation)); err != nil {
+			return SnapshotRecord{}, fmt.Errorf("bind cleanup task %s to generation %d on %s: %w", cleanup.ID, generation, nodeID, err)
+		}
+	}
 	return SnapshotRecord{NodeID: nodeID, Generation: generation, SchemaVersion: desired.SchemaVersion, DesiredChecksum: checksum, DesiredStateJSON: encoded, RequiredCapabilities: append(json.RawMessage(nil), requiredCapabilities...), CreatedAt: createdAt}, nil
 }
 
@@ -583,8 +613,12 @@ func (s *Store) resolveTrafficClasses(ctx context.Context, tx *transaction, node
 }
 
 func syncServiceVIPBindings(ctx context.Context, tx *transaction, desired spec.DesiredState) error {
-	forwardIDs := make([]string, 0)
-	for _, forward := range desired.Forwards {
+	forwards := append([]spec.ForwardSpec(nil), desired.Forwards...)
+	for _, cleanup := range desired.CleanupTasks {
+		forwards = append(forwards, cleanup.Forward)
+	}
+	forwardIDs := make([]string, 0, len(forwards))
+	for _, forward := range forwards {
 		if forward.PathMode != spec.PathViaExit {
 			continue
 		}
@@ -712,6 +746,10 @@ func (s *Store) RecordApplyResult(ctx context.Context, record ApplyRecord) error
 	if record.Status == "applied" && currentApplied == int64(record.Generation) && (currentDesired == nil || *currentDesired != record.DesiredChecksum) {
 		return ErrProgramMismatch
 	}
+	if record.Status == "applied" && currentApplied == int64(record.Generation) && currentDesired != nil && *currentDesired == record.DesiredChecksum &&
+		currentProgram != nil && *currentProgram == record.ProgramChecksum {
+		return nil
+	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO generation_ack_events(node_id,generation,desired_checksum,program_checksum,status,error_code,error_message,observed_at)
 VALUES ($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8)`, record.NodeID, int64(record.Generation), record.DesiredChecksum, record.ProgramChecksum, record.Status, record.ErrorCode, record.ErrorMessage, record.ObservedAt); err != nil {
@@ -750,6 +788,16 @@ WHERE id=$1 AND applied_generation <= $2`, record.NodeID, int64(record.Generatio
 			}
 			if len(removed) != 0 {
 				desired.Forwards = kept
+			}
+			cleanupForwards := make(map[string]string, len(desired.CleanupTasks))
+			for _, cleanup := range desired.CleanupTasks {
+				cleanupForwards[cleanup.ID] = cleanup.Forward.ID
+			}
+			if err := recordForwardCleanupACKTx(ctx, tx, record, desired); err != nil {
+				return err
+			}
+			if len(removed) != 0 || len(cleanupForwards) != 0 {
+				desired.CleanupTasks = nil
 				next, err := s.publishDesiredTx(ctx, tx, record.NodeID, currentDesiredGeneration, desired, json.RawMessage(requiredCapabilities))
 				if err != nil {
 					return fmt.Errorf("publish post-force cleanup generation: %w", err)
@@ -760,7 +808,25 @@ WHERE id=$1 AND applied_generation <= $2`, record.NodeID, int64(record.Generatio
 						return fmt.Errorf("record force removal audit: %w", err)
 					}
 				}
+				for cleanupID, forwardID := range cleanupForwards {
+					detail, _ := json.Marshal(map[string]any{"acked_generation": record.Generation, "cleanup_task_id": cleanupID})
+					if _, err := tx.Exec(ctx, `INSERT INTO policy_audit_events(node_id,generation,action,subject_id,detail) VALUES ($1,$2,'force_remove',$3,$4)`, record.NodeID, int64(next.Generation), forwardID, detail); err != nil {
+						return fmt.Errorf("record cleanup completion audit: %w", err)
+					}
+				}
 			}
+		}
+	} else {
+		var desiredJSON []byte
+		if err := tx.QueryRow(ctx, `SELECT desired_state FROM node_generations WHERE node_id=$1 AND generation=$2`, record.NodeID, int64(record.Generation)).Scan(&desiredJSON); err != nil {
+			return fmt.Errorf("read failed cleanup desired state: %w", err)
+		}
+		desired, err := spec.DecodeDesiredJSON(desiredJSON)
+		if err != nil {
+			return fmt.Errorf("decode failed cleanup desired state: %w", err)
+		}
+		if err := recordForwardCleanupACKTx(ctx, tx, record, desired); err != nil {
+			return err
 		}
 	}
 	if err := recordClusterRolloutACKTx(ctx, tx, record); err != nil {
@@ -772,8 +838,14 @@ WHERE id=$1 AND applied_generation <= $2`, record.NodeID, int64(record.Generatio
 	return nil
 }
 
-func (s *Store) RecordHeartbeat(ctx context.Context, nodeID string, observedAt time.Time) error {
-	command, err := s.pool.Exec(ctx, `UPDATE nodes SET last_seen_at=$2,updated_at=now() WHERE id=$1 AND revoked_at IS NULL`, nodeID, observedAt)
+func (s *Store) RecordHeartbeat(ctx context.Context, record HeartbeatRecord) error {
+	if len(record.ObservedAddresses) == 0 {
+		record.ObservedAddresses = json.RawMessage(`[]`)
+	}
+	if !json.Valid(record.ObservedAddresses) {
+		return errors.New("observed addresses must be valid JSON")
+	}
+	command, err := s.pool.Exec(ctx, `UPDATE nodes SET last_seen_at=$2,observed_addresses=$3,updated_at=now() WHERE id=$1 AND revoked_at IS NULL`, record.NodeID, record.ObservedAt, record.ObservedAddresses)
 	if err != nil {
 		return fmt.Errorf("record heartbeat: %w", err)
 	}
@@ -1048,13 +1120,6 @@ SELECT EXISTS (
 				forward.ResourceVersion++
 				detail, _ := json.Marshal(map[string]any{"expires_at": forward.ExpiresAt.UTC().Format(time.RFC3339)})
 				audits = append(audits, policyAudit{action: "expiry_pause", subjectID: forward.ID, detail: detail})
-			case forward.Lifecycle == spec.LifecycleDraining && forward.DrainDeadline != nil && !now.Before(*forward.DrainDeadline):
-				deadline := forward.DrainDeadline.UTC().Format(time.RFC3339)
-				forward.Lifecycle = spec.LifecycleForceDeleting
-				forward.DrainDeadline = nil
-				forward.ResourceVersion++
-				detail, _ := json.Marshal(map[string]any{"drain_deadline": deadline})
-				audits = append(audits, policyAudit{action: "drain_force", subjectID: forward.ID, detail: detail})
 			}
 		}
 		if len(audits) == 0 {

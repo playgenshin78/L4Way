@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   LayoutDashboard,
+  ListChecks,
   ScrollText,
   Server,
   Settings,
@@ -24,10 +25,11 @@ export interface NavItem {
 
 export const navItems: NavItem[] = [
   { to: "/overview", label: "概览", icon: LayoutDashboard, roles: ["owner"], group: "operations" },
+  { to: "/nodes", label: "节点", icon: Server, roles: ["owner"], group: "resources" },
   { to: "/lines", label: "线路", icon: Cable, roles: ["owner"], group: "resources" },
   { to: "/forwards", label: "转发", tenantLabel: "我的转发", icon: ArrowLeftRight, roles: ["owner", "tenant"], group: "resources" },
-  { to: "/nodes", label: "节点", icon: Server, roles: ["owner"], group: "resources" },
   { to: "/tenants", label: "租户", icon: Users, roles: ["owner"], group: "resources" },
+  { to: "/operations", label: "操作记录", icon: ListChecks, roles: ["owner", "tenant"], group: "system" },
   { to: "/usage", label: "流量", icon: BarChart3, roles: ["owner", "tenant"], group: "system" },
   { to: "/audit", label: "审计", icon: ScrollText, roles: ["owner"], group: "system" },
   { to: "/settings", label: "设置", icon: Settings, roles: ["owner"], group: "system" },
@@ -48,6 +50,7 @@ export const pageTitles: Record<string, string> = {
   "/lines": "线路",
   "/tenants": "租户",
   "/usage": "流量",
+  "/operations": "操作记录",
   "/audit": "审计",
   "/settings": "设置",
   "/account": "账号",

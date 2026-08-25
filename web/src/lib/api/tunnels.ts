@@ -1,28 +1,39 @@
 import { makeIdempotencyKey, request } from "./client";
-import type { Line, LineInput } from "./types";
+import type { Line, LineInput, ResourceState } from "./types";
 
-interface RawLine {
-  id: string;
-  name: string;
-  type?: "direct" | "relay";
-  ingress_node_id?: string;
-  exit_node_id?: string;
-  listen_address?: string;
-  port_start?: number;
-  port_end?: number;
-  allow_new_forwards?: boolean;
-  enabled?: boolean;
-  tenant_ids?: string[];
-  resource_version: number;
-  created_at: string;
-  updated_at: string;
-}
+type RawLine = Omit<Line, keyof ResourceState> & Partial<ResourceState>;
 
-function toLine(raw: RawLine): Line {
+function toLine(raw: RawLine | Line): Line {
+  if (
+    typeof raw.desired_status !== "string" ||
+    typeof raw.sync_status !== "string" ||
+    typeof raw.node_status !== "string" ||
+    typeof raw.reachability !== "string" ||
+    typeof raw.operation_status !== "string" ||
+    !Array.isArray(raw.allowed_actions) ||
+    !Array.isArray(raw.blocked_reasons)
+  ) {
+    throw new Error(`Controller returned line ${raw.id} without the v1.2 resource state`);
+  }
+  if (typeof raw.access_host !== "string") {
+    throw new Error(`Controller returned line ${raw.id} without access_host`);
+  }
   return {
     ...raw,
-    allow_new_forwards: raw.allow_new_forwards ?? raw.enabled ?? false,
+    desired_status: raw.desired_status,
+    sync_status: raw.sync_status,
+    node_status: raw.node_status,
+    reachability: raw.reachability,
+    operation_status: raw.operation_status,
+    bind_address: raw.bind_address,
+    allow_new_forwards: raw.allow_new_forwards,
+    enabled: raw.enabled ?? raw.allow_new_forwards,
     tenant_ids: raw.tenant_ids ?? [],
+    forwards_count: raw.forwards_count ?? 0,
+    ports_used: raw.ports_used ?? 0,
+    ports_available: raw.ports_available ?? 0,
+    allowed_actions: raw.allowed_actions,
+    blocked_reasons: raw.blocked_reasons,
   };
 }
 
@@ -51,7 +62,7 @@ export async function deleteLine(id: string, resourceVersion: number): Promise<v
   });
 }
 
-// Transitional internal aliases. No UI uses these names.
+// Transitional internal aliases. Product UI only renders the term “线路”.
 export const listTunnels = listLines;
 export const createTunnel = createLine;
 export const updateTunnel = updateLine;

@@ -57,30 +57,40 @@ func (s DesiredState) Canonical() DesiredState {
 	sort.Slice(result.UserPolicies, func(i, j int) bool {
 		return result.UserPolicies[i].UserID < result.UserPolicies[j].UserID
 	})
+	result.CleanupTasks = append([]ForwardCleanupSpec(nil), s.CleanupTasks...)
+	for i := range result.CleanupTasks {
+		canonicalForward(&result.CleanupTasks[i].Forward)
+	}
+	sort.Slice(result.CleanupTasks, func(i, j int) bool {
+		return result.CleanupTasks[i].ID < result.CleanupTasks[j].ID
+	})
 	result.Forwards = append([]ForwardSpec(nil), s.Forwards...)
 	for i := range result.Forwards {
-		forward := &result.Forwards[i]
-		forward.Protocols = append([]Protocol(nil), forward.Protocols...)
-		sort.Slice(forward.Protocols, func(i, j int) bool {
-			return forward.Protocols[i] < forward.Protocols[j]
-		})
-		forward.Listen.Address = forward.Listen.Address.Unmap()
-		forward.Listen.Hostname = ""
-		forward.Target.Address = forward.Target.Address.Unmap()
-		forward.Target.Hostname = ""
-		if forward.ServiceVIP != nil {
-			value := forward.ServiceVIP.Unmap()
-			forward.ServiceVIP = &value
-		}
-		if forward.SNAT.Address != nil {
-			value := forward.SNAT.Address.Unmap()
-			forward.SNAT.Address = &value
-		}
+		canonicalForward(&result.Forwards[i])
 	}
 	sort.Slice(result.Forwards, func(i, j int) bool {
 		return result.Forwards[i].ID < result.Forwards[j].ID
 	})
 	return result
+}
+
+func canonicalForward(forward *ForwardSpec) {
+	forward.Protocols = append([]Protocol(nil), forward.Protocols...)
+	sort.Slice(forward.Protocols, func(i, j int) bool {
+		return forward.Protocols[i] < forward.Protocols[j]
+	})
+	forward.Listen.Address = forward.Listen.Address.Unmap()
+	forward.Listen.Hostname = ""
+	forward.Target.Address = forward.Target.Address.Unmap()
+	forward.Target.Hostname = ""
+	if forward.ServiceVIP != nil {
+		value := forward.ServiceVIP.Unmap()
+		forward.ServiceVIP = &value
+	}
+	if forward.SNAT.Address != nil {
+		value := forward.SNAT.Address.Unmap()
+		forward.SNAT.Address = &value
+	}
 }
 
 func canonicalPrefix(prefix netip.Prefix) netip.Prefix {
