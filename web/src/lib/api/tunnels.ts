@@ -13,7 +13,7 @@ function toLine(raw: RawLine | Line): Line {
     !Array.isArray(raw.allowed_actions) ||
     !Array.isArray(raw.blocked_reasons)
   ) {
-    throw new Error(`Controller returned line ${raw.id} without the v1.2 resource state`);
+    throw new Error(`Controller returned line ${raw.id} without the v2.0 resource state`);
   }
   if (typeof raw.access_host !== "string") {
     throw new Error(`Controller returned line ${raw.id} without access_host`);
@@ -61,9 +61,3 @@ export async function deleteLine(id: string, resourceVersion: number): Promise<v
     method: "DELETE",
   });
 }
-
-// Transitional internal aliases. Product UI only renders the term “线路”.
-export const listTunnels = listLines;
-export const createTunnel = createLine;
-export const updateTunnel = updateLine;
-export const deleteTunnel = deleteLine;

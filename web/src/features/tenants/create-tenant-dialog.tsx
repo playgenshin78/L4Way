@@ -41,7 +41,7 @@ const schema = z.object({
 type Values = z.infer<typeof schema>;
 
 /** 新租户的默认策略：线路决定入口，账号策略只约束业务权限。 */
-export function defaultPolicy(): TenantPolicy {
+function defaultPolicy(): TenantPolicy {
   return {
     allowed_protocols: ["tcp", "udp"],
     max_forwards: 5,

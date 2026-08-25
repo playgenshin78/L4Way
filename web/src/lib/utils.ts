@@ -14,11 +14,6 @@ export function formatBytes(bytes: number): string {
   return `${value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${units[i]}`;
 }
 
-export function formatMbps(mbps: number | null | undefined): string {
-  if (mbps === null || mbps === undefined) return "不限";
-  return `${mbps} Mbps`;
-}
-
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -73,8 +68,4 @@ export function daysUntil(iso: string | null | undefined): number | null {
 export function randomId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `id-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function clamp(n: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, n));
 }

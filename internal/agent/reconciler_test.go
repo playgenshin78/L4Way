@@ -400,10 +400,7 @@ func TestRecoverRestoresMissingLastKnownGood(t *testing.T) {
 func TestCollectUsagePersistsOutboxUntilACK(t *testing.T) {
 	store := newMemoryStore()
 	backend := &meteredBackend{fakeBackend: &fakeBackend{}}
-	reconciler := testReconciler(t, backend.fakeBackend, store)
-	// Rebuild with the metered wrapper so the optional counter reader is visible.
-	var err error
-	reconciler, err = NewReconciler(nft.DefaultCompiler(), backend, store, func() time.Time { return time.Unix(1000, 0).UTC() })
+	reconciler, err := NewReconciler(nft.DefaultCompiler(), backend, store, func() time.Time { return time.Unix(1000, 0).UTC() })
 	if err != nil {
 		t.Fatal(err)
 	}

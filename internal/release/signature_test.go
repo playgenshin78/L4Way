@@ -1,6 +1,7 @@
 package release
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"testing"
@@ -40,7 +41,7 @@ func TestDerivedKeyPairIsStableAndSeparated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if EncodePublicKey(firstPublic) != EncodePublicKey(secondPublic) || EncodePrivateKey(firstPrivate) != EncodePrivateKey(secondPrivate) {
+	if EncodePublicKey(firstPublic) != EncodePublicKey(secondPublic) || !bytes.Equal(firstPrivate, secondPrivate) {
 		t.Fatal("derived release signing key changed for the same Controller identity")
 	}
 }

@@ -239,7 +239,7 @@ ORDER BY c.node_id`, request.ID)
 	sort.Strings(nodeIDs)
 	published := make([]SnapshotRecord, 0, len(nodeIDs))
 	for _, nodeID := range nodeIDs {
-		record, err := s.publishDesiredTx(ctx, tx, nodeID, currentGenerations[nodeID], changed[nodeID], nil)
+		record, err := s.publishDesiredTx(ctx, tx, nodeID, currentGenerations[nodeID], changed[nodeID])
 		if err != nil {
 			return ClusterApplyResult{}, fmt.Errorf("publish cleanup desired state for node %s: %w", nodeID, err)
 		}
@@ -815,7 +815,7 @@ ORDER BY c.node_id`, taskID)
 				continue
 			}
 			desired.CleanupTasks = kept
-			if _, err := s.publishDesiredTx(ctx, tx, target.nodeID, target.generation, desired, nil); err != nil {
+			if _, err := s.publishDesiredTx(ctx, tx, target.nodeID, target.generation, desired); err != nil {
 				return ForwardCleanupTask{}, fmt.Errorf("publish abandoned cleanup removal on %s: %w", target.nodeID, err)
 			}
 		}

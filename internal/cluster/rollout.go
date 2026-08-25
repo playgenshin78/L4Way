@@ -73,7 +73,7 @@ func BuildRolloutStages(planID string, strategy RolloutStrategy, current, target
 			return nil, nil, err
 		}
 		stages = append(stages, RolloutStage{Wave: RolloutWaveCanary, Phase: RolloutPhaseBake, BakeSeconds: strategy.BakeSeconds})
-		working, stages, err = appendWaveStages(working, final, remainder, RolloutWaveFull, true, stages)
+		_, stages, err = appendWaveStages(working, final, remainder, RolloutWaveFull, true, stages)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -81,7 +81,7 @@ func BuildRolloutStages(planID string, strategy RolloutStrategy, current, target
 	}
 
 	var err error
-	working, stages, err = appendWaveStages(working, final, changedForwards, RolloutWaveFull, true, stages)
+	_, stages, err = appendWaveStages(working, final, changedForwards, RolloutWaveFull, true, stages)
 	if err != nil {
 		return nil, nil, err
 	}

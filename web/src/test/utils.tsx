@@ -9,7 +9,7 @@ import * as authApi from "@/lib/api/auth";
 import { setCsrfToken } from "@/lib/api/client";
 import { resetMockRuntime } from "@/lib/api/mock/db";
 
-export function makeTestQueryClient() {
+function makeTestQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0, staleTime: 0 },

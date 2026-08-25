@@ -61,10 +61,3 @@ export function useDeleteLine() {
 	onError: (error) => toast.error(error instanceof ApiError ? error.message : "删除线路失败"),
 	});
 }
-
-// Internal compatibility aliases for modules not yet renamed on disk.
-export const tunnelKeys = lineKeys;
-export const useTunnels = useLines;
-export const useCreateTunnel = useCreateLine;
-export const useUpdateTunnel = useUpdateLine;
-export const useDeleteTunnel = useDeleteLine;

@@ -1,15 +1,14 @@
 import { randomId } from "@/lib/utils";
 import type { ApiErrorBody, ApiSuccess } from "./types";
-import { mockFetch } from "./mock/adapter";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
 
 /**
- * Mock 开关：仅开发环境默认开启；生产构建必须显式设置
- * VITE_USE_MOCK=true 才会启用，避免生产意外退回 Mock 数据。
+ * Mock 只属于本地开发环境。生产构建无论如何配置都使用真实 API，
+ * 同时不会把 Mock 数据、演示账号或适配器打进生产产物。
  */
 const envMock = import.meta.env.VITE_USE_MOCK as string | undefined;
-const USE_MOCK = envMock !== undefined ? envMock === "true" : import.meta.env.DEV;
+const USE_MOCK = import.meta.env.DEV && envMock !== "false";
 
 const friendlyErrorMessages: Record<string, string> = {
   backup_not_configured: "尚未配置备份目录",
@@ -85,7 +84,7 @@ export function setCsrfToken(token: string) {
   csrfToken = token;
 }
 
-export function getCsrfToken(): string {
+function getCsrfToken(): string {
   return csrfToken;
 }
 
@@ -99,11 +98,34 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 
 /* ---------------------------- 可注入 fetcher ---------------------------- */
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-let fetcher: Fetcher = USE_MOCK ? mockFetch : (input, init) => fetch(input, init);
+const nativeFetcher: Fetcher = (input, init) => fetch(input, init);
+
+// 这个编译期分支让 Vite/Rollup 在生产构建中彻底移除 Mock 模块。
+const loadMockFetcher = import.meta.env.DEV
+  ? async (): Promise<Fetcher> => (await import("./mock/adapter")).mockFetch
+  : null;
+
+let fetcherOverride: Fetcher | null = null;
+let resolvedDefaultFetcher: Fetcher | null = null;
+
+async function resolveFetcher(): Promise<Fetcher> {
+  if (fetcherOverride) return fetcherOverride;
+  if (resolvedDefaultFetcher) return resolvedDefaultFetcher;
+  if (!apiConfig.USE_MOCK) {
+    resolvedDefaultFetcher = nativeFetcher;
+    return resolvedDefaultFetcher;
+  }
+  if (!loadMockFetcher) {
+    throw new Error("Mock API is unavailable in production builds");
+  }
+  resolvedDefaultFetcher = await loadMockFetcher();
+  return resolvedDefaultFetcher;
+}
 
 /** 测试专用：包装/替换底层 fetcher 以断言 credentials 与请求头 */
 export function __setFetcherForTest(fn: Fetcher | null) {
-  fetcher = fn ?? (USE_MOCK ? mockFetch : (input, init) => fetch(input, init));
+  fetcherOverride = fn;
+  resolvedDefaultFetcher = null;
 }
 
 interface RequestOptions {
@@ -130,6 +152,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let res: Response;
   try {
+    const fetcher = await resolveFetcher();
     res = await fetcher(`${API_BASE}${path}`, {
       method,
       headers: finalHeaders,
@@ -174,6 +197,7 @@ export interface DownloadedFile {
 export async function requestDownload(path: string, fallbackFilename: string): Promise<DownloadedFile> {
   let res: Response;
   try {
+    const fetcher = await resolveFetcher();
     res = await fetcher(`${API_BASE}${path}`, {
       method: "POST",
       headers: { "X-CSRF-Token": getCsrfToken() },

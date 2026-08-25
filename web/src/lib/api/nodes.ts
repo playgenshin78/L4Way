@@ -29,7 +29,7 @@ function requireNodeState(node: Partial<ResourceState> & { id: string }) {
     !Array.isArray(node.allowed_actions) ||
     !Array.isArray(node.blocked_reasons)
   ) {
-    throw new Error(`Controller returned node ${node.id} without the v1.2 resource state`);
+    throw new Error(`Controller returned node ${node.id} without the v2.0 resource state`);
   }
 }
 

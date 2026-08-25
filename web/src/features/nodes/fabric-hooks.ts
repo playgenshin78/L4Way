@@ -7,7 +7,7 @@ import type { FabricConnectionCreateInput } from "@/lib/api/types";
 import { lineKeys } from "@/features/tunnels/hooks";
 import { nodeKeys } from "./hooks";
 
-export const fabricKeys = {
+const fabricKeys = {
   all: ["fabric-links"] as const,
 };
 

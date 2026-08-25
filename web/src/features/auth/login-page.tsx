@@ -15,7 +15,7 @@ import { useLogin, useMe } from "./hooks";
 const loginSchema = z.object({ username: z.string().trim().min(1, "请输入用户名"), password: z.string().min(1, "请输入密码") });
 type LoginValues = z.infer<typeof loginSchema>;
 
-export function homeForRole(role: "owner" | "tenant"): string {
+function homeForRole(role: "owner" | "tenant"): string {
   return role === "owner" ? "/overview" : "/forwards";
 }
 

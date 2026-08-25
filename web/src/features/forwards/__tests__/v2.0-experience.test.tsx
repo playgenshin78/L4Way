@@ -12,7 +12,7 @@ import { listTenants } from "@/lib/api/tenants";
 import { listLines } from "@/lib/api/tunnels";
 import { loginAs, renderApp, resetTestState } from "@/test/utils";
 
-describe("v1.2 关键前端动线", () => {
+describe("v2.0 关键前端动线", () => {
   beforeEach(resetTestState);
 
   it("Tenant 转发列表只展示公网客户端访问地址，不泄露节点私网绑定地址", async () => {

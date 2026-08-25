@@ -4,7 +4,7 @@ import { deleteForward, getForward, listForwards, updateForward } from "@/lib/ap
 import { abandonOperation, listOperations } from "@/lib/api/operations";
 import { loginAs, resetTestState } from "@/test/utils";
 
-describe("v1.2 地址与转发生命周期契约", () => {
+describe("v2.0 地址与转发生命周期契约", () => {
   beforeEach(resetTestState);
 
   it("租户只收到客户端访问地址，节点接收地址保持 Owner-only", async () => {

@@ -5,7 +5,7 @@ import { isOperationTerminal } from "@/components/shared/resource-state";
 import { ApiError } from "@/lib/api/client";
 import { abandonOperation, listOperations } from "@/lib/api/operations";
 
-export const operationKeys = { all: ["operations"] as const };
+const operationKeys = { all: ["operations"] as const };
 
 export function useOperations() {
   return useQuery({

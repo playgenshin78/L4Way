@@ -5,7 +5,7 @@ import * as api from "@/lib/api/tenants";
 import { ApiError } from "@/lib/api/client";
 import type { TenantCreateInput, TenantPasswordResetInput, TenantPolicyUpdate, TenantUpdateInput } from "@/lib/api/types";
 
-export const tenantKeys = {
+const tenantKeys = {
   all: ["tenants"] as const,
   list: (page: number, pageSize: number) => ["tenants", "list", page, pageSize] as const,
   options: ["tenants", "options"] as const,

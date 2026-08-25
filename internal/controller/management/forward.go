@@ -1350,16 +1350,6 @@ func barePortUpdateInput(input forwardInput) bool {
 		input.RateLimit == nil && input.TrafficQuota == nil && input.ExpiresAt == nil && input.Enabled == nil
 }
 
-func allocateTunnelPort(plan cluster.Plan, template store.TunnelTemplate) (uint16, error) {
-	for port := uint32(template.PortStart); port <= uint32(template.PortEnd); port++ {
-		candidate := uint16(port)
-		if !tunnelPortInUse(plan, template.ListenAddress, candidate) {
-			return candidate, nil
-		}
-	}
-	return 0, errLinePortPoolExhausted
-}
-
 func (s *Server) allocateTunnelPortAvailable(ctx context.Context, plan cluster.Plan, template store.TunnelTemplate) (uint16, error) {
 	for port := uint32(template.PortStart); port <= uint32(template.PortEnd); port++ {
 		candidate := uint16(port)

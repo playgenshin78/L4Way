@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +18,93 @@ import (
 	"l4way.local/l4way/internal/securechannel"
 )
 
+func requireUnixFileSemantics(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("requires Unix file permissions and absolute path semantics")
+	}
+}
+
+func TestRunVersionReportsControllerCompatibility(t *testing.T) {
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if code := run([]string{"version"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("version code=%d stderr=%s", code, stderr.String())
+	}
+	for _, field := range []string{`"controller_version"`, `"agent_min_version"`, `"schema_version"`} {
+		if !strings.Contains(stdout.String(), field) {
+			t.Fatalf("version output missing %s: %s", field, stdout.String())
+		}
+	}
+}
+
+func TestRunBackupDoesNotMigrateSourceDatabase(t *testing.T) {
+	directory := t.TempDir()
+	databasePath := filepath.Join(directory, "legacy.db")
+	controllerKeyPath := filepath.Join(directory, "controller-noise.key")
+	archivePath := filepath.Join(directory, "controller-backup.tar.gz")
+
+	database, err := sql.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.Exec(`CREATE TABLE backup_sentinel (value TEXT NOT NULL)`); err != nil {
+		database.Close()
+		t.Fatal(err)
+	}
+	if err := database.Close(); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := securechannel.GenerateKeyPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := securechannel.WriteKeyPair(controllerKeyPath, identity); err != nil {
+		t.Fatal(err)
+	}
+
+	var stdout bytes.Buffer
+	var stderr bytes.Buffer
+	if code := run([]string{
+		"backup", "--database", databasePath, "--controller-key", controllerKeyPath, "--out", archivePath,
+	}, &stdout, &stderr); code != 0 {
+		t.Fatalf("backup code=%d stderr=%s", code, stderr.String())
+	}
+
+	database, err = sql.Open("sqlite", databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	var migrationTables int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='l4way_schema_migrations'`).Scan(&migrationTables); err != nil {
+		t.Fatal(err)
+	}
+	if migrationTables != 0 {
+		t.Fatal("backup unexpectedly migrated the source database")
+	}
+}
+
+func TestReleaseVersionAtLeast(t *testing.T) {
+	for _, test := range []struct {
+		current  string
+		required string
+		want     bool
+	}{
+		{current: "2.0.0", required: "2.0.0", want: true},
+		{current: "2.1.0", required: "2.0.9", want: true},
+		{current: "1.9.9", required: "2.0.0", want: false},
+		{current: "2.0.0-rc.2", required: "2.0.0-rc.2", want: true},
+		{current: "2.0.0-rc.1", required: "2.0.0-rc.2", want: false},
+	} {
+		if got := releaseVersionAtLeast(test.current, test.required); got != test.want {
+			t.Errorf("releaseVersionAtLeast(%q,%q)=%v want %v", test.current, test.required, got, test.want)
+		}
+	}
+}
+
 func TestOwnerInitIfMissingPreservesExistingPassword(t *testing.T) {
+	requireUnixFileSemantics(t)
 	directory := t.TempDir()
 	databasePath := filepath.Join(directory, "l4way.db")
 	firstPasswordPath := filepath.Join(directory, "owner-password")
@@ -67,6 +155,7 @@ func TestOwnerInitIfMissingPreservesExistingPassword(t *testing.T) {
 }
 
 func TestOwnerResetPasswordRevokesSessionsAndAudits(t *testing.T) {
+	requireUnixFileSemantics(t)
 	directory := t.TempDir()
 	databasePath := filepath.Join(directory, "l4way.db")
 	oldPasswordPath := filepath.Join(directory, "old-password")
@@ -156,6 +245,7 @@ func TestOwnerResetPasswordRefusesMissingDatabase(t *testing.T) {
 }
 
 func TestOwnerRecoveryUsesServiceLockForInstalledDatabase(t *testing.T) {
+	requireUnixFileSemantics(t)
 	if got := defaultOwnerRecoveryLockPath("/var/lib/l4way-controller/l4way.db"); got != "/run/l4way-controller/controller.lock" {
 		t.Fatalf("installed database lock=%q", got)
 	}

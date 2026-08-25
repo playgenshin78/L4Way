@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 /** 每秒刷新一次的当前时间，用于倒计时显示 */
-export function useNow(intervalMs = 1000): number {
+function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), intervalMs);

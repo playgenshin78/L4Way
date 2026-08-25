@@ -21,10 +21,14 @@ RELEASE_URL="${L4WAY_RELEASE_URL:-${DEFAULT_RELEASE_URL}}"
 CHECKSUM_URL="${L4WAY_CHECKSUM_URL:-}"
 ARCHIVE_PATH=""
 CHECKSUM_FILE=""
+SIGNATURE_FILE=""
 SKIP_PACKAGES=0
 NON_INTERACTIVE=0
 PURGE=0
 ASSUME_YES=0
+BACKUP_DIR=""
+BACKUP_FILE=""
+SKIP_AGENT_CHECK=0
 
 BUNDLE_BASE64=""
 ENABLE_FABRIC=0
@@ -37,18 +41,30 @@ ALLOW_TC_ROOT_REPLACE=0
 RELEASE_SIGNING_PUBLIC_KEY="${L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY:-${L4WAY_RELEASE_SIGNING_PUBLIC_KEY:-${DEFAULT_RELEASE_SIGNING_PUBLIC_KEY}}}"
 
 PUBLIC_HOST=""
+PUBLIC_HOST_SET=0
 MANAGEMENT_ACCESS="ssh"
+MANAGEMENT_ACCESS_SET=0
 MANAGEMENT_URL=""
+MANAGEMENT_URL_SET=0
 OWNER_USERNAME="owner"
+OWNER_USERNAME_SET=0
 OWNER_DISPLAY_NAME="Owner"
+OWNER_DISPLAY_NAME_SET=0
 OWNER_PASSWORD_FILE=""
+OWNER_PASSWORD_FILE_SET=0
 PLAN_ID="default"
+PLAN_ID_SET=0
 INITIAL_NODE_ID=""
+INITIAL_NODE_ID_SET=0
 INITIAL_NODE_IP=""
+INITIAL_NODE_IP_SET=0
 COOKIE_SECURE="false"
 COOKIE_SECURE_SET=0
 NODE_INSTALLER_URL="${L4WAY_NODE_INSTALLER_URL:-}"
+NODE_INSTALLER_URL_SET=0
 NODE_RELEASE_URL="${L4WAY_NODE_RELEASE_URL:-}"
+NODE_RELEASE_URL_SET=0
+RELEASE_SIGNING_PUBLIC_KEY_SET=0
 DOCTOR_COMPONENT=""
 
 log() {
@@ -70,6 +86,9 @@ L4Way 一键安装器
 
 用法：
   sudo bash install.sh controller [选项]
+  sudo bash install.sh controller-upgrade [选项]
+  sudo bash install.sh controller-backup [--backup-dir PATH]
+  sudo bash install.sh controller-restore --backup-file PATH [--backup-dir PATH]
   sudo bash install.sh agent [选项]
   bash install.sh verify [选项]
   bash install.sh doctor
@@ -80,8 +99,10 @@ L4Way 一键安装器
   --checksum-url URL      自定义发行包校验文件地址
   --archive PATH          使用本地发行包
   --checksum-file PATH    本地发行包的 SHA-256 校验文件
+  --signature-file PATH   本地发行包校验文件的 Ed25519 签名
   --skip-packages         不自动安装系统依赖
   --non-interactive       禁止交互，缺少必填项时直接失败
+  --yes                   对恢复、清除等高风险操作跳过交互确认
 
 Controller 选项：
   --public-host HOST      Agent 可访问的 Controller 域名或 IPv4；暂不接入节点时可留空
@@ -97,7 +118,15 @@ Controller 选项：
   --node-installer-url U  接入 Agent 时，面板生成节点命令所用的 HTTPS 安装脚本地址
   --node-release-url U    接入 Agent 时，面板生成节点命令所用的 HTTPS 发行包地址
   --release-signing-public-key KEY
-                         接入 Agent 时，发行包签名的 Ed25519 公钥；用于一键接入和网页升级
+                          接入 Agent 时，发行包签名的 Ed25519 公钥；用于一键接入和网页升级
+  --backup-dir PATH       升级前备份或手动导出备份的目标目录
+  --backup-file PATH      controller-restore 要恢复的备份文件
+  --skip-agent-check      紧急修复时跳过 Agent-first 检查；可能导致旧 Agent 无法应用新状态
+
+说明：
+  controller 会自动判断：没有现有数据时全新安装；已有 Controller 时执行安全升级/修复。
+  升级会先生成可独立保存的备份，再停机迁移；失败时自动恢复原二进制、Web、数据库和服务状态。
+  controller-backup 在 Controller 正常运行或已经停机时均可使用。
 
 Agent 选项：
   --bundle-base64 VALUE   面板生成的一次性接入码；留空时交互粘贴
@@ -209,19 +238,23 @@ select_mode() {
   }
   cat >/dev/tty <<'EOF'
 请选择操作：
-  1) 安装或升级 Controller
-  2) 安装 Agent
-  3) 检查运行环境
-  4) 卸载
+  1) 安装或安全升级 Controller
+  2) 导出 Controller 备份
+  3) 恢复 Controller 备份
+  4) 安装 Agent
+  5) 检查运行环境
+  6) 卸载
 EOF
   local choice
   printf '输入序号：' >/dev/tty
   IFS= read -r choice </dev/tty
   case "${choice}" in
     1) MODE="controller" ;;
-    2) MODE="agent" ;;
-    3) MODE="doctor" ;;
-    4) MODE="uninstall" ;;
+    2) MODE="controller-backup" ;;
+    3) MODE="controller-restore" ;;
+    4) MODE="agent" ;;
+    5) MODE="doctor" ;;
+    6) MODE="uninstall" ;;
     *) die "无效选项" ;;
   esac
   REMAINING_ARGS=()
@@ -240,25 +273,29 @@ parse_args() {
       --checksum-url) need_value "$@"; CHECKSUM_URL="$2"; shift 2 ;;
       --archive) need_value "$@"; ARCHIVE_PATH="$2"; shift 2 ;;
       --checksum-file) need_value "$@"; CHECKSUM_FILE="$2"; shift 2 ;;
+      --signature-file) need_value "$@"; SIGNATURE_FILE="$2"; shift 2 ;;
       --skip-packages) SKIP_PACKAGES=1; shift ;;
       --non-interactive) NON_INTERACTIVE=1; shift ;;
       --bundle-base64) need_value "$@"; BUNDLE_BASE64="$2"; shift 2 ;;
-	  --release-signing-public-key) need_value "$@"; RELEASE_SIGNING_PUBLIC_KEY="$2"; shift 2 ;;
+      --release-signing-public-key) need_value "$@"; RELEASE_SIGNING_PUBLIC_KEY="$2"; RELEASE_SIGNING_PUBLIC_KEY_SET=1; shift 2 ;;
       --enable-fabric) ENABLE_FABRIC=1; shift ;;
       --public-interface) need_value "$@"; PUBLIC_INTERFACE="$2"; shift 2 ;;
       --allow-tc-root-replace) ALLOW_TC_ROOT_REPLACE=1; shift ;;
-      --public-host) need_value "$@"; PUBLIC_HOST="$2"; shift 2 ;;
-      --management-access) need_value "$@"; MANAGEMENT_ACCESS="$2"; shift 2 ;;
-      --management-url) need_value "$@"; MANAGEMENT_URL="$2"; shift 2 ;;
-      --owner-username) need_value "$@"; OWNER_USERNAME="$2"; shift 2 ;;
-      --owner-display-name) need_value "$@"; OWNER_DISPLAY_NAME="$2"; shift 2 ;;
-      --owner-password-file) need_value "$@"; OWNER_PASSWORD_FILE="$2"; shift 2 ;;
-      --plan-id) need_value "$@"; PLAN_ID="$2"; shift 2 ;;
-      --initial-node-id) need_value "$@"; INITIAL_NODE_ID="$2"; shift 2 ;;
-      --initial-node-ip) need_value "$@"; INITIAL_NODE_IP="$2"; shift 2 ;;
+      --public-host) need_value "$@"; PUBLIC_HOST="$2"; PUBLIC_HOST_SET=1; shift 2 ;;
+      --management-access) need_value "$@"; MANAGEMENT_ACCESS="$2"; MANAGEMENT_ACCESS_SET=1; shift 2 ;;
+      --management-url) need_value "$@"; MANAGEMENT_URL="$2"; MANAGEMENT_URL_SET=1; shift 2 ;;
+      --owner-username) need_value "$@"; OWNER_USERNAME="$2"; OWNER_USERNAME_SET=1; shift 2 ;;
+      --owner-display-name) need_value "$@"; OWNER_DISPLAY_NAME="$2"; OWNER_DISPLAY_NAME_SET=1; shift 2 ;;
+      --owner-password-file) need_value "$@"; OWNER_PASSWORD_FILE="$2"; OWNER_PASSWORD_FILE_SET=1; shift 2 ;;
+      --plan-id) need_value "$@"; PLAN_ID="$2"; PLAN_ID_SET=1; shift 2 ;;
+      --initial-node-id) need_value "$@"; INITIAL_NODE_ID="$2"; INITIAL_NODE_ID_SET=1; shift 2 ;;
+      --initial-node-ip) need_value "$@"; INITIAL_NODE_IP="$2"; INITIAL_NODE_IP_SET=1; shift 2 ;;
       --cookie-secure) need_value "$@"; COOKIE_SECURE="$2"; COOKIE_SECURE_SET=1; shift 2 ;;
-      --node-installer-url) need_value "$@"; NODE_INSTALLER_URL="$2"; shift 2 ;;
-      --node-release-url) need_value "$@"; NODE_RELEASE_URL="$2"; shift 2 ;;
+      --node-installer-url) need_value "$@"; NODE_INSTALLER_URL="$2"; NODE_INSTALLER_URL_SET=1; shift 2 ;;
+      --node-release-url) need_value "$@"; NODE_RELEASE_URL="$2"; NODE_RELEASE_URL_SET=1; shift 2 ;;
+      --backup-dir) need_value "$@"; BACKUP_DIR="$2"; shift 2 ;;
+      --backup-file) need_value "$@"; BACKUP_FILE="$2"; shift 2 ;;
+      --skip-agent-check) SKIP_AGENT_CHECK=1; shift ;;
       --component) need_value "$@"; component="$2"; shift 2 ;;
       --purge) PURGE=1; shift ;;
       --yes) ASSUME_YES=1; shift ;;
@@ -302,6 +339,28 @@ validate_ipv4() {
   [[ "${value}" != "0.0.0.0" && "${value}" != "255.255.255.255" ]]
 }
 
+release_version_at_least() {
+  local current="${1#v}"
+  local required="${2#v}"
+  local index
+  local -a current_parts required_parts
+  if [[ ! "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! "${required}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    [[ "${current}" == "${required}" ]]
+    return
+  fi
+  IFS='.' read -r -a current_parts <<<"${current}"
+  IFS='.' read -r -a required_parts <<<"${required}"
+  for index in 0 1 2; do
+    if ((10#${current_parts[index]} > 10#${required_parts[index]})); then
+      return 0
+    fi
+    if ((10#${current_parts[index]} < 10#${required_parts[index]})); then
+      return 1
+    fi
+  done
+  return 0
+}
+
 detect_arch() {
   case "$(uname -m)" in
     x86_64|amd64) printf 'amd64' ;;
@@ -310,21 +369,11 @@ detect_arch() {
   esac
 }
 
-detect_primary_ipv4() {
-  local detected=""
-  if command -v ip >/dev/null 2>&1; then
-    detected="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i=="src") {print $(i+1); exit}}')"
-  fi
-  if validate_ipv4 "${detected}"; then
-    printf '%s' "${detected}"
-  fi
-}
-
 install_packages() {
   local role="$1"
   [[ ${SKIP_PACKAGES} -eq 0 ]] || return 0
   if command -v apt-get >/dev/null 2>&1; then
-    local -a packages=(ca-certificates curl tar iproute2)
+    local -a packages=(ca-certificates curl tar iproute2 openssl)
     if [[ "${role}" == "agent" ]]; then
       packages+=(nftables conntrack wireguard-tools)
     fi
@@ -333,14 +382,14 @@ install_packages() {
     apt-get update
     apt-get install -y --no-install-recommends "${packages[@]}"
   elif command -v dnf >/dev/null 2>&1; then
-    local -a packages=(ca-certificates curl tar iproute)
+    local -a packages=(ca-certificates curl tar iproute openssl)
     if [[ "${role}" == "agent" ]]; then
       packages+=(nftables conntrack-tools wireguard-tools)
     fi
     log "安装系统依赖"
     dnf install -y "${packages[@]}"
   elif command -v yum >/dev/null 2>&1; then
-    local -a packages=(ca-certificates curl tar iproute)
+    local -a packages=(ca-certificates curl tar iproute openssl)
     if [[ "${role}" == "agent" ]]; then
       packages+=(nftables conntrack-tools wireguard-tools)
     fi
@@ -388,7 +437,7 @@ check_controller_ports() {
 
 require_release_tools() {
   local command
-  for command in sha256sum tar awk find; do
+  for command in sha256sum tar awk find openssl base64; do
     command -v "${command}" >/dev/null 2>&1 || die "缺少命令：${command}"
   done
 }
@@ -406,14 +455,49 @@ download_file() {
   fi
 }
 
+decode_base64_file() {
+  local value="$1"
+  local destination="$2"
+  case $((${#value} % 4)) in
+    0) ;;
+    2) value="${value}==" ;;
+    3) value="${value}=" ;;
+    *) die "发行签名包含非法 Base64" ;;
+  esac
+  printf '%s' "${value}" | base64 --decode >"${destination}" 2>/dev/null || die "发行签名 Base64 解码失败"
+}
+
+verify_release_signature() {
+  local checksum="$1"
+  local signature_file="$2"
+  local signature key_file signature_binary message
+  signature="$(tr -d '\r\n' <"${signature_file}")"
+  [[ "${signature}" =~ ^[A-Za-z0-9+/]{86}={0,2}$ ]] || die "发行包 Ed25519 签名格式错误"
+  [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] || die "发行签名公钥格式错误"
+  key_file="${TEMP_DIR}/release-signing-public.der"
+  signature_binary="${TEMP_DIR}/release-signature.bin"
+  message="${TEMP_DIR}/release-signature-message"
+  # Ed25519 SubjectPublicKeyInfo DER prefix followed by the pinned raw key.
+  printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00' >"${key_file}"
+  decode_base64_file "${RELEASE_SIGNING_PUBLIC_KEY}" "${TEMP_DIR}/release-public.raw"
+  cat "${TEMP_DIR}/release-public.raw" >>"${key_file}"
+  decode_base64_file "${signature}" "${signature_binary}"
+  printf 'flux-agent-release/v1\n%s\n' "${checksum,,}" >"${message}"
+  openssl pkeyutl -verify -pubin -inkey "${key_file}" -keyform DER -rawin \
+    -in "${message}" -sigfile "${signature_binary}" >/dev/null 2>&1 ||
+    die "发行包 Ed25519 签名验证失败"
+}
+
 verify_archive() {
   local archive="$1"
   local checksum="$2"
+  local signature="$3"
   local expected actual entry clean
   expected="$(awk 'NR == 1 {print $1}' "${checksum}")"
   [[ "${expected}" =~ ^[0-9A-Fa-f]{64}$ ]] || die "SHA-256 校验文件格式错误"
   actual="$(sha256sum "${archive}" | awk '{print $1}')"
   [[ "${actual,,}" == "${expected,,}" ]] || die "发行包 SHA-256 不匹配，已拒绝安装"
+  verify_release_signature "${expected}" "${signature}"
   while IFS= read -r entry; do
     clean="${entry#./}"
     [[ "${clean}" != /* && "${clean}" != ../* && "${clean}" != *"/../"* ]] ||
@@ -424,7 +508,7 @@ verify_archive() {
 prepare_release() {
   local role="$1"
   local arch="$2"
-  local archive checksum binary_name binary release_root expected actual
+  local archive checksum signature binary_name binary release_root expected actual checksum_url
   TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t l4way-install.XXXXXXXX)}"
   archive="${ARCHIVE_PATH}"
   checksum="${CHECKSUM_FILE}"
@@ -434,17 +518,22 @@ prepare_release() {
       checksum="${archive}.sha256"
     fi
     [[ -f "${checksum}" ]] || die "找不到校验文件：${checksum}"
+    signature="${SIGNATURE_FILE:-${checksum}.sig}"
+    [[ -f "${signature}" ]] || die "找不到签名文件：${signature}"
   else
     [[ -n "${RELEASE_URL}" ]] || die "请提供 --release-url 或 --archive"
     validate_https_url "${RELEASE_URL}" || die "--release-url 必须是 HTTPS 直链"
     archive="${TEMP_DIR}/l4way-release.tar.gz"
     checksum="${TEMP_DIR}/l4way-release.tar.gz.sha256"
+    signature="${TEMP_DIR}/l4way-release.tar.gz.sha256.sig"
     log "下载 L4Way 发行包"
     download_file "${RELEASE_URL}" "${archive}"
-    download_file "${CHECKSUM_URL:-${RELEASE_URL}.sha256}" "${checksum}"
+    checksum_url="${CHECKSUM_URL:-${RELEASE_URL}.sha256}"
+    download_file "${checksum_url}" "${checksum}"
+    download_file "${checksum_url}.sig" "${signature}"
   fi
   require_release_tools
-  verify_archive "${archive}" "${checksum}"
+  verify_archive "${archive}" "${checksum}" "${signature}"
   mkdir -p "${TEMP_DIR}/release"
   tar --extract --gzip --file "${archive}" --directory "${TEMP_DIR}/release" --no-same-owner --no-same-permissions
   binary_name="l4way-${role}-linux-${arch}"
@@ -485,6 +574,110 @@ set_env_value() {
 
 run_as_controller() {
   runuser -u l4way-controller -- "$@"
+}
+
+require_controller_state() {
+  [[ -f /var/lib/l4way-controller/l4way.db ]] || die "找不到 Controller 数据库"
+  [[ -f /var/lib/l4way-controller/controller-noise.key ]] || die "找不到 Controller 身份密钥；请从备份恢复"
+  getent passwd l4way-controller >/dev/null 2>&1 || die "找不到 l4way-controller 系统用户"
+  command -v runuser >/dev/null 2>&1 || die "缺少 runuser"
+}
+
+resolve_backup_directory() {
+  local requested="${BACKUP_DIR:-/var/lib/l4way-controller/backups}"
+  if [[ -z "${BACKUP_DIR}" && ${NON_INTERACTIVE} -eq 0 ]]; then
+    requested="$(read_tty "备份保存目录" "${requested}")"
+  fi
+  [[ -n "${requested}" && "${requested}" == /* ]] || die "备份目录必须是绝对路径"
+  [[ "${requested}" != *$'\r'* && "${requested}" != *$'\n'* ]] || die "备份目录包含非法字符"
+  mkdir -p -- "${requested}"
+  (cd -- "${requested}" && pwd -P)
+}
+
+next_backup_path() {
+  local directory="$1"
+  local purpose="${2:-manual}"
+  local timestamp candidate sequence=0
+  timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  candidate="${directory}/l4way-controller-${purpose}-${timestamp}.tar.gz"
+  while [[ -e "${candidate}" || -L "${candidate}" ]]; do
+    sequence=$((sequence + 1))
+    candidate="${directory}/l4way-controller-${purpose}-${timestamp}-${sequence}.tar.gz"
+  done
+  printf '%s' "${candidate}"
+}
+
+export_controller_backup() {
+  local binary="$1"
+  local destination="$2"
+  local executable="${binary}" staging staged_tool="" status=0
+  [[ -f "${binary}" ]] || die "找不到可执行的 Controller：${binary}"
+  [[ ! -e "${destination}" && ! -L "${destination}" ]] || die "备份文件已存在：${destination}"
+  install -d -m 0750 -o l4way-controller -g l4way-controller /var/lib/l4way-controller/backups
+  mkdir -p -- "$(dirname -- "${destination}")"
+  staging="/var/lib/l4way-controller/backups/.export-$(date -u +%Y%m%dT%H%M%SZ)-$$-${RANDOM}.tar.gz"
+  if ! run_as_controller test -x "${binary}" >/dev/null 2>&1; then
+    staged_tool="/var/lib/l4way-controller/backups/.backup-tool-$$-${RANDOM}"
+    install -m 0755 -o l4way-controller -g l4way-controller "${binary}" "${staged_tool}"
+    executable="${staged_tool}"
+  fi
+  run_as_controller "${executable}" backup \
+    --database /var/lib/l4way-controller/l4way.db \
+    --controller-key /var/lib/l4way-controller/controller-noise.key \
+    --out "${staging}" >/dev/null || status=$?
+  if [[ ${status} -ne 0 ]]; then
+    rm -f -- "${staging}" "${staged_tool}"
+    return "${status}"
+  fi
+  install -m 0600 "${staging}" "${destination}"
+  rm -f -- "${staging}" "${staged_tool}"
+}
+
+controller_backup() {
+  require_root
+  [[ "$(uname -s)" == "Linux" ]] || die "仅支持 Linux"
+  require_controller_state
+  [[ -x /usr/local/bin/l4way-controller ]] || die "找不到已安装的 Controller 程序"
+  local directory destination service_state
+  directory="$(resolve_backup_directory)"
+  destination="$(next_backup_path "${directory}" manual)"
+  service_state="$(systemctl is-active l4way-controller.service 2>/dev/null || true)"
+  if [[ "${service_state}" == "active" ]]; then
+    log "Controller 正在运行；将创建 SQLite 一致性快照，不中断服务"
+  else
+    log "Controller 当前已停机；开始导出离线备份"
+  fi
+  export_controller_backup /usr/local/bin/l4way-controller "${destination}" || die "Controller 备份失败"
+  COMMITTED=1
+  log "备份完成：${destination}"
+  warn "备份包含 Controller 身份密钥，请按 0600 私密文件保存"
+}
+
+controller_health_check() {
+  local attempts=20
+  while ((attempts > 0)); do
+    if systemctl is-active --quiet l4way-controller.service; then
+      if ! command -v curl >/dev/null 2>&1 || curl --fail --silent --show-error --max-time 2 http://127.0.0.1:8080/ >/dev/null 2>&1; then
+        return 0
+      fi
+    fi
+    attempts=$((attempts - 1))
+    sleep 1
+  done
+  systemctl status l4way-controller.service --no-pager >&2 || true
+  return 1
+}
+
+install_controller_release_files() {
+  install -m 0755 "${RELEASE_BINARY}" /usr/local/bin/l4way-controller
+  rm -rf -- "${TEMP_DIR}/web-new"
+  install -d -m 0755 "${TEMP_DIR}/web-new"
+  cp -a "${RELEASE_ROOT}/web/." "${TEMP_DIR}/web-new/"
+  find "${TEMP_DIR}/web-new" -type d -exec chmod 0755 {} +
+  find "${TEMP_DIR}/web-new" -type f -exec chmod 0644 {} +
+  rm -rf -- /opt/l4way/web
+  mv "${TEMP_DIR}/web-new" /opt/l4way/web
+  install -m 0644 "${RELEASE_ROOT}/deploy/systemd/l4way-controller.service" /etc/systemd/system/l4way-controller.service
 }
 
 configure_controller_inputs() {
@@ -538,10 +731,10 @@ configure_controller_inputs() {
       die "接入 Agent 前请提供可公开下载的 --node-installer-url HTTPS 地址"
     validate_https_url "${NODE_RELEASE_URL}" ||
       die "接入 Agent 前请提供可公开下载的 --node-release-url HTTPS 地址"
-	[[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]] ||
-	  die "接入 Agent 前请提供 --release-signing-public-key（发行包签名公钥）"
-	[[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
-	  die "--release-signing-public-key 格式错误"
+    [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]] ||
+      die "接入 Agent 前请提供 --release-signing-public-key（发行包签名公钥）"
+    [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
+      die "--release-signing-public-key 格式错误"
   elif [[ -n "${NODE_INSTALLER_URL}" || -n "${NODE_RELEASE_URL}" ]]; then
     die "设置节点下载地址时还需要 --public-host"
   fi
@@ -585,6 +778,111 @@ EOF
   fi
 }
 
+apply_upgrade_env_overrides() {
+  local destination="/etc/l4way-controller/l4way-controller.env"
+  local existing_public_enroll existing_public_control
+  local existing_installer_url existing_release_url existing_signing_key
+  local selected_installer_url selected_release_url selected_signing_key
+  local configure_node_distribution=0
+
+  if [[ ${OWNER_USERNAME_SET} -eq 1 || ${OWNER_DISPLAY_NAME_SET} -eq 1 ||
+    ${OWNER_PASSWORD_FILE_SET} -eq 1 || ${INITIAL_NODE_ID_SET} -eq 1 || ${INITIAL_NODE_IP_SET} -eq 1 ]]; then
+    die "管理员初始化和预置节点参数只适用于首次安装；已有 Controller 请在面板中管理账号和节点"
+  fi
+
+  if [[ ${PLAN_ID_SET} -eq 1 ]]; then
+    validate_identifier "${PLAN_ID}" || die "--plan-id 格式错误"
+    set_env_value "${destination}" L4WAY_MANAGEMENT_PLAN_ID "${PLAN_ID}"
+  fi
+
+  if [[ ${MANAGEMENT_URL_SET} -eq 1 && ${MANAGEMENT_ACCESS_SET} -eq 0 ]]; then
+    die "升级时使用 --management-url 还必须明确提供 --management-access https"
+  fi
+  if [[ ${MANAGEMENT_ACCESS_SET} -eq 1 ]]; then
+    case "${MANAGEMENT_ACCESS}" in
+      ssh)
+        [[ ${MANAGEMENT_URL_SET} -eq 0 ]] || die "SSH 隧道访问不需要 --management-url"
+        if [[ ${COOKIE_SECURE_SET} -eq 1 && "${COOKIE_SECURE}" != "false" ]]; then
+          die "SSH 隧道访问必须使用 --cookie-secure false"
+        fi
+        COOKIE_SECURE="false"
+        ;;
+      https)
+        validate_https_url "${MANAGEMENT_URL}" || die "HTTPS 访问需要有效的 --management-url HTTPS 地址"
+        if [[ ${COOKIE_SECURE_SET} -eq 1 && "${COOKIE_SECURE}" != "true" ]]; then
+          die "HTTPS 访问必须使用 --cookie-secure true"
+        fi
+        COOKIE_SECURE="true"
+        ;;
+      *) die "--management-access 只能是 ssh 或 https" ;;
+    esac
+    set_env_value "${destination}" L4WAY_MANAGEMENT_COOKIE_SECURE "${COOKIE_SECURE}"
+  elif [[ ${COOKIE_SECURE_SET} -eq 1 ]]; then
+    [[ "${COOKIE_SECURE}" == "true" || "${COOKIE_SECURE}" == "false" ]] ||
+      die "--cookie-secure 只能是 true 或 false"
+    set_env_value "${destination}" L4WAY_MANAGEMENT_COOKIE_SECURE "${COOKIE_SECURE}"
+  fi
+
+  existing_public_enroll="$(controller_env_value L4WAY_PUBLIC_ENROLL_ADDRESS '')"
+  existing_public_control="$(controller_env_value L4WAY_PUBLIC_CONTROL_ADDRESS '')"
+  if [[ ${PUBLIC_HOST_SET} -eq 1 ]]; then
+    validate_hostname "${PUBLIC_HOST}" || die "--public-host 格式错误（当前版本接受域名或 IPv4）"
+    set_env_value "${destination}" L4WAY_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST}:8443"
+    set_env_value "${destination}" L4WAY_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST}:9443"
+    existing_public_enroll="${PUBLIC_HOST}:8443"
+    existing_public_control="${PUBLIC_HOST}:9443"
+  fi
+
+  if [[ ${NODE_INSTALLER_URL_SET} -eq 1 || ${NODE_RELEASE_URL_SET} -eq 1 ]]; then
+    [[ -n "${existing_public_enroll}" && -n "${existing_public_control}" ]] ||
+      die "设置节点下载地址前必须先使用 --public-host 配置 Agent 可访问的 Controller 地址"
+  fi
+  if [[ ${PUBLIC_HOST_SET} -eq 1 || ${NODE_INSTALLER_URL_SET} -eq 1 || ${NODE_RELEASE_URL_SET} -eq 1 ]]; then
+    configure_node_distribution=1
+  fi
+
+  existing_release_url="$(controller_env_value L4WAY_NODE_RELEASE_URL '')"
+  selected_release_url="${existing_release_url}"
+  if [[ ${NODE_RELEASE_URL_SET} -eq 1 ]]; then
+    selected_release_url="${NODE_RELEASE_URL}"
+  elif [[ ${configure_node_distribution} -eq 1 && -z "${selected_release_url}" ]]; then
+    selected_release_url="${RELEASE_URL}"
+  fi
+  if [[ ${configure_node_distribution} -eq 1 &&
+    ( ${NODE_RELEASE_URL_SET} -eq 1 || -z "${existing_release_url}" ) ]]; then
+    validate_https_url "${selected_release_url}" || die "--node-release-url 必须是有效 HTTPS 地址"
+    set_env_value "${destination}" L4WAY_NODE_RELEASE_URL "${selected_release_url}"
+  fi
+
+  existing_installer_url="$(controller_env_value L4WAY_NODE_INSTALLER_URL '')"
+  selected_installer_url="${existing_installer_url}"
+  if [[ ${NODE_INSTALLER_URL_SET} -eq 1 ]]; then
+    selected_installer_url="${NODE_INSTALLER_URL}"
+  elif [[ ${configure_node_distribution} -eq 1 && -z "${selected_installer_url}" ]]; then
+    selected_installer_url="${selected_release_url%/*}/install.sh"
+  fi
+  if [[ ${configure_node_distribution} -eq 1 &&
+    ( ${NODE_INSTALLER_URL_SET} -eq 1 || -z "${existing_installer_url}" ) ]]; then
+    validate_https_url "${selected_installer_url}" || die "--node-installer-url 必须是有效 HTTPS 地址"
+    set_env_value "${destination}" L4WAY_NODE_INSTALLER_URL "${selected_installer_url}"
+  fi
+
+  existing_signing_key="$(controller_env_value L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY '')"
+  selected_signing_key="${existing_signing_key}"
+  if [[ ${RELEASE_SIGNING_PUBLIC_KEY_SET} -eq 1 ]]; then
+    selected_signing_key="${RELEASE_SIGNING_PUBLIC_KEY}"
+  elif [[ ${configure_node_distribution} -eq 1 && -z "${selected_signing_key}" ]]; then
+    selected_signing_key="${RELEASE_SIGNING_PUBLIC_KEY}"
+  fi
+  if [[ -n "${existing_public_enroll}" && -n "${existing_public_control}" &&
+    ( ${RELEASE_SIGNING_PUBLIC_KEY_SET} -eq 1 ||
+      ( ${configure_node_distribution} -eq 1 && -z "${existing_signing_key}" ) ) ]]; then
+    [[ "${selected_signing_key}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
+      die "--release-signing-public-key 格式错误"
+    set_env_value "${destination}" L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY "${selected_signing_key}"
+  fi
+}
+
 create_initial_plan() {
   local plan_file="/var/lib/l4way-controller/.initial-plan.tmp"
   cat >"${TEMP_DIR}/initial-plan.json" <<EOF
@@ -616,9 +914,114 @@ EOF
   rm -f "${plan_file}"
 }
 
+upgrade_controller() {
+  require_root
+  require_linux_systemd
+  require_controller_state
+  [[ -f /etc/l4way-controller/l4way-controller.env ]] || die "找不到 Controller 环境配置；请先从备份恢复，避免升级时猜测配置"
+  install_packages controller
+
+  SERVICE_NAME="l4way-controller.service"
+  SERVICE_WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true)"
+  SERVICE_WAS_ENABLED="$(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || true)"
+  check_controller_ports
+
+  local arch target_version current_version="" directory durable_backup preflight_tool="" version_output=""
+  arch="$(detect_arch)"
+  prepare_release controller "${arch}"
+  [[ -f "${RELEASE_ROOT}/deploy/systemd/l4way-controller.service" ]] || die "发行包缺少 Controller systemd 单元"
+  [[ -f "${RELEASE_ROOT}/web/index.html" ]] || die "发行包缺少 Web 控制台"
+  [[ -f "${RELEASE_ROOT}/VERSION" ]] || die "发行包缺少 VERSION"
+  target_version="$(tr -d '\r\n' <"${RELEASE_ROOT}/VERSION")"
+  [[ "${target_version}" =~ ^[A-Za-z0-9._-]+$ ]] || die "发行包版本格式错误"
+
+  if [[ -x /usr/local/bin/l4way-controller ]]; then
+    version_output="$(/usr/local/bin/l4way-controller version 2>/dev/null || true)"
+    current_version="$(printf '%s\n' "${version_output}" | sed -nE 's/^[[:space:]]*"controller_version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  fi
+  if [[ -n "${current_version}" && "${current_version}" != "dev" ]] &&
+    ! release_version_at_least "${target_version}" "${current_version}"; then
+    die "拒绝把 Controller 从 ${current_version} 降级到 ${target_version}；需要回退时请使用完整备份恢复"
+  fi
+
+  if [[ ${SKIP_AGENT_CHECK} -eq 0 ]]; then
+    preflight_tool="/var/lib/l4way-controller/backups/.upgrade-check-$$-${RANDOM}"
+    install -d -m 0750 -o l4way-controller -g l4way-controller /var/lib/l4way-controller/backups
+    install -m 0755 -o l4way-controller -g l4way-controller "${RELEASE_BINARY}" "${preflight_tool}"
+    if ! run_as_controller "${preflight_tool}" upgrade-check \
+      --database /var/lib/l4way-controller/l4way.db \
+      --required-agent-version "${target_version}" \
+      --offline-after 3m; then
+      rm -f -- "${preflight_tool}"
+      die "Agent-first 预检未通过；请先升级并确认所有已接入 Agent 在线。仅灾难修复时才使用 --skip-agent-check"
+    fi
+    rm -f -- "${preflight_tool}"
+  else
+    warn "已跳过 Agent-first 兼容性检查；这是紧急修复选项"
+  fi
+
+  directory="$(resolve_backup_directory)"
+  durable_backup="$(next_backup_path "${directory}" pre-upgrade-${target_version})"
+  log "升级前创建独立备份"
+  export_controller_backup "${RELEASE_BINARY}" "${durable_backup}" || die "升级前备份失败；现有 Controller 未改动"
+
+  [[ -z "${version_output}" ]] || log "当前 Controller：${version_output//$'\n'/ }"
+  log "目标 Controller：${target_version}"
+
+  # 程序、配置和 Web 可在服务运行时复制进临时回滚区；数据库必须在
+  # Controller 完全停止、WAL 回写完成后再捕获。
+  backup_path /usr/local/bin/l4way-controller
+  backup_path /etc/systemd/system/l4way-controller.service
+  backup_path /etc/l4way-controller/l4way-controller.env
+  backup_path /opt/l4way/web
+
+  # Existing installations preserve every setting by default. Only explicit
+  # command-line overrides are validated and persisted for the next restart.
+  apply_upgrade_env_overrides
+
+  log "停止 Controller 控制面并开始离线升级（Agent 会继续保留 last-known-good 转发）"
+  systemctl stop "${SERVICE_NAME}"
+  systemctl is-active --quiet "${SERVICE_NAME}" && die "Controller 未能停止，已取消升级"
+  backup_path /var/lib/l4way-controller/l4way.db
+  backup_path /var/lib/l4way-controller/l4way.db-wal
+  backup_path /var/lib/l4way-controller/l4way.db-shm
+  backup_path /var/lib/l4way-controller/controller-noise.key
+
+  install_controller_release_files
+  chown -R l4way-controller:l4way-controller /var/lib/l4way-controller
+  run_as_controller /usr/local/bin/l4way-controller migrate \
+    --database /var/lib/l4way-controller/l4way.db >/dev/null
+  /usr/local/bin/l4way-controller version >/dev/null
+
+  systemctl daemon-reload
+  if [[ "${SERVICE_WAS_ENABLED}" == "enabled" ]]; then
+    systemctl enable "${SERVICE_NAME}" >/dev/null
+  else
+    systemctl disable "${SERVICE_NAME}" >/dev/null 2>&1 || true
+  fi
+  if [[ "${SERVICE_WAS_ACTIVE}" == "active" ]]; then
+    systemctl start "${SERVICE_NAME}"
+    controller_health_check || die "新版 Controller 健康检查失败"
+  fi
+
+  COMMITTED=1
+  log "Controller 已安全升级到 ${target_version}"
+  log "升级前备份：${durable_backup}"
+  if [[ "${SERVICE_WAS_ACTIVE}" != "active" ]]; then
+    log "升级前 Controller 处于停机状态，现已保持停机；需要运行时请手动启动服务"
+  fi
+}
+
 install_controller() {
   require_root
   require_linux_systemd
+  if [[ -f /var/lib/l4way-controller/l4way.db || -f /var/lib/l4way-controller/controller-noise.key ]]; then
+    if [[ ! -f /var/lib/l4way-controller/l4way.db || ! -f /var/lib/l4way-controller/controller-noise.key ]]; then
+      die "检测到不完整的 Controller 状态；请使用 controller-restore 从备份恢复"
+    fi
+    upgrade_controller
+    return
+  fi
   configure_controller_inputs
   install_packages controller
   SERVICE_NAME="l4way-controller.service"
@@ -655,18 +1058,7 @@ install_controller() {
     install -m 0600 -o l4way-controller -g l4way-controller /dev/null /var/lib/l4way-controller/.needs-owner-init
   fi
   install -d -m 0755 /opt/l4way
-  install -m 0755 "${RELEASE_BINARY}" /usr/local/bin/l4way-controller
-  rm -rf -- "${TEMP_DIR}/web-new"
-  install -d -m 0755 "${TEMP_DIR}/web-new"
-  cp -a "${RELEASE_ROOT}/web/." "${TEMP_DIR}/web-new/"
-  # The release is extracted under umask 077. The Controller runs as an
-  # unprivileged user, so only the public web assets need their normal modes
-  # restored before they are installed outside the protected state directory.
-  find "${TEMP_DIR}/web-new" -type d -exec chmod 0755 {} +
-  find "${TEMP_DIR}/web-new" -type f -exec chmod 0644 {} +
-  rm -rf -- /opt/l4way/web
-  mv "${TEMP_DIR}/web-new" /opt/l4way/web
-  install -m 0644 "${RELEASE_ROOT}/deploy/systemd/l4way-controller.service" /etc/systemd/system/l4way-controller.service
+  install_controller_release_files
   write_controller_env
 
   if [[ ! -f /var/lib/l4way-controller/controller-noise.key ]]; then
@@ -747,6 +1139,77 @@ install_controller() {
   printf '  sudo rm -f /var/lib/l4way-controller/.owner-recovery-password && sudo systemctl start l4way-controller.service\n'
 }
 
+confirm_restore() {
+  [[ ${ASSUME_YES} -eq 1 ]] && return 0
+  local answer
+  answer="$(read_tty "恢复会替换当前数据库和 Controller 身份；输入 RESTORE 确认")"
+  [[ "${answer}" == "RESTORE" ]] || die "已取消恢复"
+}
+
+restore_controller() {
+  require_root
+  require_linux_systemd
+  getent passwd l4way-controller >/dev/null 2>&1 || die "找不到 l4way-controller 系统用户；请先安装 Controller"
+  command -v runuser >/dev/null 2>&1 || die "缺少 runuser"
+  [[ -x /usr/local/bin/l4way-controller ]] || die "找不到已安装的 Controller 程序；请先安装或修复 Controller"
+  if [[ -z "${BACKUP_FILE}" ]]; then
+    [[ ${NON_INTERACTIVE} -eq 0 ]] || die "请提供 --backup-file"
+    BACKUP_FILE="$(read_tty "要恢复的备份文件")"
+  fi
+  [[ -f "${BACKUP_FILE}" ]] || die "找不到备份文件：${BACKUP_FILE}"
+  local source_directory source backup_directory safety_backup=""
+  source_directory="$(cd -- "$(dirname -- "${BACKUP_FILE}")" && pwd -P)"
+  source="${source_directory}/$(basename -- "${BACKUP_FILE}")"
+  [[ -f "${source}" ]] || die "备份文件不是普通文件"
+  confirm_restore
+
+  SERVICE_NAME="l4way-controller.service"
+  SERVICE_WAS_ACTIVE="$(systemctl is-active "${SERVICE_NAME}" 2>/dev/null || true)"
+  SERVICE_WAS_ENABLED="$(systemctl is-enabled "${SERVICE_NAME}" 2>/dev/null || true)"
+  if [[ -f /var/lib/l4way-controller/l4way.db && -f /var/lib/l4way-controller/controller-noise.key ]]; then
+    backup_directory="$(resolve_backup_directory)"
+    safety_backup="$(next_backup_path "${backup_directory}" pre-restore)"
+    log "恢复前先保存当前 Controller 的安全备份"
+    export_controller_backup /usr/local/bin/l4way-controller "${safety_backup}" || die "恢复前安全备份失败；当前数据未改动"
+  else
+    warn "当前 Controller 状态不完整，无法生成恢复前安全备份"
+  fi
+
+  TEMP_DIR="${TEMP_DIR:-$(mktemp -d -t l4way-restore.XXXXXXXX)}"
+  # 先保护一个不会被修改的小文件，用于在停止服务失败时也触发服务状态恢复。
+  backup_path /etc/l4way-controller/l4way-controller.env
+  systemctl stop "${SERVICE_NAME}" 2>/dev/null || true
+  systemctl is-active --quiet "${SERVICE_NAME}" && die "Controller 未能停止，已取消恢复"
+  backup_path /var/lib/l4way-controller/l4way.db
+  backup_path /var/lib/l4way-controller/l4way.db-wal
+  backup_path /var/lib/l4way-controller/l4way.db-shm
+  backup_path /var/lib/l4way-controller/controller-noise.key
+
+  rm -f -- \
+    /var/lib/l4way-controller/l4way.db \
+    /var/lib/l4way-controller/l4way.db-wal \
+    /var/lib/l4way-controller/l4way.db-shm \
+    /var/lib/l4way-controller/controller-noise.key
+  run_as_controller /usr/local/bin/l4way-controller restore \
+    --in "${source}" \
+    --database /var/lib/l4way-controller/l4way.db \
+    --controller-key /var/lib/l4way-controller/controller-noise.key >/dev/null
+  chown l4way-controller:l4way-controller \
+    /var/lib/l4way-controller/l4way.db \
+    /var/lib/l4way-controller/controller-noise.key
+
+  if [[ "${SERVICE_WAS_ACTIVE}" == "active" ]]; then
+    systemctl start "${SERVICE_NAME}"
+    controller_health_check || die "恢复后的 Controller 健康检查失败"
+  fi
+  COMMITTED=1
+  log "Controller 备份恢复完成：${source}"
+  [[ -z "${safety_backup}" ]] || log "恢复前安全备份：${safety_backup}"
+  if [[ "${SERVICE_WAS_ACTIVE}" != "active" ]]; then
+    log "恢复前 Controller 处于停机状态，现已保持停机"
+  fi
+}
+
 install_agent() {
   require_root
   require_linux_systemd
@@ -757,9 +1220,9 @@ install_agent() {
     BUNDLE_BASE64="$(read_tty "粘贴面板生成的一次性接入码")"
   fi
   [[ "${BUNDLE_BASE64}" =~ ^[A-Za-z0-9_-]+={0,2}$ ]] || die "一次性接入码格式错误"
-	if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
-	  [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] || die "发行签名公钥格式错误"
-	fi
+  if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
+    [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] || die "发行签名公钥格式错误"
+  fi
   if [[ -n "${PUBLIC_INTERFACE}" || ${ALLOW_TC_ROOT_REPLACE} -eq 1 ]]; then
     [[ -n "${PUBLIC_INTERFACE}" && ${ALLOW_TC_ROOT_REPLACE} -eq 1 ]] ||
       die "--public-interface 与 --allow-tc-root-replace 必须同时使用"
@@ -784,9 +1247,9 @@ install_agent() {
   # enrollment leaves no incomplete local identity or state behind.
   backup_path /var/lib/l4way-agent
   local -a arguments=(install --bundle-base64 "${BUNDLE_BASE64}")
-	if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
-	  arguments+=(--release-signing-public-key "${RELEASE_SIGNING_PUBLIC_KEY}")
-	fi
+  if [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]]; then
+    arguments+=(--release-signing-public-key "${RELEASE_SIGNING_PUBLIC_KEY}")
+  fi
   if [[ ${ENABLE_FABRIC} -eq 1 ]]; then
     arguments+=(--enable-fabric)
   fi
@@ -870,13 +1333,13 @@ verify_release() {
 }
 
 confirm_purge() {
-	[[ ${PURGE} -eq 1 ]] || return 0
-	if [[ ${ASSUME_YES} -eq 1 ]]; then
-		return 0
+  [[ ${PURGE} -eq 1 ]] || return 0
+  if [[ ${ASSUME_YES} -eq 1 ]]; then
+    return 0
   fi
   local answer
   answer="$(read_tty "将永久删除数据库或节点身份，输入 DELETE 确认")"
-	[[ "${answer}" == "DELETE" ]] || die "已取消"
+  [[ "${answer}" == "DELETE" ]] || die "已取消"
 }
 
 purge_managed_l4way_nft_table() {
@@ -950,6 +1413,9 @@ main() {
   parse_args "${REMAINING_ARGS[@]}"
   case "${MODE}" in
     controller) install_controller ;;
+    controller-upgrade) upgrade_controller ;;
+    controller-backup) controller_backup ;;
+    controller-restore) restore_controller ;;
     agent) install_agent ;;
     verify) verify_release ;;
     doctor) doctor ;;
@@ -959,4 +1425,6 @@ main() {
   esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi

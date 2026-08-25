@@ -1,6 +1,9 @@
 /bin/
 /dist/
 /.cache/
+/.tmp-gocache/
+/.tmp-gotmp/
+/.vite/
 /.agents/
 /.pnpm-store/
 /.l4way-agent/

@@ -360,9 +360,6 @@ export const lines: Line[] = [
   },
 ];
 
-// Internal adapter compatibility only; product UI imports Lines.
-export const tunnels = lines;
-
 /* --------------------------------- 转发 --------------------------------- */
 
 let fwdSeq = 0;
@@ -596,14 +593,14 @@ export function destroySession() {
 
 /* ------------------------------ 安装令牌 ------------------------------- */
 
-export interface InstallToken {
+interface InstallToken {
   tokenId: string;
   nodeId: string;
   expiresAt: number;
   used: boolean;
 }
 
-export const installTokens: InstallToken[] = [];
+const installTokens: InstallToken[] = [];
 
 export function issueInstallCommand(nodeId: string, ttlSeconds: number): InstallCommand {
   const tokenId = `tok_${Math.random().toString(36).slice(2, 12)}`;

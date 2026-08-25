@@ -41,10 +41,10 @@ import {
   idempotencyCache,
   issueInstallCommand,
   loginAttempts,
+  lines,
   nodes,
   tenantPolicies,
   tenants,
-  tunnels,
   cleanupOperations,
   cleanupOperationTenants,
   rolloutOperations,
@@ -599,7 +599,7 @@ route("POST", "/nodes/:id/revoke", "owner", ({ account }, match) => {
   if (node.status === "revoked") return err(409, "node_revoked", "该节点身份已经吊销");
   if (forwards.some((forward) => forward.ingress_node_id === node.id || forward.exit_node_id === node.id))
     return err(409, "node_in_use", "请先迁移或删除这个节点承载的全部转发");
-  if (tunnels.some((tunnel) => tunnel.ingress_node_id === node.id || tunnel.exit_node_id === node.id))
+  if (lines.some((line) => line.ingress_node_id === node.id || line.exit_node_id === node.id))
     return err(409, "node_in_use", "请先删除或修改使用此节点的线路");
   node.status = "revoked";
   node.last_seen_at = null;
@@ -622,7 +622,7 @@ route("POST", "/nodes/:id/uninstall", "owner", ({ account }, match) => {
   if (node.status !== "online" && node.status !== "needs_configuration") return err(409, "node_offline", "节点当前离线，无法执行操作");
   if (forwards.some((forward) => forward.ingress_node_id === node.id || forward.exit_node_id === node.id))
     return err(409, "node_in_use", "请先迁移或删除这个节点承载的全部转发");
-  if (tunnels.some((tunnel) => tunnel.ingress_node_id === node.id || tunnel.exit_node_id === node.id))
+  if (lines.some((line) => line.ingress_node_id === node.id || line.exit_node_id === node.id))
 	return err(409, "node_in_use", "请先删除或修改使用此节点的线路");
   if (node.desired_generation !== node.applied_generation)
     return err(409, "node_not_synced", "节点配置尚未同步完成，暂时不能卸载");
@@ -717,7 +717,7 @@ route("DELETE", "/fabric-links/:id", "owner", ({ account, params }, match) => {
   if (!connection) return err(404, "not_found", "节点连接不存在");
   if (Number(params.get("resource_version")) !== connection.resource_version)
     return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
-  if (tunnels.some((line) => line.type === "relay" && ((line.ingress_node_id === connection.first_node_id && line.exit_node_id === connection.second_node_id) || (line.ingress_node_id === connection.second_node_id && line.exit_node_id === connection.first_node_id))))
+  if (lines.some((line) => line.type === "relay" && ((line.ingress_node_id === connection.first_node_id && line.exit_node_id === connection.second_node_id) || (line.ingress_node_id === connection.second_node_id && line.exit_node_id === connection.first_node_id))))
     return err(409, "fabric_connection_in_use", "仍有中转线路使用这条节点连接；请先删除或改为其他路径");
   fabricConnections.splice(index, 1);
   bumpFabricNodes(connection.first_node_id, connection.second_node_id);
@@ -792,12 +792,12 @@ function lineImmutableChanged(line: Line, input: LineInput) {
 }
 
 function lineList(account: Account) {
-	const items = account.role === "owner" ? tunnels : tunnels.filter((line) => line.allow_new_forwards && line.tenant_ids?.includes(account.tenant_id ?? ""));
+	const items = account.role === "owner" ? lines : lines.filter((line) => line.allow_new_forwards && line.tenant_ids?.includes(account.tenant_id ?? ""));
 	return ok({ items: items.map((line) => viewLine(line, account)) });
 }
 
 function lineGet(account: Account, id: string) {
-	const line = tunnels.find((item) => item.id === id);
+	const line = lines.find((item) => item.id === id);
 	if (!line) return err(404, "not_found", "线路不存在");
 	if (account.role !== "owner" && (!line.allow_new_forwards || !line.tenant_ids?.includes(account.tenant_id ?? ""))) return err(404, "not_found", "线路不存在或无权访问");
 	return ok(viewLine(line, account));
@@ -818,13 +818,13 @@ function lineCreate(account: Account, body: unknown) {
     tenant_ids: [...new Set(input.tenant_ids)], resource_version: 1, created_at: now, updated_at: now,
     forwards_count: 0, ports_used: 0, ports_available: input.port_end - input.port_start + 1,
   };
-	tunnels.unshift(line);
+	lines.unshift(line);
 	addAudit({ actor: account.username, actor_role: account.role, action: "line.create", resource_type: "line", resource_id: line.id, result: "success", source_ip: "127.0.0.1", detail: {} });
 	return ok(viewLine(line, account), 201);
 }
 
 function lineUpdate(account: Account, id: string, body: unknown) {
-	const line = tunnels.find((item) => item.id === id);
+	const line = lines.find((item) => item.id === id);
 	if (!line) return err(404, "not_found", "线路不存在");
 	const input = (body ?? {}) as LineInput;
 	if (input.resource_version !== line.resource_version) return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
@@ -857,12 +857,12 @@ function lineUpdate(account: Account, id: string, body: unknown) {
 }
 
 function lineDelete(account: Account, id: string, params: URLSearchParams) {
-	const index = tunnels.findIndex((item) => item.id === id);
+	const index = lines.findIndex((item) => item.id === id);
 	if (index < 0) return err(404, "not_found", "线路不存在");
-	const line = tunnels[index];
+	const line = lines[index];
 	if (Number(params.get("resource_version")) !== line.resource_version) return err(409, "version_conflict", "数据已变化，请刷新后再编辑");
 	if (forwards.some((forward) => forward.line_id === line.id)) return err(409, "line_in_use", "请先删除使用这条线路的转发");
-	tunnels.splice(index, 1);
+	lines.splice(index, 1);
 	addAudit({ actor: account.username, actor_role: account.role, action: "line.delete", resource_type: "line", resource_id: line.id, result: "success", source_ip: "127.0.0.1", detail: {} });
 	return new Response(null, { status: 204 });
 }
@@ -1000,9 +1000,9 @@ function checkPolicy(account: Account, tenantId: string, input: ForwardCreateInp
 	return null;
 }
 
-function resolveLineForwardInput(account: Account, tenantId: string, input: ForwardCreateInput): { input: ForwardCreateInput; line: Line | null; error: string | null; errorCode?: string } {
+function resolveLineForwardInput(tenantId: string, input: ForwardCreateInput): { input: ForwardCreateInput; line: Line | null; error: string | null; errorCode?: string } {
 	if (!input.line_id) return { input, line: null, error: "请选择线路" };
-	const line = tunnels.find((item) => item.id === input.line_id);
+	const line = lines.find((item) => item.id === input.line_id);
 	if (!line || !line.allow_new_forwards) return { input, line: null, error: "所选线路暂不允许创建新转发，请选择其他线路" };
 	if (tenantId !== "owner" && !line.tenant_ids?.includes(tenantId)) return { input, line: null, error: "这条线路未分配给当前租户，请选择其他线路" };
 	const listenAddress = line.bind_address;
@@ -1043,7 +1043,7 @@ route("POST", "/forwards", "session", ({ account, body, headers }) => {
 	if (account.role !== "owner" && (requested.listen?.port ?? 0) !== 0)
 		return err(403, "forbidden_field", "监听端口由系统自动分配");
 
-	const lineResolution = resolveLineForwardInput(account, tenantId ?? "", requested);
+	const lineResolution = resolveLineForwardInput(tenantId ?? "", requested);
 	if (lineResolution.errorCode === "line_port_pool_exhausted") {
 		return err(
 			409,
@@ -1144,7 +1144,7 @@ route("PATCH", "/forwards/:id", "session", ({ account, body }, match) => {
     if (!bind) return err(409, "line_unavailable", "转发缺少节点接收地址");
     if (input.listen.address && input.listen.address !== bind.address) return err(400, "line_locked", "节点接收地址由线路管理，转发只能修改入口端口");
     const port = input.listen.port;
-    const line = tunnels.find((item) => item.id === f.line_id);
+    const line = lines.find((item) => item.id === f.line_id);
     if (!line || !Number.isInteger(port) || port < (line.port_start ?? 1) || port > (line.port_end ?? 65535)) return err(400, "invalid_request", "入口端口不在线路端口范围内");
     const occupied = forwards.some((other) => other.id !== f.id && other.line_id === f.line_id && other.access_endpoint.port === port) || cleanupOperations.some((operation) => operation.line_id === f.line_id && operation.access_endpoint.port === port && !["completed", "abandoned"].includes(operation.operation_status));
     if (occupied) return err(409, "listen_conflict", "该入口端口已被占用或仍在后台清理");
@@ -1455,7 +1455,7 @@ route("GET", "/usage", "session", ({ account, params }) => {
 });
 
 route("GET", "/summary", "session", ({ account }) => {
-  const visibleLines = account.role === "owner" ? tunnels : tunnels.filter((line) => line.tenant_ids?.includes(account.tenant_id ?? ""));
+  const visibleLines = account.role === "owner" ? lines : lines.filter((line) => line.tenant_ids?.includes(account.tenant_id ?? ""));
   const visibleForwardItems = account.role === "owner" ? forwards : forwards.filter((forward) => forward.tenant_id === account.tenant_id);
   const visibleCleanup = cleanupOperations.filter((operation) => account.role === "owner" || cleanupOperationTenants[operation.id] === account.tenant_id);
   const cleanupPending = visibleCleanup.filter((operation) => !["completed", "failed", "abandoned", "upgrade_required"].includes(operation.operation_status)).length;

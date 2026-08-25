@@ -509,7 +509,7 @@ func (s *Store) PublishDesired(ctx context.Context, nodeID string, desired spec.
 			return SnapshotRecord{}, ErrManagementConflict
 		}
 	}
-	record, err := s.publishDesiredTx(ctx, tx, nodeID, current, desired, requiredCapabilities)
+	record, err := s.publishDesiredTx(ctx, tx, nodeID, current, desired)
 	if err != nil {
 		return SnapshotRecord{}, err
 	}
@@ -519,7 +519,7 @@ func (s *Store) PublishDesired(ctx context.Context, nodeID string, desired spec.
 	return record, nil
 }
 
-func (s *Store) publishDesiredTx(ctx context.Context, tx *transaction, nodeID string, current int64, desired spec.DesiredState, requiredCapabilities json.RawMessage) (SnapshotRecord, error) {
+func (s *Store) publishDesiredTx(ctx context.Context, tx *transaction, nodeID string, current int64, desired spec.DesiredState) (SnapshotRecord, error) {
 	if current == math.MaxInt64 {
 		return SnapshotRecord{}, errors.New("node generation exhausted")
 	}
@@ -544,7 +544,6 @@ func (s *Store) publishDesiredTx(ctx context.Context, tx *transaction, nodeID st
 	if err != nil {
 		return SnapshotRecord{}, fmt.Errorf("encode required capabilities: %w", err)
 	}
-	requiredCapabilities = calculatedCapabilities
 	encoded, err := spec.EncodeDesiredJSON(desired)
 	if err != nil {
 		return SnapshotRecord{}, err
@@ -556,7 +555,7 @@ func (s *Store) publishDesiredTx(ctx context.Context, tx *transaction, nodeID st
 	createdAt := time.Now().UTC()
 	if _, err := tx.Exec(ctx, `
 INSERT INTO node_generations(node_id,generation,schema_version,desired_checksum,desired_state,required_capabilities,created_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7)`, nodeID, int64(generation), desired.SchemaVersion, checksum, encoded, requiredCapabilities, createdAt); err != nil {
+VALUES ($1,$2,$3,$4,$5,$6,$7)`, nodeID, int64(generation), desired.SchemaVersion, checksum, encoded, calculatedCapabilities, createdAt); err != nil {
 		return SnapshotRecord{}, fmt.Errorf("insert node generation: %w", err)
 	}
 	payload, _ := json.Marshal(map[string]any{"node_id": nodeID, "generation": generation})
@@ -576,7 +575,7 @@ WHERE task_id=$1 AND node_id=$2 AND status NOT IN ('applied','abandoned')`, clea
 			return SnapshotRecord{}, fmt.Errorf("bind cleanup task %s to generation %d on %s: %w", cleanup.ID, generation, nodeID, err)
 		}
 	}
-	return SnapshotRecord{NodeID: nodeID, Generation: generation, SchemaVersion: desired.SchemaVersion, DesiredChecksum: checksum, DesiredStateJSON: encoded, RequiredCapabilities: append(json.RawMessage(nil), requiredCapabilities...), CreatedAt: createdAt}, nil
+	return SnapshotRecord{NodeID: nodeID, Generation: generation, SchemaVersion: desired.SchemaVersion, DesiredChecksum: checksum, DesiredStateJSON: encoded, RequiredCapabilities: append(json.RawMessage(nil), calculatedCapabilities...), CreatedAt: createdAt}, nil
 }
 
 func (s *Store) resolveTrafficClasses(ctx context.Context, tx *transaction, nodeID string, desired *spec.DesiredState) error {
@@ -769,8 +768,8 @@ WHERE id=$1 AND applied_generation <= $2`, record.NodeID, int64(record.Generatio
 			return fmt.Errorf("update node applied generation: %w", err)
 		}
 		if currentDesiredGeneration == int64(record.Generation) {
-			var desiredJSON, requiredCapabilities []byte
-			if err := tx.QueryRow(ctx, `SELECT desired_state,required_capabilities FROM node_generations WHERE node_id=$1 AND generation=$2`, record.NodeID, int64(record.Generation)).Scan(&desiredJSON, &requiredCapabilities); err != nil {
+			var desiredJSON []byte
+			if err := tx.QueryRow(ctx, `SELECT desired_state FROM node_generations WHERE node_id=$1 AND generation=$2`, record.NodeID, int64(record.Generation)).Scan(&desiredJSON); err != nil {
 				return fmt.Errorf("read applied desired state: %w", err)
 			}
 			desired, err := spec.DecodeDesiredJSON(desiredJSON)
@@ -798,7 +797,7 @@ WHERE id=$1 AND applied_generation <= $2`, record.NodeID, int64(record.Generatio
 			}
 			if len(removed) != 0 || len(cleanupForwards) != 0 {
 				desired.CleanupTasks = nil
-				next, err := s.publishDesiredTx(ctx, tx, record.NodeID, currentDesiredGeneration, desired, json.RawMessage(requiredCapabilities))
+				next, err := s.publishDesiredTx(ctx, tx, record.NodeID, currentDesiredGeneration, desired)
 				if err != nil {
 					return fmt.Errorf("publish post-force cleanup generation: %w", err)
 				}
@@ -922,8 +921,8 @@ SET user_id=EXCLUDED.user_id,packets=usage_rollups.packets+EXCLUDED.packets,
 		return fmt.Errorf("lock node for quota evaluation: %w", err)
 	}
 	if current > 0 {
-		var currentJSON, requiredCapabilities []byte
-		if err := tx.QueryRow(ctx, `SELECT desired_state,required_capabilities FROM node_generations WHERE node_id=$1 AND generation=$2`, batch.NodeID, current).Scan(&currentJSON, &requiredCapabilities); err != nil {
+		var currentJSON []byte
+		if err := tx.QueryRow(ctx, `SELECT desired_state FROM node_generations WHERE node_id=$1 AND generation=$2`, batch.NodeID, current).Scan(&currentJSON); err != nil {
 			return fmt.Errorf("read current state for quota evaluation: %w", err)
 		}
 		currentDesired, err := spec.DecodeDesiredJSON(currentJSON)
@@ -935,7 +934,7 @@ SET user_id=EXCLUDED.user_id,packets=usage_rollups.packets+EXCLUDED.packets,
 			return err
 		}
 		if changed {
-			next, err := s.publishDesiredTx(ctx, tx, batch.NodeID, current, currentDesired, json.RawMessage(requiredCapabilities))
+			next, err := s.publishDesiredTx(ctx, tx, batch.NodeID, current, currentDesired)
 			if err != nil {
 				return fmt.Errorf("publish quota policy generation: %w", err)
 			}
@@ -1102,8 +1101,8 @@ SELECT EXISTS (
 		if _, err := tx.Exec(ctx, `UPDATE nodes SET policy_checked_at=$2 WHERE id=$1`, node.id, now); err != nil {
 			return published, fmt.Errorf("advance policy scan cursor: %w", err)
 		}
-		var desiredJSON, requiredCapabilities []byte
-		if err := tx.QueryRow(ctx, `SELECT desired_state,required_capabilities FROM node_generations WHERE node_id=$1 AND generation=$2`, node.id, node.generation).Scan(&desiredJSON, &requiredCapabilities); err != nil {
+		var desiredJSON []byte
+		if err := tx.QueryRow(ctx, `SELECT desired_state FROM node_generations WHERE node_id=$1 AND generation=$2`, node.id, node.generation).Scan(&desiredJSON); err != nil {
 			return published, fmt.Errorf("read policy desired state: %w", err)
 		}
 		desired, err := spec.DecodeDesiredJSON(desiredJSON)
@@ -1125,7 +1124,7 @@ SELECT EXISTS (
 		if len(audits) == 0 {
 			continue
 		}
-		next, err := s.publishDesiredTx(ctx, tx, node.id, node.generation, desired, json.RawMessage(requiredCapabilities))
+		next, err := s.publishDesiredTx(ctx, tx, node.id, node.generation, desired)
 		if err != nil {
 			return published, fmt.Errorf("publish time policy generation: %w", err)
 		}

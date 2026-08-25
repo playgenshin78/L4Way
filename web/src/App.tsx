@@ -6,7 +6,7 @@ import { ThemeProvider, useTheme } from "@/components/shared/theme-provider";
 import { setCsrfToken, setUnauthorizedHandler } from "@/lib/api/client";
 import { sessionKeys } from "@/features/auth/hooks";
 
-export function makeQueryClient() {
+function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {

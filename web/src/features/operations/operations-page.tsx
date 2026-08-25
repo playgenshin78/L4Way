@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMe } from "@/features/auth/hooks";
-import type { CleanupOperation, Operation } from "@/lib/api/types";
+import type { Operation } from "@/lib/api/types";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 import { useAbandonOperation, useOperations } from "./hooks";
 

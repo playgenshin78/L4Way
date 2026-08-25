@@ -9,8 +9,8 @@ export type Role = "owner" | "tenant";
 
 /* ------------------------------ 权威状态母版 ------------------------------ */
 
-export type SyncStatus = "in_sync" | "syncing" | "error" | "not_confirmed" | string;
-export type OperationStatus =
+type SyncStatus = "in_sync" | "syncing" | "error" | "not_confirmed" | string;
+type OperationStatus =
   | "ready"
   | "syncing"
   | "cleaning"
@@ -23,7 +23,7 @@ export type OperationStatus =
   | string;
 
 /**
- * Controller v1.2 的唯一状态模型。界面只能展示这些服务端事实，不能再由
+ * Controller v2.0 的唯一状态模型。界面只能展示这些服务端事实，不能再由
  * generation、心跳或 mutation 的 HTTP 状态自行推导“已同步/已完成”。
  */
 export interface ResourceState {
@@ -68,22 +68,22 @@ export interface SessionPayload {
 
 export type Protocol = "tcp" | "udp";
 /** 仅管理员内部响应会携带的线路执行方式；租户页面不会使用或展示。 */
-export type PathMode = "direct" | "via_exit";
+type PathMode = "direct" | "via_exit";
 export type ForwardStatus = "active" | "paused" | "draining" | "force_deleting";
 
-export interface ForwardEndpoint {
+interface ForwardEndpoint {
   address: string;
   port: number;
 }
 
 /** 修改入口端口时地址由线路锁定，前端不重复提交节点接收地址。 */
-export interface ForwardListenUpdate {
+interface ForwardListenUpdate {
   address?: string;
   port: number;
 }
 
 /** 变更响应中的提交回执；长期进度以资源状态母版和 Operations API 为准。 */
-export interface RolloutReceipt {
+interface RolloutReceipt {
   scheduled: boolean;
   revision?: number;
   last_error?: string;
@@ -183,7 +183,7 @@ export interface ForwardTCPCheck {
   message: string;
 }
 
-export interface CleanupOperationNode {
+interface CleanupOperationNode {
   node_id: string;
   target_generation?: number;
   status: string;
@@ -252,7 +252,7 @@ export interface ForwardDeleteResult {
 /* ---------------------------------- 线路 ---------------------------------- */
 
 /** Owner 创建的可复用转发路径；Tenant 不会收到节点拓扑或其他租户信息。 */
-export type LineType = "direct" | "relay";
+type LineType = "direct" | "relay";
 
 export interface Line extends ResourceState {
   id: string;
@@ -295,17 +295,13 @@ export interface LineInput {
   resource_version?: number;
 }
 
-/** 仅供尚未改名的内部模块过渡使用。 */
-export type TunnelTemplate = Line;
-export type TunnelTemplateInput = LineInput;
-
 /* ---------------------------------- 节点 ---------------------------------- */
 
 export type NodeStatus = "pending" | "needs_configuration" | "online" | "offline" | "revoked";
 
 export type NodeRole = "ingress" | "exit";
 
-export interface NodeCapacity {
+interface NodeCapacity {
   max_forwards: number;
   ingress_bits_per_second?: number;
   egress_bits_per_second?: number;
@@ -318,7 +314,7 @@ export interface NodeProtocolBlocks {
   tls: boolean;
 }
 
-export interface NodeObservedAddress {
+interface NodeObservedAddress {
   address: string;
   interface_name: string;
   scope: string;
@@ -368,7 +364,7 @@ export interface NodeConfigurationUpdate {
   capacity?: NodeCapacity;
 }
 
-export type FabricTransport = "wireguard" | "direct_l3" | "gre";
+type FabricTransport = "wireguard" | "direct_l3" | "gre";
 
 /** Owner-only summary of one reciprocal node-to-node carrier. */
 export interface FabricConnection {
@@ -440,7 +436,7 @@ export interface NodeActionResponse {
 /* ---------------------------------- 租户 ---------------------------------- */
 
 export type TenantStatus = "active" | "disabled";
-export type TrafficQuotaMode = "unlimited" | "lifetime" | "monthly";
+type TrafficQuotaMode = "unlimited" | "lifetime" | "monthly";
 
 export interface TenantPolicy {
   allowed_protocols: Protocol[];
@@ -520,7 +516,7 @@ export interface AuditListQuery {
 
 /* ---------------------------------- 流量 ---------------------------------- */
 
-export interface UsageSeriesPoint {
+interface UsageSeriesPoint {
   ts: string;
   /** 客户端 → 目标。 */
   upload_bytes: number;
@@ -597,7 +593,7 @@ export interface UsageSummary {
 
 /* ---------------------------------- 系统 ---------------------------------- */
 
-export interface SummaryCounts {
+interface SummaryCounts {
   lines_total: number;
   forwards_total: number;
   cleanup_pending: number;
@@ -610,7 +606,7 @@ export interface SummaryCounts {
   tenants_total?: number;
 }
 
-export interface SummaryAttention {
+interface SummaryAttention {
   code: string;
   count: number;
 }

@@ -392,7 +392,7 @@ func TestSQLiteClusterReconcilePublishesCompilerStateDriftWithoutPlacementChange
 			SchemaVersion: spec.CurrentSchemaVersion, NodeID: nodeID, Generation: 1,
 			ManagementDomain: "cluster:" + plan.ID,
 		}
-		snapshot, err := repository.publishDesiredTx(ctx, tx, nodeID, current, stale, nil)
+		snapshot, err := repository.publishDesiredTx(ctx, tx, nodeID, current, stale)
 		if err != nil {
 			tx.Rollback(ctx)
 			t.Fatal(err)

@@ -957,7 +957,7 @@ func (s *Store) publishClusterStageTx(ctx context.Context, tx *transaction, roll
 		if err != nil {
 			return nil, fmt.Errorf("decode rollout stage target for %s: %w", target.nodeID, err)
 		}
-		record, err := s.publishDesiredTx(ctx, tx, target.nodeID, current, desired, nil)
+		record, err := s.publishDesiredTx(ctx, tx, target.nodeID, current, desired)
 		if err != nil {
 			return nil, fmt.Errorf("publish rollout %d stage %d target for %s: %w", rolloutID, stageOrder, target.nodeID, err)
 		}

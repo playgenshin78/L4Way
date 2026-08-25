@@ -63,7 +63,7 @@ function requireState(raw: Partial<ResourceState>, resource: string): ResourceSt
     !Array.isArray(raw.allowed_actions) ||
     !Array.isArray(raw.blocked_reasons)
   ) {
-    throw new Error(`Controller returned ${resource} without the v1.2 resource state`);
+    throw new Error(`Controller returned ${resource} without the v2.0 resource state`);
   }
   return {
     desired_status: raw.desired_status,

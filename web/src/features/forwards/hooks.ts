@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api/client";
 import * as api from "@/lib/api/forwards";
 import type { ForwardCreateInput, ForwardListQuery, ForwardUpdateInput } from "@/lib/api/types";
 
-export const forwardKeys = {
+const forwardKeys = {
   all: ["forwards"] as const,
   list: (query: ForwardListQuery) => ["forwards", "list", query] as const,
 };

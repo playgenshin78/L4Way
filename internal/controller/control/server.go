@@ -59,10 +59,6 @@ type ServerConfig struct {
 	Commands          *CommandBroker
 }
 
-func NewServer(repository Repository, notifier *Notifier, logger *slog.Logger) (*Server, error) {
-	return NewServerWithConfig(repository, notifier, logger, ServerConfig{})
-}
-
 func NewServerWithConfig(repository Repository, notifier *Notifier, logger *slog.Logger, config ServerConfig) (*Server, error) {
 	if repository == nil {
 		return nil, errors.New("control repository must not be nil")

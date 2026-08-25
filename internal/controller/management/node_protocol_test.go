@@ -40,7 +40,7 @@ func TestProtocolPolicyCanBeSavedForCompatibleOfflineNode(t *testing.T) {
 	}})
 	helloAt := time.Now().UTC()
 	if err := repository.RecordHello(ctx, store.HelloRecord{
-		NodeID: "node-a", AgentVersion: "1.2-test", Capabilities: capabilities,
+		NodeID: "node-a", AgentVersion: "2.0-test", Capabilities: capabilities,
 		SupportedSchemas: schemas, ObservedAddresses: observed, ObservedAt: helloAt,
 	}); err != nil {
 		t.Fatal(err)

@@ -23,7 +23,7 @@ export interface NavItem {
   group: "operations" | "resources" | "system" | "account";
 }
 
-export const navItems: NavItem[] = [
+const navItems: NavItem[] = [
   { to: "/overview", label: "概览", icon: LayoutDashboard, roles: ["owner"], group: "operations" },
   { to: "/nodes", label: "节点", icon: Server, roles: ["owner"], group: "resources" },
   { to: "/lines", label: "线路", icon: Cable, roles: ["owner"], group: "resources" },

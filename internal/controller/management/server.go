@@ -729,12 +729,6 @@ func (s *Server) requestSourceIP(request *http.Request) string {
 	return sourceIPWithTrustedProxy(request, s.config.TrustProxyHeaders)
 }
 
-// sourceIP is the conservative default used by callers that do not have an
-// explicit trusted-proxy configuration.
-func sourceIP(request *http.Request) string {
-	return sourceIPWithTrustedProxy(request, false)
-}
-
 func sourceIPWithTrustedProxy(request *http.Request, trustProxyHeaders bool) string {
 	host, _, err := net.SplitHostPort(request.RemoteAddr)
 	if err != nil {

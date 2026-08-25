@@ -385,10 +385,10 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("decode created forward: %v body=%s", err, createdForward.body)
 	}
 	forwardID := createdEnvelope.Data.Forward.ID
-	forgedAdvancedUpdate := fmt.Sprintf(`{
+	forgedAdvancedUpdate := `{
 	      "protocols":["tcp"],"target":{"address":"10.2.0.5","port":443},
 	      "expires_at":"2027-01-01T00:00:00Z","resource_version":1
-	    }`)
+	    }`
 	if response := requestJSON(t, tenantClient, http.MethodPatch, httpServer.URL+"/api/v1/forwards/"+forwardID, forgedAdvancedUpdate, tenantCSRF); response.status != http.StatusForbidden || !bytes.Contains(response.body, []byte("由管理员管理")) {
 		t.Fatalf("tenant could modify Owner-only forward fields: status=%d body=%s", response.status, response.body)
 	}
@@ -1078,7 +1078,7 @@ func TestSourceIPRequiresExplicitTrustedProxyConfiguration(t *testing.T) {
 	loopback := httptest.NewRequest(http.MethodGet, "http://controller.test/", nil)
 	loopback.RemoteAddr = "127.0.0.1:43210"
 	loopback.Header.Set("X-Forwarded-For", "203.0.113.44, 127.0.0.1")
-	if actual := sourceIP(loopback); actual != "127.0.0.1" {
+	if actual := sourceIPWithTrustedProxy(loopback, false); actual != "127.0.0.1" {
 		t.Fatalf("default source IP should ignore forwarding headers, got %q", actual)
 	}
 	if actual := sourceIPWithTrustedProxy(loopback, true); actual != "203.0.113.44" {

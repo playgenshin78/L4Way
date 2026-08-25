@@ -199,5 +199,3 @@ export function ResourceStatePanel({ state, className, showNodeStatus = true }: 
     </section>
   );
 }
-
-export { desiredLabels, nodeLabels, operationLabels, reachabilityLabels, reasonLabels, syncLabels };
