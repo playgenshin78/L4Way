@@ -48,44 +48,54 @@ export function LoginPage() {
 
   return (
     <main className="login-backdrop min-h-screen px-4 py-8 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(24rem,0.72fr)] lg:items-stretch lg:gap-10 lg:px-10 lg:py-10">
-      <section className="mx-auto hidden w-full max-w-3xl flex-col justify-between rounded-2xl border bg-card/70 p-10 shadow-hairline backdrop-blur lg:flex" aria-label="L4Way 产品简介">
-        <div>
-          <div className="flex items-center gap-3">
-            <img src="/logo-64.png" width={40} height={40} alt="" aria-hidden className="size-10 shrink-0 select-none" draggable={false} />
-            <div><p className="text-heading text-[1.125rem]">L4Way</p><p className="text-body-sm text-muted-foreground">自托管四层转发平台</p></div>
-          </div>
-          <div className="mt-14 max-w-xl">
-            {/* 大图放在标题上方：这里原本是一段纯空白，正好是 logo 唯一能真正“看清”的位置 */}
-            <img
-              src="/logo-256.png"
-              width={128}
-              height={128}
-              alt=""
-              aria-hidden
-              className="mb-6 size-32 select-none drop-shadow-sm"
-              draggable={false}
-            />
-            <p className="text-body-sm font-medium text-primary">控制机器、入口资源与业务规则</p>
-            <h1 className="mt-3 text-display text-[2.25rem]">清楚管理从节点到转发的每一步。</h1>
-            <p className="mt-5 max-w-lg text-body text-muted-foreground">L4Way 将节点、线路与转发明确分层，让公网访问地址、节点本机绑定和后台同步状态保持可信。</p>
-          </div>
+      {/*
+       * 只保留一个 logo、一句标题、一句说明。
+       * 原来这里有两个 logo（角标 + 大图），"L4Way" 出现四次，
+       * 节点/线路/转发被复述三遍——信息量没增加，只是把同一件事说了三次。
+       */}
+      <section className="mx-auto hidden w-full max-w-3xl flex-col justify-between rounded-2xl border bg-card/70 p-10 shadow-hairline backdrop-blur lg:flex" aria-label="L4Way 简介">
+        <div className="max-w-xl">
+          <img
+            src="/logo-256.png"
+            width={112}
+            height={112}
+            alt=""
+            aria-hidden
+            className="size-28 select-none"
+            draggable={false}
+          />
+          {/* 这是标语不是页面标题——页面的 h1 是右边的「登录 L4Way」，一页只能有一个 */}
+          <p className="mt-8 text-display text-[2.25rem]">把端口转发管明白。</p>
+          <p className="mt-5 text-body text-muted-foreground">
+            自托管的四层转发平台。机器、线路和转发各自分开管理，改动是否真的生效，界面上看得到。
+          </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          {[{ icon: Network, label: "地址明确", detail: "访问与绑定分离" }, { icon: CheckCircle2, label: "状态可信", detail: "节点确认后完成" }, { icon: ShieldCheck, label: "自托管", detail: "配置由你掌控" }].map((item) => <div key={item.label} className="rounded-xl border bg-background/60 p-4"><item.icon className="size-4 text-primary" aria-hidden /><p className="mt-3 text-body-sm font-medium">{item.label}</p><p className="mt-1 text-body-sm text-muted-foreground">{item.detail}</p></div>)}
+          {[
+            { icon: Network, label: "地址分开", detail: "用户连的地址和机器监听的地址互不影响" },
+            { icon: CheckCircle2, label: "状态可信", detail: "机器确认之后才算生效" },
+            { icon: ShieldCheck, label: "自己掌控", detail: "跑在你自己的机器上" },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl border bg-background/60 p-4">
+              <item.icon className="size-4 text-primary" aria-hidden />
+              <p className="mt-3 text-body-sm font-medium">{item.label}</p>
+              <p className="mt-1 text-body-sm leading-6 text-muted-foreground">{item.detail}</p>
+            </div>
+          ))}
         </div>
       </section>
 
       <section className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md items-center justify-center lg:min-h-0" aria-labelledby="login-title">
         <div className="w-full">
           <div className="mb-7 flex flex-col items-center text-center lg:items-start lg:text-left">
+            {/* 窄屏没有左侧面板，这里才需要出现 logo */}
             <img src="/logo-64.png" width={56} height={56} alt="" aria-hidden className="mb-3 size-14 select-none lg:hidden" draggable={false} />
-            <p className="text-body-sm font-medium text-primary">L4Way 控制台</p>
-            <h1 id="login-title" className="mt-1 text-title text-[1.5rem]">欢迎回来</h1>
-            <p className="mt-2 text-body-sm text-muted-foreground">使用 Owner 或租户账号继续管理转发。</p>
+            <h1 id="login-title" className="text-title text-[1.5rem]">登录 L4Way</h1>
+            <p className="mt-2 text-body-sm text-muted-foreground">管理员和租户都从这里进入。</p>
           </div>
 
           <Card className="shadow-overlay">
-            <CardHeader className="pb-4"><CardTitle>账号登录</CardTitle><CardDescription>凭据只会发送到当前 L4Way Controller。</CardDescription></CardHeader>
+            <CardHeader className="pb-4"><CardTitle>账号登录</CardTitle><CardDescription>密码只会发送到你自己部署的这台服务器。</CardDescription></CardHeader>
             <CardContent>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
@@ -97,7 +107,7 @@ export function LoginPage() {
               </Form>
             </CardContent>
           </Card>
-          <p className="mt-4 text-center text-body-sm text-muted-foreground lg:text-left">多次输错密码会触发临时登录保护。</p>
+          <p className="mt-4 text-center text-body-sm text-muted-foreground lg:text-left">连续输错多次会暂时锁定登录，稍后再试即可。</p>
         </div>
       </section>
     </main>

@@ -7,6 +7,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -144,7 +145,7 @@ export function UsagePage() {
   }
 
   return (
-    <div>
+    <PageBody>
       <PageHeader
         title="流量"
         description={accountScope ? "当前账号的网络用量，包含 IP 头与重传流量" : "全平台网络用量，包含 IP 头与重传流量"}
@@ -415,6 +416,6 @@ export function UsagePage() {
           </Card>
         </>
       ) : null}
-    </div>
+    </PageBody>
   );
 }

@@ -169,14 +169,14 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
         <SheetContent className="flex h-full flex-col sm:max-w-md">
           <SheetHeader>
             <SheetTitle>转发创建请求已提交</SheetTitle>
-            <SheetDescription>Controller 已接受请求；是否应用完成以状态区最终确认为准。</SheetDescription>
+            <SheetDescription>请求已收到。是否真正生效，以下方状态为准。</SheetDescription>
           </SheetHeader>
 
           <PageBody className="mt-section">
             <div className="rounded-xl border border-ok-line bg-ok-surface p-card text-ok-ink">
               <div className="flex items-center gap-2 text-body font-semibold">
                 <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                业务对象已创建
+                转发已创建
               </div>
               <p className="mt-card text-label uppercase">客户端访问地址</p>
               <div className="mt-1 flex items-center justify-between gap-2">
@@ -215,7 +215,7 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
         <SheetHeader>
           <SheetTitle>{isEdit ? `编辑转发 ${forward.id}` : "新建转发"}</SheetTitle>
           <SheetDescription>
-            {isEdit ? "运行中的转发可以修改入口端口；提交后等待配置同步。" : "选择线路、协议和目标即可，客户端访问地址由线路提供。"}
+            {isEdit ? "运行中的转发可以改入口端口，提交后等待同步。" : "选择线路、协议和目标即可，客户端访问地址由线路提供。"}
           </SheetDescription>
         </SheetHeader>
 
@@ -241,7 +241,7 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
             <section className="form-section">
               <div>
                 <h3 className="section-title">线路与访问入口</h3>
-                <p className="section-description">线路决定客户端访问地址；转发不会看到或修改节点的本机绑定地址。</p>
+                <p className="section-description">线路决定用户连接的地址。转发看不到、也改不了机器本地的监听地址。</p>
               </div>
 
               {isOwner && !isEdit ? (

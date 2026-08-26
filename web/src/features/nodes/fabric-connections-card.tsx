@@ -28,7 +28,7 @@ export function FabricConnectionsCard({ nodes }: { nodes: L4WayNode[] }) {
       <CardHeader className="flex-row items-start justify-between space-y-0 gap-4 pb-3">
         <div>
           <CardTitle className="flex items-center gap-2 text-heading"><Cable className="size-4 text-primary" aria-hidden />节点连接</CardTitle>
-          <CardDescription className="mt-1">中转线路需要先在入口和出口节点之间建立加密节点连接。直连线路不需要此步骤。</CardDescription>
+          <CardDescription className="mt-1">中转线路需要先把入口机器和出口机器连起来。直连线路不需要。</CardDescription>
         </div>
         <Button size="sm" onClick={() => setCreateOpen(true)} disabled={eligibleNodeCount < 2}><Plus aria-hidden />连接节点</Button>
       </CardHeader>
@@ -36,7 +36,7 @@ export function FabricConnectionsCard({ nodes }: { nodes: L4WayNode[] }) {
         {connections.isPending ? <Skeleton className="h-12 w-full" /> : connections.isError ? (
           <p className="text-body-sm text-muted-foreground">节点连接暂时无法读取，请刷新后重试。</p>
         ) : connections.data?.length ? (
-          <div className="divide-y rounded-lg border">
+          <div className="divide-y overflow-hidden rounded-lg border">
             {connections.data.map((connection) => (
               <div key={connection.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-body">
                 <div className="min-w-0">

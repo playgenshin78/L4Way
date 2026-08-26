@@ -17,15 +17,15 @@ import { cn } from "@/lib/utils";
 const attentionLabels: Record<string, string> = {
   cleanup_failed: "后台清理失败",
   cleanup_pending: "后台清理进行中",
-  config_syncing: "配置仍在同步",
-  agent_upgrade_required: "节点 Agent 需要升级",
+  config_syncing: "还有配置在同步",
+  agent_upgrade_required: "有机器上的 Agent 需要升级",
 };
 
 const quickLinks = [
-  ["查看节点与 Agent", "/nodes"],
-  ["管理线路资源", "/lines"],
-  ["管理业务转发", "/forwards"],
-  ["追踪后台任务", "/operations"],
+  ["查看节点", "/nodes"],
+  ["管理线路", "/lines"],
+  ["管理转发", "/forwards"],
+  ["查看后台任务", "/operations"],
 ] as const;
 
 export function OverviewPage() {
@@ -38,7 +38,7 @@ export function OverviewPage() {
   if (summary.isPending) {
     return (
       <PageBody>
-        <PageHeader title="概览" description="平台运行状态与需要处理的事项" />
+        <PageHeader title="概览" description="平台运行情况与待处理事项" />
         <StatGroup>
           {Array.from({ length: 4 }).map((_, index) => (
             <Skeleton key={index} className="h-[8.5rem]" />
@@ -62,18 +62,18 @@ export function OverviewPage() {
   const counts = data.counts;
   const setupComplete = (counts.nodes_total ?? 0) > 0 && counts.lines_total > 0 && counts.forwards_total > 0;
   const setupSteps = [
-    { label: "接入节点", done: (counts.nodes_total ?? 0) > 0, to: "/nodes", description: "在 Linux 主机安装 L4Way Agent。" },
+    { label: "接入节点", done: (counts.nodes_total ?? 0) > 0, to: "/nodes", description: "在一台 Linux 机器上装好 L4Way Agent。" },
     {
       label: "完成节点配置",
       done: (counts.nodes_total ?? 0) > 0 && (counts.nodes_needing_configuration ?? 0) === 0,
       to: "/nodes",
-      description: "选择 Agent 观测到的节点接收地址；角色和容量保留默认即可。",
+      description: "选一个这台机器要监听的地址，其余保持默认即可。",
     },
     {
       label: "创建线路",
       done: counts.lines_total > 0,
       to: "/lines",
-      description: "定义客户端访问地址、节点接收地址与端口池。中转线路需先在节点页建立节点连接。",
+      description: "填好用户连接的地址、机器监听的地址和可用端口范围。要做中转的话，得先在节点页把两台机器连起来。",
     },
     { label: "创建转发", done: counts.forwards_total > 0, to: "/forwards", description: "选择线路、协议、入口端口和目标地址。" },
   ];
@@ -83,7 +83,7 @@ export function OverviewPage() {
     <PageBody>
       <PageHeader
         title="概览"
-        description="这里展示 Controller 的权威汇总；在线心跳、配置同步和业务可达性彼此独立。"
+        description="平台当前的整体情况。机器是否在线、配置是否同步、目标能否连通，这三件事互相独立。"
         actions={
           data.attention.length ? (
             <Button asChild variant="outline">
@@ -104,8 +104,8 @@ export function OverviewPage() {
           value={counts.nodes_total ?? 0}
           note={`${counts.nodes_online ?? 0} 在线 · ${counts.nodes_needing_configuration ?? 0} 待配置`}
         />
-        <Stat icon={Cable} label="线路" value={counts.lines_total} note="Owner 提供的访问入口与端口资源" />
-        <Stat icon={ArrowLeftRight} label="转发" value={counts.forwards_total} note="当前可见的业务转发规则" />
+        <Stat icon={Cable} label="线路" value={counts.lines_total} note="管理员提供的入口地址与端口" />
+        <Stat icon={ArrowLeftRight} label="转发" value={counts.forwards_total} note="你能看到的转发规则" />
         <Stat
           icon={Users}
           label="租户"
@@ -137,7 +137,7 @@ export function OverviewPage() {
           <CardHeader>
             <CardTitle>开始使用</CardTitle>
             <p className="text-body-sm text-muted-foreground">
-              按 节点 → 线路 → 转发 的顺序完成基础配置。高级拓扑只在需要中转时出现。
+              按 节点 → 线路 → 转发 的顺序做一遍就能跑起来。中转相关的设置只在你需要时才会出现。
             </p>
           </CardHeader>
           <CardContent className="grid gap-field lg:grid-cols-4">

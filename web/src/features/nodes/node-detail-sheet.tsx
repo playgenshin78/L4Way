@@ -51,7 +51,7 @@ export function NodeDetailSheet({
         <SheetContent className="overflow-y-auto sm:max-w-xl">
           <SheetHeader>
             <SheetTitle className="technical-value break-all text-[1.0625rem]">{node.id}</SheetTitle>
-            <SheetDescription>Linux 主机与 L4Way Agent 的状态、地址和维护入口。</SheetDescription>
+            <SheetDescription>这台机器的状态、地址和维护操作。</SheetDescription>
           </SheetHeader>
 
           <PageBody className="mt-section">
@@ -62,7 +62,7 @@ export function NodeDetailSheet({
               <div className="flex flex-wrap items-start justify-between gap-field">
                 <div>
                   <h3 className="section-title">机器与 Agent</h3>
-                  <p className="section-description">心跳在线只代表控制连接可用，不等同于业务可达。</p>
+                  <p className="section-description">在线只说明机器还连着控制通道，不代表转发目标一定能连通。</p>
                 </div>
                 {isOwner ? (
                   <ActionGuard resource={node} action="configure">
@@ -85,9 +85,9 @@ export function NodeDetailSheet({
 
             <section className="surface-section">
               <h3 className="section-title">Agent 观测地址</h3>
-              <p className="section-description">创建线路时从这里选择节点接收地址；客户端公网访问地址在线路中独立配置。</p>
+              <p className="section-description">创建线路时从这里挑机器要监听的地址。用户连接的公网地址在线路里单独填。</p>
               {node.observed_addresses.length ? (
-                <ul className="mt-field divide-y rounded-lg border">
+                <ul className="mt-field divide-y overflow-hidden rounded-lg border">
                   {node.observed_addresses.map((address) => (
                     <li key={`${address.interface_name}-${address.address}`} className="flex items-center justify-between gap-3 px-3 py-2.5">
                       <div className="min-w-0">
@@ -122,7 +122,7 @@ export function NodeDetailSheet({
                   <Activity className="size-4" aria-hidden />
                   高级配置摘要
                 </span>
-                <span className="text-label normal-case text-muted-foreground">角色、容量、调度信息</span>
+                <span className="text-label normal-case text-muted-foreground">角色、容量与调度</span>
               </summary>
               <DescriptionList className="mt-card">
                 <DescriptionItem term="节点能力">
@@ -130,9 +130,6 @@ export function NodeDetailSheet({
                 </DescriptionItem>
                 <DescriptionItem term="最大转发" mono>{node.capacity.max_forwards || "未声明"}</DescriptionItem>
                 <DescriptionItem term="故障域" mono>{node.failure_domain || "默认"}</DescriptionItem>
-                <DescriptionItem term="资源版本" mono>{node.resource_version}</DescriptionItem>
-                <DescriptionItem term="目标 generation" mono>{node.desired_generation}</DescriptionItem>
-                <DescriptionItem term="已应用 generation" mono>{node.applied_generation}</DescriptionItem>
               </DescriptionList>
             </details>
 
@@ -140,7 +137,7 @@ export function NodeDetailSheet({
               <>
                 <Separator />
 
-                <Section title="维护操作" headingLevel="h3" description="在线升级会下载并校验 Controller 配置的发行包。">
+                <Section title="维护操作" headingLevel="h3" description="升级会下载并校验服务端配置的安装包。">
                   <div>
                     <ActionGuard resource={node} action="upgrade">
                       <Button variant="outline" disabled={upgrade.isPending} onClick={() => setConfirmUpgrade(true)}>
@@ -154,7 +151,7 @@ export function NodeDetailSheet({
                 <Section
                   title={<span className="text-danger-ink">危险操作</span>}
                   headingLevel="h3"
-                  description="卸载会尝试远程清理；吊销只终止身份，不会远程删除离线机器上的程序或 last-known-good 规则。"
+                  description="卸载会让机器自己清理干净；吊销只是让服务端不再接受它，不会远程删掉那台机器上的程序和已经生效的转发规则。"
                   className="rounded-xl border border-danger-line p-card"
                 >
                   <div className="flex flex-col gap-inline sm:flex-row">
@@ -189,7 +186,7 @@ export function NodeDetailSheet({
                   {!uninstallState.allowed && !revoked && !canDeletePending ? <BlockedHint reason={uninstallState.reason} /> : null}
                   {revoked ? (
                     <p className="text-body-sm text-muted-foreground">
-                      节点身份已吊销；Controller 不再接受其连接。远端残留需要在机器上自行处理。
+                      身份已吊销，这台机器不能再接入。它上面剩下的东西需要你自己上机清理。
                     </p>
                   ) : null}
                 </Section>
@@ -221,7 +218,7 @@ export function NodeDetailSheet({
         open={confirmUpgrade}
         onOpenChange={setConfirmUpgrade}
         title={`升级 ${node.id} 的 Agent？`}
-        description="请求提交后，节点会下载、校验并重启 Agent。现有内核转发通常继续工作，但界面会等待节点重新确认。"
+        description="机器会下载、校验并重启 Agent。已经生效的转发通常不受影响，但界面会等它重新确认。"
         confirmLabel="提交升级请求"
         destructive={false}
         loading={upgrade.isPending}
@@ -238,7 +235,7 @@ export function NodeDetailSheet({
         open={confirmUninstall}
         onOpenChange={setConfirmUninstall}
         title={`卸载 ${node.id} 的 Agent？`}
-        description="Controller 会要求在线 Agent 清理其管理规则、删除程序并吊销身份。只有后端确认当前依赖允许时才能执行。"
+        description="机器会先清掉自己创建的转发规则、删除程序，然后身份被吊销。只有确认它不再承载任何转发时才能执行。"
         confirmLabel="确认卸载 Agent"
         loading={uninstall.isPending}
         onConfirm={async () => {
@@ -255,7 +252,7 @@ export function NodeDetailSheet({
         open={confirmRevoke}
         onOpenChange={setConfirmRevoke}
         title={`吊销 ${node.id} 的身份？`}
-        description="这不是删除节点。它只让 Controller 永久拒绝该身份；离线机器上的 Agent、文件、conntrack、nftables 与 last-known-good 规则不会被远程清除。"
+        description="这不是删除节点，只是让服务端从此拒绝它接入。那台机器上的程序、文件、连接记录和防火墙规则都不会被远程清掉，需要你自己上机处理。"
         confirmLabel="确认只吊销身份"
         loading={revoke.isPending}
         onConfirm={async () => {

@@ -11,7 +11,6 @@ import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusSummary } from "@/components/shared/resource-state";
 import { StatBar, StatBarItem } from "@/components/shared/stat";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getSystemStatus } from "@/lib/api/system";
@@ -60,7 +59,7 @@ export function NodesPage() {
     <PageBody>
       <PageHeader
         title="节点"
-        description="节点只表示安装 L4Way Agent 的 Linux 机器；线路与业务转发在各自页面管理。"
+        description="每个节点就是一台装了 L4Way Agent 的 Linux 机器。线路和转发在各自页面里管理。"
         actions={addButton}
       />
 
@@ -82,7 +81,7 @@ export function NodesPage() {
             </Button>
           }
         >
-          选择 Agent 观测到的节点接收地址即可；入口/出口角色、故障域和容量默认放在高级设置。
+          选一个机器要监听的地址就行。角色、故障域和容量都有默认值，放在高级设置里。
         </Callout>
       ) : null}
 
@@ -93,7 +92,7 @@ export function NodesPage() {
         empty={{
           icon: Server,
           title: "还没有节点",
-          description: "生成默认折叠的一次性安装命令，在 Linux 主机上接入第一台 Agent。",
+          description: "生成一条一次性安装命令，在 Linux 机器上执行即可接入。",
           action: (
             <ActionGuard
               disabled={!installReady}
@@ -140,10 +139,11 @@ export function NodesPage() {
                   <RowOpenButton onOpen={() => setDetail(node)} label={`查看节点 ${node.id} 详情`} className="technical-value break-all font-medium">
                     {node.id}
                   </RowOpenButton>
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {node.configured ? <Badge variant="outline">已配置</Badge> : <Badge variant="warning">待配置</Badge>}
-                    <Badge variant="secondary">{node.allow_new_work ? "接收新业务" : "仅现有业务"}</Badge>
-                  </div>
+                  {/*
+                   * 这里原本还挂着「已配置」「接收新转发」两个徽章，
+                   * 但「接收新转发」在状态列已经显示过一次，同一行重复两遍；
+                   * 配置与否也已经由状态列的「待配置」表达。状态只在状态列出现。
+                   */}
                 </TableCell>
 
                 <TableCell data-label="Agent">
@@ -190,7 +190,7 @@ export function NodesPage() {
         </summary>
         <div className="mt-card">
           <p className="mb-field text-body-sm text-muted-foreground">
-            直连线路完全不需要节点连接。只有流量必须经过第二台 L4Way 节点时，才在这里建立两台节点间的加密连接。
+            直连线路不需要这一步。只有流量要先过一台机器再转到另一台时，才需要在这里把两台机器连起来。
           </p>
           <FabricConnectionsCard nodes={nodeOptions.data ?? items} />
         </div>

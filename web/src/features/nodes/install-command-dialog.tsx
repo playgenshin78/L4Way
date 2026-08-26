@@ -48,11 +48,11 @@ export function InstallCommandDialog({ open, onOpenChange }: { open: boolean; on
           <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void generate(); }}>
             {formError ? <p role="alert" className="form-error">{formError}</p> : null}
             <div><Label htmlFor="node-id">节点名称</Label><Input id="node-id" className="mt-1.5" value={nodeId} onChange={(event) => setNodeId(event.target.value)} placeholder="例如 hk-edge-01" pattern="[a-z0-9][a-z0-9-]{1,30}" title="2-31 位小写字母、数字或短横线" required /><p className="mt-1 text-body-sm text-muted-foreground">2–31 位小写字母、数字或短横线；接入后作为机器的稳定标识。</p></div>
-            <div><Label htmlFor="token-ttl">安装命令有效期</Label><Select value={String(ttl)} onValueChange={(value) => setTtl(Number(value))}><SelectTrigger id="token-ttl" className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{TTL_OPTIONS.map((option) => <SelectItem key={option.seconds} value={String(option.seconds)}>{option.label}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-body-sm text-muted-foreground">一次性 token 使用后立即失效；未使用时会在所选时间后过期。</p></div>
+            <div><Label htmlFor="token-ttl">安装命令有效期</Label><Select value={String(ttl)} onValueChange={(value) => setTtl(Number(value))}><SelectTrigger id="token-ttl" className="mt-1.5"><SelectValue /></SelectTrigger><SelectContent>{TTL_OPTIONS.map((option) => <SelectItem key={option.seconds} value={String(option.seconds)}>{option.label}</SelectItem>)}</SelectContent></Select><p className="mt-1 text-body-sm text-muted-foreground">这条命令用过一次就失效；没用的话会在所选时间后过期。</p></div>
             <DialogFooter><Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={install.isPending}>取消</Button><Button type="submit" disabled={install.isPending}>{install.isPending ? "生成中…" : "生成安装命令"}</Button></DialogFooter>
           </form>
         </> : <>
-          <DialogHeader><DialogTitle>在「{command.node_id}」上安装 Agent</DialogTitle><DialogDescription>默认只显示一行摘要；复制后到 Linux 节点终端执行。</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>在「{command.node_id}」上安装 Agent</DialogTitle><DialogDescription>复制后到那台 Linux 机器的终端里执行。</DialogDescription></DialogHeader>
           {formError ? <p role="alert" className="form-error">{formError}</p> : null}
           <div className="space-y-3">
             <div className="flex flex-col gap-3 rounded-xl border bg-muted/20 p-3 sm:flex-row sm:items-center">
@@ -62,7 +62,7 @@ export function InstallCommandDialog({ open, onOpenChange }: { open: boolean; on
 
             <details className="advanced-panel"><summary><span className="flex items-center gap-2"><ChevronDown className="size-4" aria-hidden />展开完整命令与说明</span><span className="text-body-sm text-muted-foreground">高级</span></summary><div className="mt-4 space-y-3"><pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-muted/40 p-3 font-mono text-body-sm"><code>{command.command}</code></pre><div className="flex flex-wrap gap-2"><CopyButton text={command.command} label="复制完整命令" /><CopyButton text={command.bundle_base64} label="只复制一次性接入码" variant="ghost" /></div><div className="rounded-lg border p-3 text-body-sm text-muted-foreground"><p className="font-medium text-foreground">执行平台与前置条件</p><p className="mt-1">{command.prerequisite ?? "在与发行包架构匹配的 Linux 主机上，以具备 sudo 权限的账号执行。"}</p></div></div></details>
 
-            <div className="flex flex-col gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm text-muted-foreground sm:flex-row sm:items-start"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden /><p>命令包含一次性接入凭据，请勿公开分享。运行后 Agent 会验证 Controller 身份与发行签名；过期命令必须重新生成。</p></div>
+            <div className="flex flex-col gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm text-muted-foreground sm:flex-row sm:items-start"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden /><p>命令里带一次性凭据，不要公开分享。执行时会校验服务端身份和安装包签名；过期后需要重新生成。</p></div>
             <div aria-live="polite" className={expired ? "flex items-center gap-2 text-body-sm font-medium text-danger-ink" : "flex items-center gap-2 text-body tabular-nums text-muted-foreground"}><Timer className="size-4" aria-hidden />{expired ? "安装命令已过期，请重新生成" : `剩余 ${formatCountdown(secondsLeft)}`}</div>
           </div>
           <DialogFooter><Button type="button" variant="outline" onClick={() => onOpenChange(false)}>完成</Button></DialogFooter>

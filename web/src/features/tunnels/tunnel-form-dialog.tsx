@@ -135,7 +135,7 @@ export function LineFormDialog({ open, onOpenChange, line, nodes, tenants, conne
           <form onSubmit={form.handleSubmit(submit)} className="mt-5 flex flex-1 flex-col gap-5" noValidate>
             {serverError ? <p role="alert" className="form-error">{serverError}</p> : null}
             {line && !canEdit ? <div className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertTriangle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden />{blockedReasonText(line)}</div> : null}
-            {topologyLocked && canEdit ? <div className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertTriangle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden /><span>这条线路当前承载 {line?.forwards_count ?? 0} 条转发。名称、客户端访问地址、准入和租户授权仍可修改；节点、接收地址和端口池保持锁定。{line ? ` ${blockedReasonText(line)}` : ""}</span></div> : null}
+            {topologyLocked && canEdit ? <div className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertTriangle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden /><span>这条线路当前承载 {line?.forwards_count ?? 0} 条转发。名称、访问地址、是否接收新转发和租户授权都还能改；机器、监听地址和端口范围已锁定。{line ? ` ${blockedReasonText(line)}` : ""}</span></div> : null}
 
             <section className="form-section">
               <div><h3 className="section-title">基础信息</h3><p className="section-description">这些内容会直接影响用户如何识别和使用线路。</p></div>
@@ -151,7 +151,7 @@ export function LineFormDialog({ open, onOpenChange, line, nodes, tenants, conne
             </section>
 
             <details className="advanced-panel">
-              <summary><span className="flex items-center gap-2"><SlidersHorizontal className="size-4" aria-hidden />高级拓扑与端口池</span><span className="technical-value text-body-sm">{type === "relay" ? "中转" : "直连"} · {form.watch("port_start")}–{form.watch("port_end")}</span></summary>
+              <summary><span className="flex items-center gap-2"><SlidersHorizontal className="size-4" aria-hidden />高级设置</span><span className="technical-value text-body-sm">{type === "relay" ? "中转" : "直连"} · {form.watch("port_start")}–{form.watch("port_end")}</span></summary>
               <div className="mt-4 space-y-4">
                 <FormField control={form.control} name="type" render={({ field }) => <FormItem><FormLabel>线路类型</FormLabel><Select value={field.value} onValueChange={field.onChange} disabled={!canEdit || pending || isEdit}><FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl><SelectContent><SelectItem value="direct">直连（节点直接连接目标）</SelectItem><SelectItem value="relay">中转（经另一台节点出口）</SelectItem></SelectContent></Select><FormDescription>线路类型创建后固定；绝大多数场景使用直连。</FormDescription><FormMessage /></FormItem>} />
                 {type === "relay" ? <FormField control={form.control} name="exit_node_id" render={({ field }) => <FormItem><FormLabel>出口节点</FormLabel><Select value={field.value} onValueChange={field.onChange} disabled={!canEdit || pending || topologyLocked}><FormControl><SelectTrigger><SelectValue placeholder="选择出口节点" /></SelectTrigger></FormControl><SelectContent>{selectableNodes.filter((node) => node.id !== ingressID).map((node) => <SelectItem key={node.id} value={node.id}>{node.id}</SelectItem>)}</SelectContent></Select><FormDescription>{connectionReady ? "两台节点之间需要已配置节点连接。" : <span className="text-warn-ink">尚未发现两台节点之间的连接，请先到 <Link className="underline" to="/nodes">节点页</Link> 建立。</span>}</FormDescription><FormMessage /></FormItem>} /> : null}

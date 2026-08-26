@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,8 +60,8 @@ export function SettingsPage() {
   });
 
   return (
-    <div>
-      <PageHeader title="系统设置" description="这里只管理平台级状态与数据备份；业务对象的设置保留在各自模块中。" />
+    <PageBody>
+      <PageHeader title="系统设置" description="这里只管平台整体状态和数据备份。节点、线路、转发和租户各自的设置在它们自己的页面里。" />
 
       {status.isPending ? (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -75,7 +76,7 @@ export function SettingsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4 text-primary" aria-hidden />平台状态</CardTitle>
-                <CardDescription>Controller、节点兼容性和安装发布准备情况。</CardDescription>
+                <CardDescription>服务端版本、节点兼容性，以及能否生成安装命令。</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <dl className="grid gap-3 text-body sm:grid-cols-2">
@@ -101,7 +102,7 @@ export function SettingsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2"><Database className="size-4 text-primary" aria-hidden />数据备份</CardTitle>
-                <CardDescription>备份 Controller 的唯一事实来源；不会把节点上的临时运行状态当作配置。</CardDescription>
+                <CardDescription>备份服务端保存的全部配置。节点上的临时运行状态不属于配置，不会被备进去。</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/15 p-3">
@@ -119,7 +120,7 @@ export function SettingsPage() {
                   <Button variant="outline" onClick={() => download.mutate()} disabled={download.isPending || !status.data.last_backup_at || !status.data.backup_configured} title={!status.data.last_backup_at ? "还没有可下载的备份" : undefined}><Download aria-hidden />{download.isPending ? "正在下载…" : "下载最近备份"}</Button>
                 </div>
                 <p className="mt-3 text-body-sm text-muted-foreground">
-                  {status.data.backup_configured ? "备份包含配置、账号和身份密钥。恢复前需停止 L4Way Controller。" : "请在 Controller 启动参数中配置 management-backup-directory 后再使用备份功能。"}
+                  {status.data.backup_configured ? "备份里含配置、账号和身份密钥。恢复之前需要先停掉 L4Way Controller。" : "请在 Controller 启动参数中配置 management-backup-directory 后再使用备份功能。"}
                 </p>
               </CardContent>
             </Card>
@@ -128,7 +129,7 @@ export function SettingsPage() {
           <section className="surface-section p-4 sm:p-5" aria-labelledby="configuration-location-title">
             <div className="flex items-start gap-3">
               <div className="rounded-lg bg-primary/10 p-2 text-primary"><Network className="size-4" aria-hidden /></div>
-              <div><h2 id="configuration-location-title" className="section-title">想改的配置在哪里？</h2><p className="section-description">节点、线路、转发和租户各自拥有清楚的生命周期，不在系统设置中重复一份。</p></div>
+              <div><h2 id="configuration-location-title" className="section-title">想改的配置在哪里？</h2><p className="section-description">每类设置都在它自己的页面里，这里不重复放一份。</p></div>
             </div>
             <div className="mt-4 grid gap-2 md:grid-cols-2">
               {configurationLinks.map((item) => (
@@ -142,6 +143,6 @@ export function SettingsPage() {
           </section>
         </div>
       )}
-    </div>
+    </PageBody>
   );
 }

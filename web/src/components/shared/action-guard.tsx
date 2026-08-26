@@ -32,7 +32,7 @@ export function actionState(
   }
   if (!action) return { allowed: true, reason: null };
   if (!resource) {
-    return { allowed: false, reason: options?.loadingReason ?? "正在读取权威状态…" };
+    return { allowed: false, reason: options?.loadingReason ?? "正在读取状态…" };
   }
   if (hasAllowedAction(resource, action)) return { allowed: true, reason: null };
   return { allowed: false, reason: blockedReasonText(resource) };

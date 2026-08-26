@@ -55,7 +55,7 @@ export function TenantDetailSheet({
           <section>
             <h3 className="mb-2 text-body-sm font-medium text-foreground">权限与限额</h3>
             <p className="text-body-sm text-muted-foreground">
-              线路决定客户端访问地址和可用端口范围；这里管理账号状态、协议、流量、带宽和目标地址限制。
+              访问地址和端口范围由线路决定。这里管账号状态、协议、流量、带宽和目标地址限制。
             </p>
           </section>
 

@@ -78,6 +78,6 @@ describe("节点协议拦截", () => {
 
 	  expect(screen.getByRole("button", { name: "在线升级 Agent" })).toBeEnabled();
 	  expect(screen.getByRole("button", { name: "卸载 Agent" })).toBeDisabled();
-	  expect(screen.getAllByText(/节点仍承载转发/).length).toBeGreaterThan(0);
+	  expect(screen.getAllByText(/还有转发在跑/).length).toBeGreaterThan(0);
   });
 });

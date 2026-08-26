@@ -141,7 +141,7 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>账号</CardTitle>
-              <CardDescription>账号状态立即写入 Controller；关联转发的变化仍需等待节点同步。</CardDescription>
+              <CardDescription>账号状态立即生效；受影响的转发还要等机器同步。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between gap-4">

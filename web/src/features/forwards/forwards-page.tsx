@@ -72,7 +72,7 @@ function ForwardUsageSheet({
       <SheetContent className="overflow-y-auto sm:max-w-lg">
         <SheetHeader>
           <SheetTitle>转发详情与流量</SheetTitle>
-          <SheetDescription>访问入口、限制和双向流量都来自当前业务对象。</SheetDescription>
+          <SheetDescription>这条转发的访问地址、限制和双向流量。</SheetDescription>
         </SheetHeader>
 
         {forward ? (
@@ -88,7 +88,6 @@ function ForwardUsageSheet({
                 <DescriptionItem term="限速">{forward.rate_limit ? `${Math.round(forward.rate_limit / 1_000_000)} Mbps` : "不限"}</DescriptionItem>
                 <DescriptionItem term="累计上限">{forward.traffic_quota_bytes ? formatBytes(forward.traffic_quota_bytes) : "不限"}</DescriptionItem>
                 <DescriptionItem term="到期时间">{forward.expires_at ? formatDateTime(forward.expires_at) : "长期有效"}</DescriptionItem>
-                {isOwner ? <DescriptionItem term="资源版本" mono>{forward.resource_version}</DescriptionItem> : null}
               </DescriptionList>
             </section>
 
@@ -250,7 +249,7 @@ export function ForwardsPage() {
         title={isOwner ? "转发" : "我的转发"}
         description={
           isOwner
-            ? "业务规则只包含线路、入口端口、协议与目标；节点拓扑由线路管理。"
+            ? "一条转发只需要线路、入口端口、协议和目标地址。走哪台机器由线路决定。"
             : "复制客户端访问地址，或创建和管理自己的业务转发。"
         }
         actions={createButton}
@@ -268,7 +267,7 @@ export function ForwardsPage() {
             </Button>
           }
         >
-          转发退出活动列表后，清理进度、失败原因、升级要求和残留风险会保留在操作记录中。
+          转发从列表移除后，清理进度和失败原因会留在操作记录里，随时可以查。
         </Callout>
       ) : null}
 
@@ -415,8 +414,8 @@ export function ForwardsPage() {
         title={changingState?.lifecycle === "active" ? "暂停这条转发？" : "恢复这条转发？"}
         description={
           changingState?.lifecycle === "active"
-            ? "请求提交后会停止新连接；是否应用完成以配置确认状态为准。"
-            : "请求提交后会重新允许新连接；页面会等待配置确认，不会把 API 成功当作已生效。"
+            ? "提交后不再接受新连接。是否已经生效，以状态显示为准。"
+            : "提交后重新接受新连接。页面会等机器确认，不会提交成功就当作已生效。"
         }
         confirmLabel={changingState?.lifecycle === "active" ? "提交暂停请求" : "提交恢复请求"}
         destructive={false}

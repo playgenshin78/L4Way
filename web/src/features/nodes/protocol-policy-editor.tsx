@@ -1,6 +1,7 @@
-import { AlertTriangle, CheckCircle2, Save } from "lucide-react";
+import { AlertTriangle, LoaderCircle, Save } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Callout } from "@/components/shared/callout";
 import { blockedReasonText, hasAllowedAction } from "@/components/shared/resource-state";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,14 +11,30 @@ import type { L4WayNode, NodeProtocolBlocks } from "@/lib/api/types";
 import { useUpdateNodeProtocolBlocks } from "./hooks";
 
 const options: Array<{ key: keyof NodeProtocolBlocks; label: string; description: string }> = [
-  { key: "http", label: "HTTP", description: "明文 HTTP 请求" },
-  { key: "https", label: "HTTPS", description: "CONNECT 与常见 HTTPS 标识" },
-  { key: "socks", label: "SOCKS", description: "SOCKS4 / SOCKS5 握手" },
-  { key: "tls", label: "全部 TLS", description: "所有 TLS 握手，范围包含 HTTPS" },
+  { key: "http", label: "HTTP", description: "没有加密的网页请求" },
+  { key: "https", label: "HTTPS", description: "加密的网页请求" },
+  { key: "socks", label: "SOCKS", description: "SOCKS4 与 SOCKS5 代理" },
+  { key: "tls", label: "全部 TLS", description: "所有加密握手，范围比 HTTPS 更大" },
 ];
 
 function samePolicy(first: NodeProtocolBlocks, second: NodeProtocolBlocks) {
   return options.every((option) => first[option.key] === second[option.key]);
+}
+
+/** 每一项自己的状态，而不是整张卡片顶上挂一个总标记 */
+type RowState = "live" | "unsaved" | "applying";
+
+function ItemStatus({ state }: { state: RowState }) {
+  if (state === "unsaved") return <Badge variant="warning">未保存</Badge>;
+  if (state === "applying") {
+    return (
+      <Badge variant="info">
+        <LoaderCircle className="size-3 animate-spin" aria-hidden />
+        正在生效
+      </Badge>
+    );
+  }
+  return <span className="text-body-sm text-muted-foreground">已生效</span>;
 }
 
 export function ProtocolPolicyEditor({ node }: { node: L4WayNode }) {
@@ -53,29 +70,95 @@ export function ProtocolPolicyEditor({ node }: { node: L4WayNode }) {
     if (!dirty || !canEdit) return;
     setError(null);
     try {
-      // Keep the version captured when this draft started. Polling may deliver a
-      // newer node object while the user is editing; using that newer version
-      // would silently overwrite the concurrent server-side change.
+      // 保留草稿开始时的版本号。后台刷新可能带回更新的节点数据，
+      // 若改用那个新版本保存，会把别人刚做的改动悄悄覆盖掉。
       const result = await update.mutateAsync({ nodeId: node.id, input: { resource_version: sourceVersion, protocol_blocks: draft } });
       setSource({ ...result.desired });
       setDraft({ ...result.desired });
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "策略提交失败，请稍后重试");
+      setError(cause instanceof ApiError ? cause.message : "保存失败，请稍后重试");
     }
   }
 
+  function rowState(key: keyof NodeProtocolBlocks): RowState {
+    const applied = node.applied_protocol_blocks?.[key] ?? false;
+    if (draft[key] !== source[key]) return "unsaved";
+    if (source[key] !== applied) return "applying";
+    return "live";
+  }
+
   return (
-    <section className="space-y-3" aria-labelledby="protocol-policy-title">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 id="protocol-policy-title" className="section-title">协议拦截策略</h3><p className="section-description">多个开关只修改本地草稿；点击一次保存后，完整策略原子提交。随机加密数据不会仅因端口或高熵特征被拦截。</p></div><Badge variant={node.protocol_blocks_sync === "in_sync" ? "success" : node.protocol_blocks_sync === "error" ? "destructive" : "warning"}>{node.protocol_blocks_sync === "in_sync" ? "节点已确认" : node.protocol_blocks_sync === "error" ? "应用失败" : "等待节点确认"}</Badge></div>
-      {error ? <p role="alert" className="form-error">{error}</p> : null}
-      {node.operation_status === "upgrade_required" ? <p className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-surface p-3 text-body-sm"><AlertTriangle className="mt-1 size-4 shrink-0 text-danger-ink" aria-hidden />Agent 版本不兼容，请先完成在线升级再修改策略。</p> : null}
-      {node.node_status === "offline" && canEdit ? <p className="rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm">节点当前离线。策略可以保存，并会在 Agent 重新连接后自动应用。</p> : null}
-      {serverChangedWhileDirty ? <p className="rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm">轮询发现服务端配置已经变化；你尚未保存的本地选择已保留。直接保存会由 resource_version 拒绝覆盖，请先取消本地修改并基于最新配置重新编辑。</p> : null}
-      <div className="divide-y rounded-xl border">{options.map((option) => {
-        const applied = node.applied_protocol_blocks?.[option.key] ?? false;
-        return <div key={option.key} className="flex min-h-16 items-center justify-between gap-4 px-3 py-3"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-body-sm font-medium">{option.label}</span>{draft[option.key] !== applied ? <Badge variant="warning">待应用</Badge> : <span className="flex items-center gap-1 text-body-sm text-muted-foreground"><CheckCircle2 className="size-3 text-ok-ink" aria-hidden />已应用一致</span>}</div><p className="mt-1 text-body-sm text-muted-foreground">{option.description}</p></div><Switch checked={draft[option.key]} disabled={!canEdit} aria-label={`拦截 ${option.label}`} onCheckedChange={(checked) => setDraft((current) => ({ ...current, [option.key]: checked }))} /></div>;
-      })}</div>
-      <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-body-sm text-muted-foreground">{dirty ? "有未保存修改；轮询不会覆盖草稿。" : canEdit ? "当前没有未保存修改。" : blockedReasonText(node)}</p><div className="flex gap-2">{dirty ? <Button variant="outline" size="sm" onClick={() => setDraft({ ...source })} disabled={update.isPending}>取消修改</Button> : null}<Button size="sm" onClick={save} disabled={!dirty || !canEdit || update.isPending}><Save aria-hidden />{update.isPending ? "提交中…" : "保存策略"}</Button></div></div>
+    <section className="flex flex-col gap-field" aria-labelledby="protocol-policy-title">
+      <div>
+        <h3 id="protocol-policy-title" className="section-title">
+          协议拦截策略
+        </h3>
+        <p className="section-description">
+          打开后，经过这台机器的转发流量里，符合该协议特征的连接会被断开。判断依据是连接开头的握手内容，
+          不是端口号——所以随机加密数据不会仅因端口或高熵特征被拦截。
+        </p>
+      </div>
+
+      {error ? (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      ) : null}
+
+      {node.operation_status === "upgrade_required" ? (
+        <Callout tone="danger" icon={AlertTriangle}>
+          这台机器上的程序版本太旧，不支持这项设置。请先完成升级再修改。
+        </Callout>
+      ) : null}
+
+      {node.node_status === "offline" && canEdit ? (
+        <Callout tone="warn">这台机器当前离线。改动可以保存，等它重新连上后会自动生效。</Callout>
+      ) : null}
+
+      {serverChangedWhileDirty ? (
+        <Callout tone="warn">
+          这项设置在别处刚被改过，服务端配置已经变化。你未保存的选择仍然保留着，但直接保存会被拒绝，
+          以免覆盖掉别人的改动——请先撤销修改看到最新设置，再改一次。
+        </Callout>
+      ) : null}
+
+      <div className="divide-y overflow-hidden rounded-xl border">
+        {options.map((option) => (
+          <div key={option.key} className="flex min-h-16 items-center justify-between gap-4 px-3 py-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-body font-medium">{option.label}</span>
+                {/* 状态标在每一项自己身上：哪一项没保存、哪一项还在生效，一眼可辨 */}
+                <ItemStatus state={rowState(option.key)} />
+              </div>
+              <p className="mt-1 text-body-sm text-muted-foreground">{option.description}</p>
+            </div>
+            <Switch
+              checked={draft[option.key]}
+              disabled={!canEdit}
+              aria-label={`拦截 ${option.label}`}
+              onCheckedChange={(checked) => setDraft((current) => ({ ...current, [option.key]: checked }))}
+            />
+          </div>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-body-sm text-muted-foreground">
+          {dirty ? "有未保存修改" : canEdit ? "所有改动都已保存" : blockedReasonText(node)}
+        </p>
+        <div className="flex gap-2">
+          {dirty ? (
+            <Button variant="outline" size="sm" onClick={() => setDraft({ ...source })} disabled={update.isPending}>
+              撤销修改
+            </Button>
+          ) : null}
+          <Button size="sm" onClick={save} disabled={!dirty || !canEdit || update.isPending}>
+            <Save aria-hidden />
+            {update.isPending ? "保存中…" : "保存策略"}
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

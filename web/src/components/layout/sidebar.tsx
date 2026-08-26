@@ -59,23 +59,27 @@ export function SidebarNav({ account, onNavigate }: { account: Account; onNaviga
 
 export function SidebarBrand() {
   return (
-    <div className="flex items-center gap-2.5 border-b px-5 py-4">
-      {/*
-       * 透明 PNG，直接落在侧边栏底色上，浅色深色都不用换图。
-       * 用 64px 的图渲染成 32px，保证高 DPI 屏不糊。
-       */}
-      <img
-        src="/logo-64.png"
-        width={32}
-        height={32}
-        alt=""
-        aria-hidden
-        className="size-8 shrink-0 select-none"
-        draggable={false}
-      />
-      <div className="min-w-0">
-        <p className="text-body font-semibold leading-tight">L4Way</p>
-        <p className="text-label normal-case leading-tight text-muted-foreground">四层转发控制台</p>
+    /*
+     * 高度必须和 Topbar 的 h-14 一致，否则侧边栏这条下边线
+     * 和顶栏那条下边线会错开（之前差了 9.75px）。
+     */
+    <div className="shrink-0 border-b">
+      <div className="flex h-14 items-center gap-2.5 px-5">
+        {/*
+         * 透明 PNG，浅色深色都不用换图。图已按视觉重心（而非包围盒）居中，
+         * 所以这里的 items-center 就是视觉居中。64px 的图渲染成 28px，高 DPI 屏不糊。
+         */}
+        <img
+          src="/logo-64.png"
+          width={28}
+          height={28}
+          alt=""
+          aria-hidden
+          className="size-7 shrink-0 select-none"
+          draggable={false}
+        />
+        {/* 只留字标。标语属于登录页，不该在每一页的角落里重复一遍 */}
+        <p className="truncate text-body font-semibold tracking-tight">L4Way</p>
       </div>
     </div>
   );

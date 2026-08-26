@@ -87,7 +87,7 @@ export function LinesPage() {
     <PageBody>
       <PageHeader
         title="线路"
-        description="线路是 Owner 提供的入口资源：客户端访问地址与节点接收地址相互独立，转发只需选择线路。"
+        description="线路由管理员提供，决定用户连哪个地址、以及机器在本地监听哪个地址。创建转发时只需要选一条线路。"
         actions={createButton}
       />
 

@@ -15,16 +15,16 @@ export const desiredLabels: Record<string, string> = {
   paused: "已暂停",
   draining: "平滑删除中",
   deleted: "已移出",
-  accepting_new_work: "接收新业务",
-  existing_work_only: "仅保留现有业务",
+  accepting_new_work: "接收新转发",
+  existing_work_only: "只保留现有转发",
   needs_configuration: "待配置",
-  needs_bind_address: "待选择绑定地址",
+  needs_bind_address: "待选监听地址",
   configured: "已配置",
   accepting_new_forwards: "允许新建转发",
   existing_forwards_only: "仅保留现有转发",
-  admission_blocked: "准入受阻",
+  admission_blocked: "暂停接收新转发",
   operational: "运行中",
-  revision_active: "目标版本已发布",
+  revision_active: "新配置已发布",
   rolled_back: "已回滚",
   revoked: "身份已吊销",
 };
@@ -50,15 +50,15 @@ export const nodeLabels: Record<string, string> = {
 };
 
 export const reachabilityLabels: Record<string, string> = {
-  reachable: "业务可达",
-  unreachable: "业务不可达",
-  unknown: "可达性未检测",
+  reachable: "目标可达",
+  unreachable: "目标连不上",
+  unknown: "尚未检测",
   not_applicable: "不适用",
 };
 
 export const operationLabels: Record<string, string> = {
   ready: "无后台任务",
-  syncing: "配置下发中",
+  syncing: "配置同步中",
   cleaning: "后台清理中",
   draining: "等待连接排空",
   completed: "任务已完成",
@@ -69,31 +69,31 @@ export const operationLabels: Record<string, string> = {
 };
 
 const reasonLabels: Record<string, string> = {
-  agent_upgrade_required: "节点 Agent 版本过旧，请先升级后再继续。",
-  cleanup_failed: "后台清理失败，请打开操作记录查看涉及节点和错误。",
-  config_syncing: "上一项配置仍在同步，请等待节点确认后重试。",
-  eligible_ingress_node_required: "还没有可用于创建线路的入口节点。",
-  forward_cleanup_pending: "该节点仍有转发清理任务未完成。",
-  forward_deleting: "转发正在删除，不能执行其他修改。",
-  line_cleanup_pending: "线路仍有后台清理任务，完成后才能删除或修改拓扑。",
-  line_has_forwards: "该线路仍承载转发，请先处理关联转发。",
-  line_node_not_accepting_new_work: "线路所需节点当前不接收新业务。",
-  line_node_offline: "线路所需节点离线，暂时不能创建新转发。",
-  line_not_accepting_new_forwards: "线路已停止接收新转发。",
-  line_required: "请先创建或分配一条线路。",
-  line_unavailable: "转发所属线路当前不可用。",
-  node_bind_address_required: "请从 Agent 观测地址中选择至少一个节点接收地址。",
-  node_has_forwards: "节点仍承载转发，不能执行这项危险操作。",
-  node_has_lines: "节点仍被线路引用，请先迁移或删除相关线路。",
-  node_not_synced: "节点尚未确认最新配置。",
-  node_offline: "节点离线；允许保存的配置会在重连后应用。",
-  node_required: "请先接入一台 Linux 节点。",
-  placement_unavailable: "当前没有满足条件的转发节点。",
-  port_pool_exhausted: "线路端口池已用尽。",
-  required_node_unavailable: "所需节点不可用。",
-  residual_rules_may_remain: "清理已被放弃，离线节点上可能仍有规则残留。",
-  state_projection_unavailable: "Controller 暂时无法读取权威状态，请刷新重试。",
-  usable_line_required: "当前没有可创建转发的线路。",
+  agent_upgrade_required: "这台机器上的 Agent 版本过旧，请先升级再继续。",
+  cleanup_failed: "清理失败了。打开操作记录可以看到是哪台机器、错在哪里。",
+  config_syncing: "上一次改动还在同步，等机器确认后再试。",
+  eligible_ingress_node_required: "还没有可以用来建线路的机器。",
+  forward_cleanup_pending: "这台机器还有转发没清理完。",
+  forward_deleting: "这条转发正在删除，暂时不能做其他修改。",
+  line_cleanup_pending: "这条线路还有清理任务没完成，完成后才能删除或改动。",
+  line_has_forwards: "这条线路上还有转发在用，请先处理它们。",
+  line_node_not_accepting_new_work: "这条线路要用的机器暂时不接收新转发。",
+  line_node_offline: "这条线路要用的机器离线了，暂时不能新建转发。",
+  line_not_accepting_new_forwards: "这条线路已经不再接收新转发。",
+  line_required: "请先创建一条线路，或让管理员分配一条给你。",
+  line_unavailable: "这条转发用的线路当前不可用。",
+  node_bind_address_required: "请至少选一个这台机器要监听的地址。",
+  node_has_forwards: "这台机器上还有转发在跑，不能执行这项危险操作。",
+  node_has_lines: "还有线路在用这台机器，请先改动或删除那些线路。",
+  node_not_synced: "这台机器还没确认最新配置。",
+  node_offline: "机器离线；保存的配置会在它重新连上后生效。",
+  node_required: "请先接入一台 Linux 机器。",
+  placement_unavailable: "当前没有可用的机器来承载这条转发。",
+  port_pool_exhausted: "这条线路的端口已经用完了。",
+  required_node_unavailable: "需要的那台机器当前不可用。",
+  residual_rules_may_remain: "清理已放弃，那台离线机器上可能还留着旧的转发规则。",
+  state_projection_unavailable: "暂时读不到最新状态，请刷新后重试。",
+  usable_line_required: "当前没有可以用来建转发的线路。",
 };
 
 function humanize(value: string) {
@@ -127,7 +127,7 @@ export function hasAllowedAction(resource: Pick<ResourceState, "allowed_actions"
 
 export function blockedReasonText(resource: Pick<ResourceState, "blocked_reasons"> | null | undefined) {
   const reasons = resource?.blocked_reasons ?? [];
-  if (!reasons.length) return "后端当前不允许执行此操作。";
+  if (!reasons.length) return "当前不能执行这项操作。";
   return `${reasons.map((reason) => (reasonLabels[reason] ?? humanize(reason)).replace(/[。；]+$/, "")).join("；")}。`;
 }
 
@@ -204,7 +204,7 @@ function collectDeviations(state: ResourceState, showNodeStatus: boolean, desire
    * 但不做"最多显示 N 个"的截断——真正独立的组合确实存在，
    * 例如 同步中 + 节点离线 + 需要升级 Agent 是三个不同的问题，砍掉任何一个都是隐瞒。
    */
-  // desiredLabel 一并计入去重：吊销时目标状态本身就是「身份已吊销」
+  // desiredLabel 一并计入去重：吊销时设定状态本身就是「身份已吊销」
   const seen = new Set<string>([desiredLabel]);
   return deviating.filter((axis) => {
     if (seen.has(axis.label)) return false;
@@ -233,10 +233,18 @@ export function StatusSummary({
   const desiredTone = toneFor(state.desired_status);
   const deviations = collectDeviations(state, showNodeStatus, desiredLabel);
 
-  if (deviations.length === 0) {
+  const desiredIsDeviation = desiredTone !== "ok" && desiredTone !== "neutral";
+
+  /*
+   * 安静写法只适用于设定状态本身健康、且没有其他异常的情况。
+   * 不能只看 deviations 是否为空：身份被吊销时三个轴都是 revoked，
+   * 去重后 deviations 恰好为空，若此时仍走安静分支，
+   * 一个已吊销的节点会显示成绿点，把危险状态渲染成正常。
+   */
+  if (deviations.length === 0 && !desiredIsDeviation) {
     return (
       <span className={cn("inline-flex items-center gap-2 text-body-sm text-muted-foreground", className)} aria-label={`状态：${desiredLabel}`}>
-        <StatusDot tone={desiredTone === "neutral" ? "neutral" : "ok"} />
+        <StatusDot tone={desiredTone} />
         {desiredLabel}
       </span>
     );
@@ -244,11 +252,9 @@ export function StatusSummary({
 
   /*
    * 排列：最严重的那一个领头，用实心徽章承担全部颜色重量；
-   * 其余用描边 + 彩色圆点，信息一个不少，但不会变成三块同样刺眼的色块。
-   * 目标状态本身如果不是异常，就退回到前缀式的安静写法。
+   * 其余用描边 + 彩色圆点，信息一个不少，但不会变成几块同样刺眼的色块。
    */
   const [lead, ...rest] = deviations;
-  const desiredIsDeviation = desiredTone !== "ok" && desiredTone !== "neutral";
 
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)} aria-label="资源状态">
@@ -256,15 +262,18 @@ export function StatusSummary({
         <Badge variant={toneToVariant[desiredTone]}>{desiredLabel}</Badge>
       ) : (
         <span className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground">
-          <StatusDot tone={desiredTone === "neutral" ? "neutral" : "ok"} />
+          <StatusDot tone={desiredTone} />
           {desiredLabel}
         </span>
       )}
 
-      <Badge variant={toneToVariant[lead.tone]}>
-        {lead.icon}
-        {lead.label}
-      </Badge>
+      {/* deviations 可能为空（设定状态本身就是唯一的异常），这里必须容错 */}
+      {lead ? (
+        <Badge variant={toneToVariant[lead.tone]}>
+          {lead.icon}
+          {lead.label}
+        </Badge>
+      ) : null}
 
       {rest.map((axis) => (
         <Badge key={axis.key} variant="outline" className="text-muted-foreground">
@@ -279,16 +288,16 @@ export function StatusSummary({
 /** 详情视图里的完整五轴。列表行不要用这个。 */
 export function ResourceStatePanel({ state, className, showNodeStatus = true }: { state: ResourceState; className?: string; showNodeStatus?: boolean }) {
   const rows: Array<[string, string, Tone]> = [
-    ["目标状态", desiredLabels[state.desired_status] ?? humanize(state.desired_status), toneFor(state.desired_status)],
+    ["设定状态", desiredLabels[state.desired_status] ?? humanize(state.desired_status), toneFor(state.desired_status)],
     ["配置同步", syncLabels[state.sync_status] ?? humanize(state.sync_status), toneFor(state.sync_status)],
     ...(showNodeStatus
       ? ([["节点状态", nodeLabels[state.node_status] ?? humanize(state.node_status), toneFor(state.node_status)]] as Array<[string, string, Tone]>)
       : []),
-    ["业务可达性", reachabilityLabels[state.reachability] ?? humanize(state.reachability), toneFor(state.reachability)],
-    ["后台操作", operationLabels[state.operation_status] ?? humanize(state.operation_status), toneFor(state.operation_status)],
+    ["目标可达性", reachabilityLabels[state.reachability] ?? humanize(state.reachability), toneFor(state.reachability)],
+    ["后台任务", operationLabels[state.operation_status] ?? humanize(state.operation_status), toneFor(state.operation_status)],
   ];
   return (
-    <section className={cn("rounded-xl border bg-muted/50 p-card", className)} aria-label="权威状态">
+    <section className={cn("rounded-xl border bg-muted/50 p-card", className)} aria-label="当前状态">
       <div className="grid gap-x-6 gap-y-field sm:grid-cols-2">
         {rows.map(([label, value, tone]) => (
           <div key={label}>

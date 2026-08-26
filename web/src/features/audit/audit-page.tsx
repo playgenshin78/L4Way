@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -30,7 +31,7 @@ const actionLabels: Record<string, string> = {
   "auth.login": "登录",
   "auth.logout": "退出登录",
   "auth.password.change": "修改密码",
-  "auth.owner_password_recovery": "本机恢复 Owner 密码",
+  "auth.owner_password_recovery": "在服务器上重置管理员密码",
   "line.create": "创建线路",
   "line.update": "修改线路",
   "line.delete": "删除线路",
@@ -229,7 +230,7 @@ export function AuditPage() {
   const selectedDetailEntries = detail ? detailEntries(detail.detail) : [];
 
   return (
-    <div>
+    <PageBody>
       <PageHeader title="审计" description="记录登录和管理操作，便于追踪变更与排查问题" />
 
       <Card>
@@ -413,6 +414,6 @@ export function AuditPage() {
           ) : null}
         </SheetContent>
       </Sheet>
-    </div>
+    </PageBody>
   );
 }

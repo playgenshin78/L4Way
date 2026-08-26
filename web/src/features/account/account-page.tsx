@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -53,7 +54,7 @@ export function AccountPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <PageBody>
       <PageHeader title="账号" description="查看账号信息并修改自己的登录密码。" />
       <Card className="max-w-xl">
         <CardHeader>
@@ -110,6 +111,6 @@ export function AccountPage() {
           </form>
         </CardContent>
       </Card>
-    </div>
+    </PageBody>
   );
 }

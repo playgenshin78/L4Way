@@ -24,7 +24,7 @@ describe("一次性安装命令", () => {
     await user.click(screen.getByText("展开完整命令与说明"));
     expect(details).toHaveAttribute("open");
     expect(screen.getByText(/--release-signing-public-key/)).toBeInTheDocument();
-    expect(screen.getByText(/命令包含一次性接入凭据/)).toBeInTheDocument();
+    expect(screen.getByText(/命令里带一次性凭据/)).toBeInTheDocument();
     expect(screen.getByText(/剩余 (14:5\d|15:0[01])/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /复制完整命令/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /只复制一次性接入码/ })).toBeInTheDocument();

@@ -59,7 +59,7 @@ describe("ActionGuard", () => {
     await user.hover(wrapper);
 
     await waitFor(() => {
-      expect(screen.getByText(/线路所需节点离线/)).toBeInTheDocument();
+      expect(screen.getByText(/这条线路要用的机器离线了/)).toBeInTheDocument();
     });
   });
 
@@ -69,18 +69,18 @@ describe("ActionGuard", () => {
 
     await user.tab();
     await waitFor(() => {
-      expect(screen.getByText(/线路所需节点离线/)).toBeInTheDocument();
+      expect(screen.getByText(/这条线路要用的机器离线了/)).toBeInTheDocument();
     });
   });
 
-  it("权威状态尚未返回时按不可用处理，并说明正在读取", async () => {
+  it("状态尚未返回时按不可用处理，并说明正在读取", async () => {
     const user = userEvent.setup();
     const { container } = renderGuard(null);
 
     expect(screen.getByRole("button", { name: "新建转发" })).toBeDisabled();
     await user.hover(container.querySelector('span[tabindex="0"]')!);
     await waitFor(() => {
-      expect(screen.getByText(/正在读取权威状态/)).toBeInTheDocument();
+      expect(screen.getByText(/正在读取状态/)).toBeInTheDocument();
     });
   });
 

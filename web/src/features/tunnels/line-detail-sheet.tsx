@@ -44,7 +44,7 @@ export function LineDetailSheet({
             {line.name}
             <Badge variant="outline">{line.type === "relay" ? "中转" : "直连"}</Badge>
           </SheetTitle>
-          <SheetDescription>客户端访问地址与节点接收地址相互独立；转发只需要选择这条线路。</SheetDescription>
+          <SheetDescription>用户连接的地址和机器本地监听的地址是两回事。创建转发时选这条线路即可。</SheetDescription>
         </SheetHeader>
 
         <PageBody className="mt-section">
@@ -66,7 +66,6 @@ export function LineDetailSheet({
                 {line.port_start && line.port_end ? `${line.port_start}–${line.port_end}` : "未限定"}
               </DescriptionItem>
               <DescriptionItem term="线路编号" mono>{line.id}</DescriptionItem>
-              <DescriptionItem term="资源版本" mono>{line.resource_version}</DescriptionItem>
             </DescriptionList>
             {line.ports_used > line.forwards_count ? (
               <p className="mt-field text-body-sm text-muted-foreground">

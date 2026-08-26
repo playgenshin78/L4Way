@@ -21,7 +21,7 @@ import { useAbandonOperation, useOperations } from "./hooks";
 
 function operationName(operation: Operation) {
   if (operation.kind === "forward_cleanup") return operation.mode === "force" ? "立即删除清理" : "平滑删除清理";
-  return "配置下发";
+  return "配置同步";
 }
 
 function operationError(operation: Operation) {
@@ -76,7 +76,7 @@ function OperationDetail({
               <OperationIcon operation={operation} />
               {operationName(operation)}
             </SheetTitle>
-            <SheetDescription>后台任务不会因为关闭页面而停止。未完成任务会自动刷新。</SheetDescription>
+            <SheetDescription>关掉页面不会中断这些任务。没完成的会自动刷新进度。</SheetDescription>
           </SheetHeader>
 
           <PageBody className="mt-section">
@@ -134,7 +134,7 @@ function OperationDetail({
             {owner && cleanup && canAbandon ? (
               <Section title="放弃后台清理" headingLevel="h3" className="rounded-xl border border-danger-line p-card">
                 <p className="text-body-sm text-muted-foreground">
-                  仅在节点永久丢失且无法继续清理时使用。此操作不会删除离线机器上的残留规则。
+                  只有在机器彻底回不来、清理无法继续时才用。它不会删掉那台机器上剩下的规则。
                 </p>
                 <div>
                   <Button variant="destructive" onClick={() => setConfirmAbandon(true)}>
@@ -152,7 +152,7 @@ function OperationDetail({
         open={confirmAbandon}
         onOpenChange={setConfirmAbandon}
         title="确认放弃后台清理？"
-        description="离线节点上可能仍保留转发规则；节点以后恢复连接时，Controller 也不会再自动清理这些规则。请确认你愿意自行处理残留风险。"
+        description="那台离线机器上可能还留着转发规则。就算它以后重新连上，服务端也不会再自动清理。请确认你愿意自己处理。"
         confirmLabel="确认承担残留风险并放弃"
         loading={abandon.isPending}
         onConfirm={async () => {
@@ -198,7 +198,7 @@ export function OperationsPage() {
 
   return (
     <PageBody>
-      <PageHeader title="操作记录" description="查看配置下发与转发清理的真实进度；长期状态留在这里，不依赖短暂提示。" />
+      <PageHeader title="操作记录" description="配置同步和转发清理的实际进度都留在这里，不会像提示条那样一闪而过。" />
 
       {activeCount ? (
         <Callout tone="info" icon={CircleDashed} title={`${activeCount} 项后台任务仍在进行`}>
@@ -212,7 +212,7 @@ export function OperationsPage() {
         rowHeight="compact"
         empty={{
           icon: ListChecks,
-          title: "还没有后台操作",
+          title: "还没有后台任务",
           description: "配置同步和删除清理任务会在这里保留可追踪记录。",
         }}
       >

@@ -132,7 +132,7 @@ export function NodeConfigurationDialog({ node, open, onOpenChange }: { node: L4
           {!canConfigure ? <p className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertCircle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden />{blockedReasonText(node)}</p> : null}
 
           <section className="form-section">
-            <div className="flex items-center justify-between gap-4"><div><Label htmlFor="allow-new-work">接收新业务</Label><p className="mt-1 text-body-sm text-muted-foreground">关闭后保留现有业务，但新线路不会再选择这台节点。</p></div><Switch id="allow-new-work" checked={allowNewWork} onCheckedChange={setAllowNewWork} disabled={!canConfigure} /></div>
+            <div className="flex items-center justify-between gap-4"><div><Label htmlFor="allow-new-work">接收新转发</Label><p className="mt-1 text-body-sm text-muted-foreground">关闭后保留现有业务，但新线路不会再选择这台节点。</p></div><Switch id="allow-new-work" checked={allowNewWork} onCheckedChange={setAllowNewWork} disabled={!canConfigure} /></div>
           </section>
 
           <section className="form-section">

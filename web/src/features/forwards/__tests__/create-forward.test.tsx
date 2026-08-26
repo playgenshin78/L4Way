@@ -52,7 +52,7 @@ describe("创建转发表单", () => {
     await user.click(within(dialog).getByRole("button", { name: "创建转发" }));
 
     expect(await within(dialog).findByText("转发创建请求已提交")).toBeInTheDocument();
-    expect(within(dialog).getByText("业务对象已创建")).toBeInTheDocument();
+    expect(within(dialog).getByText("转发已创建")).toBeInTheDocument();
     expect(within(dialog).getByText("203.0.113.10:20000")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "复制" })).toBeInTheDocument();
   });
