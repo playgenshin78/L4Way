@@ -33,8 +33,8 @@ export function TenantDetailSheet({
 
         <div className="mt-5 space-y-5">
           <section>
-            <h3 className="mb-2 text-sm font-medium text-foreground">账号概况</h3>
-            <dl className="space-y-2 text-sm">
+            <h3 className="mb-2 text-body-sm font-medium text-foreground">账号概况</h3>
+            <dl className="space-y-2 text-body">
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">转发数量</dt>
                 <dd className="tabular-nums">{tenant.forwards_count}</dd>
@@ -53,8 +53,8 @@ export function TenantDetailSheet({
           <Separator />
 
           <section>
-            <h3 className="mb-2 text-sm font-medium text-foreground">权限与限额</h3>
-            <p className="text-sm leading-6 text-muted-foreground">
+            <h3 className="mb-2 text-body-sm font-medium text-foreground">权限与限额</h3>
+            <p className="text-body-sm text-muted-foreground">
               线路决定客户端访问地址和可用端口范围；这里管理账号状态、协议、流量、带宽和目标地址限制。
             </p>
           </section>
@@ -66,7 +66,7 @@ export function TenantDetailSheet({
               <Settings2 aria-hidden />
               管理租户设置
             </Button>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            <p className="mt-2 text-body-sm text-muted-foreground">
               可用线路请在“线路”中分配，账号权限和密码在完整设置页中管理。
             </p>
           </section>

@@ -2,6 +2,8 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { createBrowserRouter, Navigate } from "react-router";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PageBody } from "@/components/shared/layout";
+import { Skeleton } from "@/components/ui/skeleton";
 import { RequireAuth, RequireOwner } from "@/features/auth/guards";
 import { LoginPage } from "@/features/auth/login-page";
 import { useMe } from "@/features/auth/hooks";
@@ -18,14 +20,27 @@ const TenantsPage = lazy(async () => ({ default: (await import("@/features/tenan
 const LinesPage = lazy(async () => ({ default: (await import("@/features/tunnels/tunnels-page")).LinesPage }));
 const UsagePage = lazy(async () => ({ default: (await import("@/features/usage/usage-page")).UsagePage }));
 
+/**
+ * 页面级骨架：形状贴近真实页面（标题 + 一行指标 + 一张表），
+ * 而不是把整页塌成一行「正在加载…」再弹回去。
+ */
 function DeferredPage({ children }: { children: ReactNode }) {
   return (
     <Suspense
-      fallback={(
-        <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground" role="status" aria-live="polite">
-          正在加载页面…
-        </div>
-      )}
+      fallback={
+        <PageBody aria-busy="true" aria-live="polite" aria-label="正在加载页面">
+          <div className="flex flex-col gap-1.5">
+            <Skeleton className="h-8 w-40" />
+            <Skeleton className="h-5 w-full max-w-[34rem]" />
+          </div>
+          <div className="grid grid-cols-1 gap-field sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Skeleton key={index} className="h-[8.5rem]" />
+            ))}
+          </div>
+          <Skeleton className="h-80 w-full" />
+        </PageBody>
+      }
     >
       {children}
     </Suspense>

@@ -46,7 +46,7 @@ export function CopyButton({
 
   return (
     <Button type="button" size={size} variant={variant} className={className} onClick={copy} aria-live="polite">
-      {copied ? <Check aria-hidden className="text-success" /> : <Copy aria-hidden />}
+      {copied ? <Check aria-hidden className="text-ok-ink" /> : <Copy aria-hidden />}
       {copied ? "已复制" : label}
     </Button>
   );

@@ -76,7 +76,7 @@ export function ResetTenantPasswordDialog({
         </DialogHeader>
         <Form {...form}>
           <form className="space-y-4" onSubmit={form.handleSubmit(submit)} noValidate>
-            {serverError ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{serverError}</p> : null}
+            {serverError ? <p role="alert" className="rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">{serverError}</p> : null}
             <FormField
               control={form.control}
               name="password"

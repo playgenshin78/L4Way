@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { CheckCircle2, Network, ShieldCheck, Waypoints } from "lucide-react";
+import { CheckCircle2, Network, ShieldCheck } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { useLocation, useNavigate } from "react-router";
@@ -51,30 +51,40 @@ export function LoginPage() {
       <section className="mx-auto hidden w-full max-w-3xl flex-col justify-between rounded-2xl border bg-card/70 p-10 shadow-hairline backdrop-blur lg:flex" aria-label="L4Way 产品简介">
         <div>
           <div className="flex items-center gap-3">
-            <div className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-hairline"><Waypoints className="size-5" aria-hidden /></div>
-            <div><p className="text-lg font-semibold">L4Way</p><p className="text-sm text-muted-foreground">自托管四层转发平台</p></div>
+            <img src="/logo-64.png" width={40} height={40} alt="" aria-hidden className="size-10 shrink-0 select-none" draggable={false} />
+            <div><p className="text-heading text-[1.125rem]">L4Way</p><p className="text-body-sm text-muted-foreground">自托管四层转发平台</p></div>
           </div>
-          <div className="mt-20 max-w-xl">
-            <p className="text-sm font-medium text-primary">控制机器、入口资源与业务规则</p>
-            <h1 className="mt-3 text-4xl font-semibold leading-tight tracking-tight">清楚管理从节点到转发的每一步。</h1>
-            <p className="mt-5 max-w-lg text-base leading-7 text-muted-foreground">L4Way 将节点、线路与转发明确分层，让公网访问地址、节点本机绑定和后台同步状态保持可信。</p>
+          <div className="mt-14 max-w-xl">
+            {/* 大图放在标题上方：这里原本是一段纯空白，正好是 logo 唯一能真正“看清”的位置 */}
+            <img
+              src="/logo-256.png"
+              width={128}
+              height={128}
+              alt=""
+              aria-hidden
+              className="mb-6 size-32 select-none drop-shadow-sm"
+              draggable={false}
+            />
+            <p className="text-body-sm font-medium text-primary">控制机器、入口资源与业务规则</p>
+            <h1 className="mt-3 text-display text-[2.25rem]">清楚管理从节点到转发的每一步。</h1>
+            <p className="mt-5 max-w-lg text-body text-muted-foreground">L4Way 将节点、线路与转发明确分层，让公网访问地址、节点本机绑定和后台同步状态保持可信。</p>
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          {[{ icon: Network, label: "地址明确", detail: "访问与绑定分离" }, { icon: CheckCircle2, label: "状态可信", detail: "节点确认后完成" }, { icon: ShieldCheck, label: "自托管", detail: "配置由你掌控" }].map((item) => <div key={item.label} className="rounded-xl border bg-background/60 p-4"><item.icon className="size-4 text-primary" aria-hidden /><p className="mt-3 text-sm font-medium">{item.label}</p><p className="mt-1 text-xs text-muted-foreground">{item.detail}</p></div>)}
+          {[{ icon: Network, label: "地址明确", detail: "访问与绑定分离" }, { icon: CheckCircle2, label: "状态可信", detail: "节点确认后完成" }, { icon: ShieldCheck, label: "自托管", detail: "配置由你掌控" }].map((item) => <div key={item.label} className="rounded-xl border bg-background/60 p-4"><item.icon className="size-4 text-primary" aria-hidden /><p className="mt-3 text-body-sm font-medium">{item.label}</p><p className="mt-1 text-body-sm text-muted-foreground">{item.detail}</p></div>)}
         </div>
       </section>
 
       <section className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md items-center justify-center lg:min-h-0" aria-labelledby="login-title">
         <div className="w-full">
           <div className="mb-7 flex flex-col items-center text-center lg:items-start lg:text-left">
-            <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground lg:hidden"><Waypoints className="size-5" aria-hidden /></div>
-            <p className="text-sm font-medium text-primary">L4Way 控制台</p>
-            <h1 id="login-title" className="mt-1 text-2xl font-semibold tracking-tight">欢迎回来</h1>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">使用 Owner 或租户账号继续管理转发。</p>
+            <img src="/logo-64.png" width={56} height={56} alt="" aria-hidden className="mb-3 size-14 select-none lg:hidden" draggable={false} />
+            <p className="text-body-sm font-medium text-primary">L4Way 控制台</p>
+            <h1 id="login-title" className="mt-1 text-title text-[1.5rem]">欢迎回来</h1>
+            <p className="mt-2 text-body-sm text-muted-foreground">使用 Owner 或租户账号继续管理转发。</p>
           </div>
 
-          <Card className="shadow-lift">
+          <Card className="shadow-overlay">
             <CardHeader className="pb-4"><CardTitle>账号登录</CardTitle><CardDescription>凭据只会发送到当前 L4Way Controller。</CardDescription></CardHeader>
             <CardContent>
               <Form {...form}>
@@ -87,7 +97,7 @@ export function LoginPage() {
               </Form>
             </CardContent>
           </Card>
-          <p className="mt-4 text-center text-xs leading-5 text-muted-foreground lg:text-left">多次输错密码会触发临时登录保护。</p>
+          <p className="mt-4 text-center text-body-sm text-muted-foreground lg:text-left">多次输错密码会触发临时登录保护。</p>
         </div>
       </section>
     </main>

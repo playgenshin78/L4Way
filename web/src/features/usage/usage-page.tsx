@@ -42,16 +42,16 @@ function UsageChartTooltip({
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload;
   return (
-    <div className="min-w-40 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-lift">
-      <p className="text-xs text-muted-foreground">{formatTrendDate(label)}</p>
-      <div className="mt-1 flex items-center justify-between gap-4 text-sm">
+    <div className="min-w-40 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-overlay">
+      <p className="text-body-sm text-muted-foreground">{formatTrendDate(label)}</p>
+      <div className="mt-1 flex items-center justify-between gap-4 text-body">
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-primary" aria-hidden />
           合计
         </span>
         <span className="font-mono font-medium tabular-nums">{formatBytes(Number(point?.bytes ?? payload[0]?.value ?? 0))}</span>
       </div>
-      <div className="mt-2 space-y-1 border-t pt-2 text-xs text-muted-foreground">
+      <div className="mt-2 space-y-1 border-t pt-2 text-body-sm text-muted-foreground">
         <div className="flex justify-between gap-4"><span>客户端 → 目标</span><span className="font-mono tabular-nums">{formatBytes(Number(point?.upload_bytes ?? 0))}</span></div>
         <div className="flex justify-between gap-4"><span>目标 → 客户端</span><span className="font-mono tabular-nums">{formatBytes(Number(point?.download_bytes ?? 0))}</span></div>
       </div>
@@ -179,7 +179,7 @@ export function UsagePage() {
           <div className="grid gap-3 md:grid-cols-3">
             <Card>
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm">
+                <CardTitle className="text-body">
                   {accountScope
                     ? data.quota.mode === "monthly" ? "本月流量额度" : data.quota.mode === "lifetime" ? "累计流量额度" : "账号历史累计"
                     : "全平台历史累计"}
@@ -191,62 +191,62 @@ export function UsagePage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-semibold tabular-nums">{formatBytes(accountScope ? data.quota.used_bytes : data.history.used_bytes)}</div>
+                <div className="text-metric tabular-nums">{formatBytes(accountScope ? data.quota.used_bytes : data.history.used_bytes)}</div>
                 {accountScope && data.quota.quota_bytes ? (
                   <>
                     <Progress className="mt-3" value={quotaPercent} />
-                    <p className="mt-2 text-xs text-muted-foreground">
+                    <p className="mt-2 text-body-sm text-muted-foreground">
                       配额 {formatBytes(data.quota.quota_bytes)} · {quotaPercent.toFixed(1)}%
                     </p>
                   </>
                 ) : (
-                  <p className="mt-2 text-xs text-muted-foreground">不受 7 / 30 / 90 天切换影响</p>
+                  <p className="mt-2 text-body-sm text-muted-foreground">不受 7 / 30 / 90 天切换影响</p>
                 )}
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-3 text-xs">
+                <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-3 text-body-sm">
                   <div><p className="text-muted-foreground">客户端 → 目标</p><p className="mt-1 font-mono tabular-nums">{formatBytes(accountScope ? data.quota.upload_bytes : data.history.upload_bytes)}</p></div>
                   <div><p className="text-muted-foreground">目标 → 客户端</p><p className="mt-1 font-mono tabular-nums">{formatBytes(accountScope ? data.quota.download_bytes : data.history.download_bytes)}</p></div>
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">{accountScope ? "流量额度按两个方向之和计算。" : "历史累计按两个方向之和计算。"}</p>
+                <p className="mt-2 text-body-sm text-muted-foreground">{accountScope ? "流量额度按两个方向之和计算。" : "历史累计按两个方向之和计算。"}</p>
               </CardContent>
             </Card>
             {accountScope ? <>
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">带宽上限</CardTitle>
+                  <CardTitle className="text-body">带宽上限</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">
+                  <div className="text-metric tabular-nums">
                     {data.rate_limit_mbps === null ? "不限" : `${data.rate_limit_mbps} Mbps`}
                   </div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">账号可用的最高上下行带宽</p>
+                  <p className="mt-2 text-body-sm text-muted-foreground">账号可用的最高上下行带宽</p>
                 </CardContent>
               </Card>
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">账号到期</CardTitle>
+                  <CardTitle className="text-body">账号到期</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-semibold">{data.expires_at ? formatDate(data.expires_at) : "长期有效"}</div>
-                  <p className="mt-2 text-xs text-muted-foreground">到期后转发会自动暂停</p>
+                  <div className="text-metric">{data.expires_at ? formatDate(data.expires_at) : "长期有效"}</div>
+                  <p className="mt-2 text-body-sm text-muted-foreground">到期后转发会自动暂停</p>
                 </CardContent>
               </Card>
             </> : <>
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">所选周期用量</CardTitle>
+                  <CardTitle className="text-body">所选周期用量</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">{formatBytes(periodBytes)}</div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">最近 {days} 天的全平台流量</p>
+                  <div className="text-metric tabular-nums">{formatBytes(periodBytes)}</div>
+                  <p className="mt-2 text-body-sm text-muted-foreground">最近 {days} 天的全平台流量</p>
                 </CardContent>
               </Card>
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">日均用量</CardTitle>
+                  <CardTitle className="text-body">日均用量</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">{formatBytes(dailyAverage)}</div>
-                  <p className="mt-2 text-xs text-muted-foreground">按最近 {days} 天计算</p>
+                  <div className="text-metric tabular-nums">{formatBytes(dailyAverage)}</div>
+                  <p className="mt-2 text-body-sm text-muted-foreground">按最近 {days} 天计算</p>
                 </CardContent>
               </Card>
             </>}
@@ -260,7 +260,7 @@ export function UsagePage() {
                   最近 {days} 天内的每日网络用量；悬停图表可查看具体日期和流量。
                 </CardDescription>
               </div>
-              <dl className="grid shrink-0 grid-cols-3 gap-x-5 text-right text-xs">
+              <dl className="grid shrink-0 grid-cols-3 gap-x-5 text-right text-body-sm">
                 <div>
                   <dt className="text-muted-foreground">本周期</dt>
                   <dd className="mt-1 font-mono font-medium tabular-nums">{formatBytes(periodBytes)}</dd>
@@ -346,9 +346,9 @@ export function UsagePage() {
               </CardHeader>
               <TabsContent value={breakdown} className="mt-0">
                 {selectedForwardID && breakdown === "forward" ? (
-                  <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
+                  <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary-line bg-primary-soft px-3 py-2 text-body">
                     <span>
-                      正在查看转发 <span className="font-mono text-xs">{selectedForwardID}</span> 的统计
+                      正在查看转发 <span className="font-mono text-body-sm">{selectedForwardID}</span> 的统计
                     </span>
                     <Button variant="outline" size="sm" onClick={clearForwardFilter}>
                       查看全部转发
@@ -382,7 +382,7 @@ export function UsagePage() {
                             <TableRow key={`${breakdown}-${identifier || item.name}`}>
                               <TableCell data-label={meta.title} data-card-primary="true">
                                 <div className="break-words font-medium">{item.name}</div>
-                                {identifier ? <div className="break-all font-mono text-xs text-muted-foreground">{identifier}</div> : null}
+                                {identifier ? <div className="break-all font-mono text-body-sm text-muted-foreground">{identifier}</div> : null}
                               </TableCell>
                               {breakdown === "forward" ? (
                                 <TableCell data-label="协议">{"protocol" in item ? item.protocol : "—"}</TableCell>

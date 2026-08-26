@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { Crumb } from "@/components/shared/breadcrumb";
 import type { Role } from "@/lib/api/types";
 
 export interface NavItem {
@@ -55,3 +56,22 @@ export const pageTitles: Record<string, string> = {
   "/settings": "设置",
   "/account": "账号",
 };
+
+/**
+ * 由路径推导面包屑。段数超过一段时，第一段变成可点的返回路径——
+ * 深层页面（例如 /tenants/:id）以前没有任何返回入口。
+ * 末段的可读名称由页面自己通过 useBreadcrumbTail 提供，拿不到时退回路径片段。
+ */
+export function crumbsForPath(pathname: string, tail?: string | null): Crumb[] {
+  const segments = pathname.split("/").filter(Boolean);
+  if (!segments.length) return [{ label: "控制台" }];
+
+  const rootPath = `/${segments[0]}`;
+  const rootLabel = pageTitles[rootPath] ?? "控制台";
+  if (segments.length === 1) return [{ label: rootLabel }];
+
+  return [
+    { label: rootLabel, to: rootPath },
+    { label: tail ?? decodeURIComponent(segments[segments.length - 1]) },
+  ];
+}

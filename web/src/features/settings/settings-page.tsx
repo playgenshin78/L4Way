@@ -15,10 +15,10 @@ import { formatBytes, formatDateTime, formatDuration } from "@/lib/utils";
 function ReadinessRow({ ready, label, detail }: { ready: boolean; label: string; detail: string }) {
   return (
     <div className="flex items-start gap-3 rounded-lg border bg-muted/15 p-3">
-      {ready ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />}
+      {ready ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok-ink" aria-hidden /> : <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden />}
       <div className="min-w-0">
-        <p className="text-sm font-medium">{label}</p>
-        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{detail}</p>
+        <p className="text-body-sm font-medium">{label}</p>
+        <p className="mt-0.5 text-body-sm text-muted-foreground">{detail}</p>
       </div>
     </div>
   );
@@ -78,11 +78,11 @@ export function SettingsPage() {
                 <CardDescription>Controller、节点兼容性和安装发布准备情况。</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
-                <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                <dl className="grid gap-3 text-body sm:grid-cols-2">
                   <div><dt className="field-label">Controller 版本</dt><dd className="technical-value mt-1">{status.data.controller_version}</dd></div>
                   <div><dt className="field-label">最低 Agent 版本</dt><dd className="technical-value mt-1">{status.data.agent_min_version && status.data.agent_min_version !== "dev" ? status.data.agent_min_version : "未限定"}</dd></div>
-                  <div><dt className="field-label">运行时间</dt><dd className="mt-1 text-sm font-medium">{formatDuration(status.data.uptime_seconds)}</dd></div>
-                  <div><dt className="field-label">节点在线</dt><dd className="mt-1 text-sm font-medium tabular-nums">{status.data.nodes_online} / {status.data.nodes_total}</dd></div>
+                  <div><dt className="field-label">运行时间</dt><dd className="mt-1 text-body-sm font-medium">{formatDuration(status.data.uptime_seconds)}</dd></div>
+                  <div><dt className="field-label">节点在线</dt><dd className="mt-1 text-body-sm font-medium tabular-nums">{status.data.nodes_online} / {status.data.nodes_total}</dd></div>
                 </dl>
                 <div className="grid gap-2">
                   <ReadinessRow ready={status.data.node_install_configured} label="节点接入" detail={status.data.node_install_configured ? "接入地址和签名材料已配置，可生成一次性安装命令。" : "当前无法安全生成安装命令，请检查 Controller 的节点接入配置。"} />
@@ -108,9 +108,9 @@ export function SettingsPage() {
                   <Badge variant={status.data.sqlite.healthy ? "success" : "destructive"}>
                     {status.data.sqlite.healthy ? <><CheckCircle2 className="mr-1 size-3" aria-hidden />SQLite 正常</> : "SQLite 异常"}
                   </Badge>
-                  <span className="technical-value text-xs">{formatBytes(status.data.sqlite.size_bytes)}</span>
+                  <span className="technical-value text-body-sm">{formatBytes(status.data.sqlite.size_bytes)}</span>
                 </div>
-                <dl className="mt-4 space-y-2 text-sm">
+                <dl className="mt-4 space-y-2 text-body">
                   <div className="flex justify-between gap-4"><dt className="text-muted-foreground">写入日志</dt><dd>{status.data.sqlite.wal_enabled ? "已开启" : "未开启"}</dd></div>
                   <div className="flex justify-between gap-4"><dt className="text-muted-foreground">最近备份</dt><dd className="text-right">{status.data.backup_configured ? status.data.last_backup_at ? formatDateTime(status.data.last_backup_at) : "尚未创建" : "未配置目录"}</dd></div>
                 </dl>
@@ -118,7 +118,7 @@ export function SettingsPage() {
                   <Button onClick={() => create.mutate()} disabled={create.isPending || !status.data.backup_configured} title={!status.data.backup_configured ? "Controller 未配置备份目录" : undefined}><Archive aria-hidden />{create.isPending ? "正在创建…" : "创建备份"}</Button>
                   <Button variant="outline" onClick={() => download.mutate()} disabled={download.isPending || !status.data.last_backup_at || !status.data.backup_configured} title={!status.data.last_backup_at ? "还没有可下载的备份" : undefined}><Download aria-hidden />{download.isPending ? "正在下载…" : "下载最近备份"}</Button>
                 </div>
-                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                <p className="mt-3 text-body-sm text-muted-foreground">
                   {status.data.backup_configured ? "备份包含配置、账号和身份密钥。恢复前需停止 L4Way Controller。" : "请在 Controller 启动参数中配置 management-backup-directory 后再使用备份功能。"}
                 </p>
               </CardContent>
@@ -132,9 +132,9 @@ export function SettingsPage() {
             </div>
             <div className="mt-4 grid gap-2 md:grid-cols-2">
               {configurationLinks.map((item) => (
-                <Link key={item.to} to={item.to} className="group flex items-start gap-3 rounded-lg border p-3 transition-colors hover:border-primary/40 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Link key={item.to} to={item.to} className="group flex items-start gap-3 rounded-lg border p-3 transition-colors hover:border-primary-line hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <item.icon className="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover:text-primary" aria-hidden />
-                  <span className="min-w-0"><span className="block text-sm font-medium">{item.title}</span><span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{item.description}</span></span>
+                  <span className="min-w-0"><span className="block text-body-sm font-medium">{item.title}</span><span className="mt-0.5 block text-body-sm text-muted-foreground">{item.description}</span></span>
                   <ExternalLink className="ml-auto mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 </Link>
               ))}

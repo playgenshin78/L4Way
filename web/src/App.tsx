@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Toaster } from "sonner";
 
 import { ThemeProvider, useTheme } from "@/components/shared/theme-provider";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCsrfToken, setUnauthorizedHandler } from "@/lib/api/client";
 import { sessionKeys } from "@/features/auth/hooks";
 
@@ -26,7 +27,7 @@ function ThemedToaster() {
       position="bottom-right"
       toastOptions={{
         classNames: {
-          toast: "!rounded-lg !border !bg-card !text-card-foreground !shadow-lift",
+          toast: "!rounded-lg !border !bg-popover !text-popover-foreground !shadow-overlay",
         },
       }}
     />
@@ -47,11 +48,17 @@ function UnauthorizedHandler() {
 }
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
+  // 必须固定住：写成 client={makeQueryClient()} 时，只要将来有人在上层加一层状态，
+  // 每次重渲染都会换一个新 client，整个查询缓存被静默丢弃。
+  const [queryClient] = useState(makeQueryClient);
+
   return (
     <ThemeProvider>
-      <QueryClientProvider client={makeQueryClient()}>
-        <UnauthorizedHandler />
-        {children}
+      <QueryClientProvider client={queryClient}>
+        <TooltipProvider delayDuration={200} skipDelayDuration={400}>
+          <UnauthorizedHandler />
+          {children}
+        </TooltipProvider>
       </QueryClientProvider>
       <ThemedToaster />
     </ThemeProvider>

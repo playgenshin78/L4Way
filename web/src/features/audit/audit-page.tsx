@@ -343,21 +343,21 @@ export function AuditPage() {
                     tabIndex={0}
                     aria-label={`查看审计详情 ${actionLabel(e.action)}`}
                   >
-                    <TableCell data-label="时间" className="whitespace-nowrap text-xs text-muted-foreground">
+                    <TableCell data-label="时间" className="whitespace-nowrap text-body-sm text-muted-foreground">
                       {formatDateTime(e.created_at)}
                     </TableCell>
                     <TableCell data-label="操作者">
                       <span className="font-medium">{actorName(e)}</span>
                       {!isSystemActor(e) ? (
-                        <span className="ml-1 text-xs text-muted-foreground">（{actorRoleLabel(e)}）</span>
+                        <span className="ml-1 text-body-sm text-muted-foreground">（{actorRoleLabel(e)}）</span>
                       ) : null}
                     </TableCell>
-                    <TableCell data-label="动作" data-card-primary="true" className="text-sm font-medium">{actionLabel(e.action)}</TableCell>
-                    <TableCell data-label="操作对象" className="text-xs">{resourceName(e)}</TableCell>
+                    <TableCell data-label="动作" data-card-primary="true" className="text-body-sm font-medium">{actionLabel(e.action)}</TableCell>
+                    <TableCell data-label="操作对象" className="text-body-sm">{resourceName(e)}</TableCell>
                     <TableCell data-label="结果">
                       <Badge variant={resultVariant[e.result]}>{resultLabel[e.result]}</Badge>
                     </TableCell>
-                    <TableCell data-label="来源 IP" className="font-mono text-xs text-muted-foreground">{e.source_ip}</TableCell>
+                    <TableCell data-label="来源 IP" className="font-mono text-body-sm text-muted-foreground">{e.source_ip}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -386,7 +386,7 @@ export function AuditPage() {
             <SheetDescription>{detail ? formatDateTime(detail.created_at) : ""}</SheetDescription>
           </SheetHeader>
           {detail ? (
-            <dl className="mt-4 space-y-3 text-sm">
+            <dl className="mt-4 space-y-3 text-body">
               {[
                 ["操作者", actorDisplay(detail)],
                 ["操作对象", resourceName(detail)],
@@ -400,7 +400,7 @@ export function AuditPage() {
               ))}
               {selectedDetailEntries.length > 0 ? (
                 <>
-                  <div className="pt-2 text-sm font-medium">补充信息</div>
+                  <div className="pt-2 text-body-sm font-medium">补充信息</div>
                   {selectedDetailEntries.map(([label, value]) => (
                     <div key={label} className="flex justify-between gap-4">
                       <dt className="shrink-0 text-muted-foreground">{label}</dt>

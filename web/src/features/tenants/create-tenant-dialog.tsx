@@ -102,7 +102,7 @@ export function CreateTenantDialog({ open, onOpenChange }: { open: boolean; onOp
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
             {serverError ? (
-              <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <p role="alert" className="rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">
                 {serverError}
               </p>
             ) : null}
@@ -193,7 +193,7 @@ export function CreateTenantDialog({ open, onOpenChange }: { open: boolean; onOp
                   </FormItem>
                 )}
               />
-            ) : <p className="text-xs text-muted-foreground">不限流量；仍会记录客户端→目标和目标→客户端两个方向。</p>}
+            ) : <p className="text-body-sm text-muted-foreground">不限流量；仍会记录客户端→目标和目标→客户端两个方向。</p>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={create.isPending}>
                 取消

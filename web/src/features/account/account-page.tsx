@@ -62,7 +62,7 @@ export function AccountPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <dl className="space-y-3 text-sm">
+          <dl className="space-y-3 text-body">
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">名称</dt>
               <dd>{account?.display_name ?? "—"}</dd>
@@ -87,23 +87,23 @@ export function AccountPage() {
         <CardContent>
           <form className="space-y-4" onSubmit={submit} noValidate>
             {error ? (
-              <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              <p role="alert" className="rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">
                 {error}
               </p>
             ) : null}
-            <label className="grid gap-2 text-sm font-medium">
+            <label className="grid gap-2 text-body-sm font-medium">
               当前密码
               <Input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
             </label>
-            <label className="grid gap-2 text-sm font-medium">
+            <label className="grid gap-2 text-body-sm font-medium">
               新密码
               <Input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={12} required />
             </label>
-            <label className="grid gap-2 text-sm font-medium">
+            <label className="grid gap-2 text-body-sm font-medium">
               确认新密码
               <Input type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} minLength={12} required />
             </label>
-            <p className="text-sm text-muted-foreground">修改成功后会退出当前登录，以保护账号安全。</p>
+            <p className="text-body-sm text-muted-foreground">修改成功后会退出当前登录，以保护账号安全。</p>
             <Button type="submit" disabled={submitting}>
               {submitting ? "保存中…" : "更新密码"}
             </Button>

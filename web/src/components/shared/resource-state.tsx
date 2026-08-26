@@ -7,7 +7,10 @@ import { cn } from "@/lib/utils";
 
 type BadgeVariant = NonNullable<BadgeProps["variant"]>;
 
-const desiredLabels: Record<string, string> = {
+/** 语气：ok 正常 · info 进行中 · warn 需要注意 · danger 出错 · neutral 无需强调 */
+export type Tone = "ok" | "info" | "warn" | "danger" | "neutral";
+
+export const desiredLabels: Record<string, string> = {
   active: "运行中",
   paused: "已暂停",
   draining: "平滑删除中",
@@ -26,14 +29,14 @@ const desiredLabels: Record<string, string> = {
   revoked: "身份已吊销",
 };
 
-const syncLabels: Record<string, string> = {
+export const syncLabels: Record<string, string> = {
   in_sync: "已同步",
   syncing: "同步中",
   error: "同步失败",
   not_confirmed: "未确认",
 };
 
-const nodeLabels: Record<string, string> = {
+export const nodeLabels: Record<string, string> = {
   online: "节点在线",
   offline: "节点离线",
   mixed: "部分节点离线",
@@ -46,14 +49,14 @@ const nodeLabels: Record<string, string> = {
   not_applicable: "不涉及节点",
 };
 
-const reachabilityLabels: Record<string, string> = {
+export const reachabilityLabels: Record<string, string> = {
   reachable: "业务可达",
   unreachable: "业务不可达",
   unknown: "可达性未检测",
   not_applicable: "不适用",
 };
 
-const operationLabels: Record<string, string> = {
+export const operationLabels: Record<string, string> = {
   ready: "无后台任务",
   syncing: "配置下发中",
   cleaning: "后台清理中",
@@ -97,12 +100,26 @@ function humanize(value: string) {
   return value.split("_").join(" ");
 }
 
-function variantFor(value: string): BadgeVariant {
-  if (["in_sync", "online", "reachable", "completed", "active", "accepting_new_work", "accepting_new_forwards", "operational"].includes(value)) return "success";
-  if (["syncing", "cleaning", "draining", "pending", "mixed", "needs_configuration", "needs_bind_address", "revision_active", "admission_blocked"].includes(value)) return "warning";
-  if (["error", "failed", "unreachable", "upgrade_required", "revoked", "abandoned"].includes(value)) return "destructive";
-  return "secondary";
+const OK = ["in_sync", "online", "available", "reachable", "completed", "active", "accepting_new_work", "accepting_new_forwards", "operational", "configured"];
+const IN_PROGRESS = ["syncing", "cleaning", "draining", "pending", "revision_active", "not_confirmed"];
+const NEEDS_ATTENTION = ["needs_configuration", "needs_bind_address", "admission_blocked", "mixed", "existing_work_only", "existing_forwards_only", "rolled_back"];
+const FAILED = ["error", "failed", "unreachable", "upgrade_required", "revoked", "abandoned", "offline", "unavailable"];
+
+export function toneFor(value: string): Tone {
+  if (OK.includes(value)) return "ok";
+  if (IN_PROGRESS.includes(value)) return "info";
+  if (NEEDS_ATTENTION.includes(value)) return "warn";
+  if (FAILED.includes(value)) return "danger";
+  return "neutral";
 }
+
+const toneToVariant: Record<Tone, BadgeVariant> = {
+  ok: "success",
+  info: "info",
+  warn: "warning",
+  danger: "destructive",
+  neutral: "secondary",
+};
 
 export function hasAllowedAction(resource: Pick<ResourceState, "allowed_actions"> | null | undefined, action: string) {
   return Boolean(resource?.allowed_actions.includes(action));
@@ -123,79 +140,190 @@ export function isOperationTerminal(status: string) {
   return ["completed", "failed", "abandoned", "upgrade_required"].includes(status);
 }
 
-function StateBadge({ label, value, icon }: { label: string; value: string; icon?: ReactNode }) {
-  return (
-    <Badge variant={variantFor(value)} title={`${label}：${value}`}>
-      {icon}
-      {label}
-    </Badge>
-  );
+const dotTone: Record<Tone, string> = {
+  ok: "bg-ok-ink",
+  info: "bg-info-ink",
+  warn: "bg-warn-ink",
+  danger: "bg-danger-ink",
+  neutral: "bg-muted-foreground",
+};
+
+/** 状态圆点：健康状态下唯一的彩色元素 */
+export function StatusDot({ tone, className }: { tone: Tone; className?: string }) {
+  return <span className={cn("size-1.5 shrink-0 rounded-full", dotTone[tone], className)} aria-hidden />;
 }
 
-/** Compact, visually separated representation of all meaningful state axes. */
-export function ResourceStateBadges({ state, className, showNodeStatus = true }: { state: ResourceState; className?: string; showNodeStatus?: boolean }) {
+interface Axis {
+  key: string;
+  label: string;
+  tone: Tone;
+  icon?: ReactNode;
+}
+
+function collectDeviations(state: ResourceState, showNodeStatus: boolean, desiredLabel: string): Axis[] {
+  const axes: Axis[] = [
+    {
+      key: "sync",
+      label: syncLabels[state.sync_status] ?? humanize(state.sync_status),
+      tone: toneFor(state.sync_status),
+      icon: state.sync_status === "syncing" ? <LoaderCircle className="size-3 animate-spin" aria-hidden /> : undefined,
+    },
+  ];
+  if (showNodeStatus && state.node_status !== "not_applicable") {
+    axes.push({
+      key: "node",
+      label: nodeLabels[state.node_status] ?? humanize(state.node_status),
+      tone: toneFor(state.node_status),
+      icon: state.node_status === "offline" ? <CloudOff className="size-3" aria-hidden /> : <Server className="size-3" aria-hidden />,
+    });
+  }
+  if (state.reachability !== "not_applicable") {
+    axes.push({
+      key: "reach",
+      label: reachabilityLabels[state.reachability] ?? humanize(state.reachability),
+      tone: toneFor(state.reachability),
+      icon: <Radio className="size-3" aria-hidden />,
+    });
+  }
+  axes.push({
+    key: "operation",
+    label: operationLabels[state.operation_status] ?? humanize(state.operation_status),
+    tone: toneFor(state.operation_status),
+    icon: ["syncing", "cleaning", "draining"].includes(state.operation_status) ? <CircleDashed className="size-3 animate-spin" aria-hidden /> : undefined,
+  });
+
+  const severity: Record<Tone, number> = { danger: 0, warn: 1, info: 2, ok: 3, neutral: 4 };
+  const deviating = axes
+    .filter((axis) => axis.tone === "danger" || axis.tone === "warn" || axis.tone === "info")
+    .sort((a, b) => severity[a.tone] - severity[b.tone]);
+
+  /*
+   * 五个轴不是彼此独立的：身份被吊销时 desired / node / operation 会同时变成 revoked，
+   * 于是同一个词被显示三遍。这里按标签去重，只保留第一次出现（已按严重度排过序）。
+   *
+   * 但不做"最多显示 N 个"的截断——真正独立的组合确实存在，
+   * 例如 同步中 + 节点离线 + 需要升级 Agent 是三个不同的问题，砍掉任何一个都是隐瞒。
+   */
+  // desiredLabel 一并计入去重：吊销时目标状态本身就是「身份已吊销」
+  const seen = new Set<string>([desiredLabel]);
+  return deviating.filter((axis) => {
+    if (seen.has(axis.label)) return false;
+    seen.add(axis.label);
+    return true;
+  });
+}
+
+/**
+ * 列表行里的状态：默认只显示偏离正常的部分。
+ *
+ * 一切正常时只有一个安静的圆点加一个词——三个「运行中/已同步/节点在线」徽章
+ * 合起来只说明"没有任何事情需要你关心"，反而让真正的异常淹没在里面。
+ * 完整五轴留在详情抽屉的 ResourceStatePanel。
+ */
+export function StatusSummary({
+  state,
+  className,
+  showNodeStatus = true,
+}: {
+  state: ResourceState;
+  className?: string;
+  showNodeStatus?: boolean;
+}) {
+  const desiredLabel = desiredLabels[state.desired_status] ?? humanize(state.desired_status);
+  const desiredTone = toneFor(state.desired_status);
+  const deviations = collectDeviations(state, showNodeStatus, desiredLabel);
+
+  if (deviations.length === 0) {
+    return (
+      <span className={cn("inline-flex items-center gap-2 text-body-sm text-muted-foreground", className)} aria-label={`状态：${desiredLabel}`}>
+        <StatusDot tone={desiredTone === "neutral" ? "neutral" : "ok"} />
+        {desiredLabel}
+      </span>
+    );
+  }
+
+  /*
+   * 排列：最严重的那一个领头，用实心徽章承担全部颜色重量；
+   * 其余用描边 + 彩色圆点，信息一个不少，但不会变成三块同样刺眼的色块。
+   * 目标状态本身如果不是异常，就退回到前缀式的安静写法。
+   */
+  const [lead, ...rest] = deviations;
+  const desiredIsDeviation = desiredTone !== "ok" && desiredTone !== "neutral";
+
   return (
     <div className={cn("flex flex-wrap items-center gap-1.5", className)} aria-label="资源状态">
-      <StateBadge label={desiredLabels[state.desired_status] ?? humanize(state.desired_status)} value={state.desired_status} />
-      <StateBadge
-        label={syncLabels[state.sync_status] ?? humanize(state.sync_status)}
-        value={state.sync_status}
-        icon={state.sync_status === "syncing" ? <LoaderCircle className="size-3 animate-spin" aria-hidden /> : state.sync_status === "in_sync" ? <CheckCircle2 className="size-3" aria-hidden /> : undefined}
-      />
-      {showNodeStatus && state.node_status !== "not_applicable" ? (
-        <StateBadge
-          label={nodeLabels[state.node_status] ?? humanize(state.node_status)}
-          value={state.node_status}
-          icon={state.node_status === "offline" ? <CloudOff className="size-3" aria-hidden /> : <Server className="size-3" aria-hidden />}
-        />
-      ) : null}
-      {state.reachability !== "not_applicable" && state.reachability !== "unknown" ? (
-        <StateBadge
-          label={reachabilityLabels[state.reachability] ?? humanize(state.reachability)}
-          value={state.reachability}
-          icon={<Radio className="size-3" aria-hidden />}
-        />
-      ) : null}
-      {state.operation_status !== "ready" ? (
-        <StateBadge
-          label={operationLabels[state.operation_status] ?? humanize(state.operation_status)}
-          value={state.operation_status}
-          icon={["syncing", "cleaning", "draining"].includes(state.operation_status) ? <CircleDashed className="size-3 animate-spin" aria-hidden /> : undefined}
-        />
-      ) : null}
+      {desiredIsDeviation ? (
+        <Badge variant={toneToVariant[desiredTone]}>{desiredLabel}</Badge>
+      ) : (
+        <span className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground">
+          <StatusDot tone={desiredTone === "neutral" ? "neutral" : "ok"} />
+          {desiredLabel}
+        </span>
+      )}
+
+      <Badge variant={toneToVariant[lead.tone]}>
+        {lead.icon}
+        {lead.label}
+      </Badge>
+
+      {rest.map((axis) => (
+        <Badge key={axis.key} variant="outline" className="text-muted-foreground">
+          <StatusDot tone={axis.tone} />
+          {axis.label}
+        </Badge>
+      ))}
     </div>
   );
 }
 
+/** 详情视图里的完整五轴。列表行不要用这个。 */
 export function ResourceStatePanel({ state, className, showNodeStatus = true }: { state: ResourceState; className?: string; showNodeStatus?: boolean }) {
-  const rows = [
-    ["目标状态", desiredLabels[state.desired_status] ?? humanize(state.desired_status)],
-    ["配置同步", syncLabels[state.sync_status] ?? humanize(state.sync_status)],
-    ...(showNodeStatus ? [["节点状态", nodeLabels[state.node_status] ?? humanize(state.node_status)]] : []),
-    ["业务可达性", reachabilityLabels[state.reachability] ?? humanize(state.reachability)],
-    ["后台操作", operationLabels[state.operation_status] ?? humanize(state.operation_status)],
+  const rows: Array<[string, string, Tone]> = [
+    ["目标状态", desiredLabels[state.desired_status] ?? humanize(state.desired_status), toneFor(state.desired_status)],
+    ["配置同步", syncLabels[state.sync_status] ?? humanize(state.sync_status), toneFor(state.sync_status)],
+    ...(showNodeStatus
+      ? ([["节点状态", nodeLabels[state.node_status] ?? humanize(state.node_status), toneFor(state.node_status)]] as Array<[string, string, Tone]>)
+      : []),
+    ["业务可达性", reachabilityLabels[state.reachability] ?? humanize(state.reachability), toneFor(state.reachability)],
+    ["后台操作", operationLabels[state.operation_status] ?? humanize(state.operation_status), toneFor(state.operation_status)],
   ];
   return (
-    <section className={cn("rounded-xl border bg-muted/20 p-4", className)} aria-label="权威状态">
-      <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2">
-        {rows.map(([label, value]) => (
+    <section className={cn("rounded-xl border bg-muted/50 p-card", className)} aria-label="权威状态">
+      <div className="grid gap-x-6 gap-y-field sm:grid-cols-2">
+        {rows.map(([label, value, tone]) => (
           <div key={label}>
-            <p className="text-xs text-muted-foreground">{label}</p>
-            <p className="mt-1 text-sm font-medium">{value}</p>
+            <p className="text-label uppercase text-muted-foreground">{label}</p>
+            <p className="mt-1 flex items-center gap-2 text-body font-medium">
+              <StatusDot tone={tone} />
+              {value}
+            </p>
           </div>
         ))}
       </div>
       {state.blocked_reasons.length ? (
-        <div className="mt-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2.5 text-sm leading-6">
-          <AlertTriangle className="mt-1 size-4 shrink-0 text-warning" aria-hidden />
+        <div className="mt-card flex items-start gap-2.5 rounded-lg border border-warn-line bg-warn-surface px-3 py-2.5 text-body-sm text-warn-ink">
+          <AlertTriangle className="mt-1 size-4 shrink-0" aria-hidden />
           <div>
-            <p className="font-medium">当前限制</p>
-            <ul className="mt-1 space-y-1 text-muted-foreground">
-              {state.blocked_reasons.map((reason) => <li key={reason}>{reasonLabels[reason] ?? humanize(reason)}</li>)}
+            <p className="font-semibold">当前限制</p>
+            <ul className="mt-1 space-y-1">
+              {state.blocked_reasons.map((reason) => (
+                <li key={reason}>{reasonLabels[reason] ?? humanize(reason)}</li>
+              ))}
             </ul>
           </div>
         </div>
       ) : null}
     </section>
+  );
+}
+
+/** 单条状态徽章，供操作记录等需要单独标一个值的地方使用 */
+export function SingleStateBadge({ value, label, icon }: { value: string; label: string; icon?: ReactNode }) {
+  const tone = toneFor(value);
+  return (
+    <Badge variant={toneToVariant[tone]}>
+      {icon ?? (tone === "ok" ? <CheckCircle2 className="size-3" aria-hidden /> : null)}
+      {label}
+    </Badge>
   );
 }

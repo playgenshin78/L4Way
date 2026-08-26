@@ -1,7 +1,8 @@
-import { KeyRound, LogOut, Menu, Moon, Sun, UserRound } from "lucide-react";
+import { KeyRound, LogOut, Menu, Monitor, Moon, Sun, UserRound } from "lucide-react";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
+import { Breadcrumb } from "@/components/shared/breadcrumb";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -18,8 +19,15 @@ import { Badge } from "@/components/ui/badge";
 import { useTheme } from "@/components/shared/theme-provider";
 import { useLogout } from "@/features/auth/hooks";
 import type { Account } from "@/lib/api/types";
-import { pageTitles } from "./nav-config";
+import { useBreadcrumbTail } from "./breadcrumb-context";
+import { crumbsForPath } from "./nav-config";
 import { SidebarBrand, SidebarNav } from "./sidebar";
+
+const themeOptions = [
+  { value: "light", label: "浅色", icon: Sun },
+  { value: "dark", label: "深色", icon: Moon },
+  { value: "system", label: "跟随系统", icon: Monitor },
+] as const;
 
 export function Topbar({ account }: { account: Account }) {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -27,9 +35,11 @@ export function Topbar({ account }: { account: Account }) {
   const navigate = useNavigate();
   const { theme, setTheme, resolvedTheme } = useTheme();
   const logout = useLogout();
+  const tail = useBreadcrumbTail();
 
-  const title =
-    Object.entries(pageTitles).find(([path]) => location.pathname.startsWith(path))?.[1] ?? "控制台";
+  // 顶栏放位置，不放标题：页面标题由 PageHeader 的 <h1> 独占，
+  // 这里原来那个 <h2> 只是把同一个词重复一遍，还让标题层级变成 h2 在 h1 之前。
+  const crumbs = crumbsForPath(location.pathname, tail);
 
   async function handleLogout() {
     try {
@@ -45,27 +55,31 @@ export function Topbar({ account }: { account: Account }) {
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="-ml-1 shrink-0 lg:hidden"
           onClick={() => setMobileOpen(true)}
           aria-label="打开导航菜单"
         >
           <Menu aria-hidden />
         </Button>
-        <h2 className="text-sm font-semibold">{title}</h2>
 
-        <div className="ml-auto flex items-center gap-1">
+        <Breadcrumb items={crumbs} className="flex-1" />
+
+        <div className="flex shrink-0 items-center gap-1">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="切换主题">
+              <Button variant="ghost" size="icon" aria-label={`切换主题（当前${resolvedTheme === "dark" ? "深色" : "浅色"}）`}>
                 {resolvedTheme === "dark" ? <Moon aria-hidden /> : <Sun aria-hidden />}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>主题</DropdownMenuLabel>
-              <DropdownMenuRadioGroup value={theme} onValueChange={(v) => setTheme(v as "light" | "dark" | "system")}>
-                <DropdownMenuRadioItem value="light">浅色</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="dark">深色</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="system">跟随系统</DropdownMenuRadioItem>
+              <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as "light" | "dark" | "system")}>
+                {themeOptions.map((option) => (
+                  <DropdownMenuRadioItem key={option.value} value={option.value}>
+                    <option.icon className="mr-2 size-4" aria-hidden />
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -73,10 +87,10 @@ export function Topbar({ account }: { account: Account }) {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="gap-2 px-2" aria-label="账号菜单">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-secondary">
-                  <UserRound className="h-4 w-4" aria-hidden />
+                <span className="flex size-7 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <UserRound className="size-4" aria-hidden />
                 </span>
-                <span className="hidden max-w-[10rem] truncate text-sm sm:inline">{account.display_name}</span>
+                <span className="hidden max-w-[10rem] truncate text-body-sm font-medium sm:inline">{account.display_name}</span>
                 <Badge variant={account.role === "owner" ? "default" : "secondary"} className="hidden sm:inline-flex">
                   {account.role === "owner" ? "管理员" : "租户"}
                 </Badge>
@@ -86,7 +100,7 @@ export function Topbar({ account }: { account: Account }) {
               <DropdownMenuLabel>
                 <div className="flex flex-col">
                   <span>{account.display_name}</span>
-                  <span className="text-xs font-normal text-muted-foreground">@{account.username}</span>
+                  <span className="text-label normal-case font-normal text-muted-foreground">@{account.username}</span>
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
@@ -104,10 +118,12 @@ export function Topbar({ account }: { account: Account }) {
       </div>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-64 p-0" aria-label="导航菜单">
+        <SheetContent side="left" className="w-64 gap-0 p-0" aria-label="导航菜单">
           <SheetTitle className="sr-only">导航菜单</SheetTitle>
           <SidebarBrand />
-          <SidebarNav account={account} onNavigate={() => setMobileOpen(false)} />
+          <div className="py-4">
+            <SidebarNav account={account} onNavigate={() => setMobileOpen(false)} />
+          </div>
         </SheetContent>
       </Sheet>
     </header>
