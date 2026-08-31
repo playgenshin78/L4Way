@@ -11,15 +11,16 @@ const (
 	SchemaVersionV3      uint32 = 3
 	SchemaVersionV4      uint32 = 4
 	SchemaVersionV5      uint32 = 5
-	CurrentSchemaVersion        = SchemaVersionV5
+	SchemaVersionV6      uint32 = 6
+	CurrentSchemaVersion        = SchemaVersionV6
 )
 
 func SupportedSchemaVersion(version uint32) bool {
-	return version == SchemaVersionV1 || version == SchemaVersionV2 || version == SchemaVersionV3 || version == SchemaVersionV4 || version == SchemaVersionV5
+	return version == SchemaVersionV1 || version == SchemaVersionV2 || version == SchemaVersionV3 || version == SchemaVersionV4 || version == SchemaVersionV5 || version == SchemaVersionV6
 }
 
 func SupportedSchemaVersions() []uint32 {
-	return []uint32{SchemaVersionV1, SchemaVersionV2, SchemaVersionV3, SchemaVersionV4, SchemaVersionV5}
+	return []uint32{SchemaVersionV1, SchemaVersionV2, SchemaVersionV3, SchemaVersionV4, SchemaVersionV5, SchemaVersionV6}
 }
 
 type Protocol string
@@ -189,6 +190,15 @@ type ForwardSpec struct {
 	ResourceVersion uint64            `json:"resource_version"`
 }
 
+// ForwardCleanupSpec is a persistent tombstone delivered independently from
+// the active Forward list. The embedded resolved ForwardSpec contains the
+// exact node-local tuple needed to clean conntrack without re-running cluster
+// placement or retaining the user-visible Forward object.
+type ForwardCleanupSpec struct {
+	ID      string      `json:"id"`
+	Forward ForwardSpec `json:"forward"`
+}
+
 func (f ForwardSpec) EffectiveLifecycle(now time.Time) Lifecycle {
 	if f.ExpiresAt != nil && !now.Before(*f.ExpiresAt) {
 		return LifecyclePaused
@@ -211,5 +221,6 @@ type DesiredState struct {
 	HealthChecks     []HealthCheckSpec    `json:"health_checks,omitempty"`
 	UserPolicies     []UserPolicySpec     `json:"user_policies,omitempty"`
 	ProtocolBlocks   *ProtocolBlockPolicy `json:"protocol_blocks,omitempty"`
+	CleanupTasks     []ForwardCleanupSpec `json:"cleanup_tasks,omitempty"`
 	Forwards         []ForwardSpec        `json:"forwards"`
 }

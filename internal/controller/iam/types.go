@@ -124,6 +124,7 @@ type AuditEvent struct {
 	Action         string         `json:"action"`
 	ResourceType   string         `json:"resource_type"`
 	ResourceID     string         `json:"resource_id,omitempty"`
+	ResourceName   string         `json:"resource_name,omitempty"`
 	Outcome        string         `json:"outcome"`
 	SourceIP       string         `json:"source_ip,omitempty"`
 	Detail         map[string]any `json:"detail"`

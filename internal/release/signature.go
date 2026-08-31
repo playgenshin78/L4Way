@@ -68,19 +68,7 @@ func NormalizePublicKey(value string) (string, error) {
 	return base64.RawStdEncoding.EncodeToString(key), nil
 }
 
-func ParsePrivateKey(value string) (ed25519.PrivateKey, error) {
-	decoded, err := decodeBase64(value)
-	if err != nil || len(decoded) != ed25519.PrivateKeySize {
-		return nil, errors.New("release signing private key must be a base64 Ed25519 private key")
-	}
-	return ed25519.PrivateKey(decoded), nil
-}
-
 func EncodePublicKey(key ed25519.PublicKey) string {
-	return base64.RawStdEncoding.EncodeToString(key)
-}
-
-func EncodePrivateKey(key ed25519.PrivateKey) string {
 	return base64.RawStdEncoding.EncodeToString(key)
 }
 

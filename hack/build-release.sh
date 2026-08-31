@@ -44,6 +44,9 @@ node -e 'const major=Number(process.versions.node.split(".")[0]); if (major < 20
 mkdir -p "${stage}/bin" "${stage}/web" "${stage}/deploy" "${stage}/examples"
 
 cd "${root}"
+bash -n install.sh
+bash install.sh --help >/dev/null
+bash hack/install-script-test.sh
 go test ./...
 for arch in amd64 arm64; do
   CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" go build -trimpath \
@@ -58,6 +61,10 @@ cd "${root}/web"
 corepack pnpm install --frozen-lockfile
 corepack pnpm test
 corepack pnpm build
+if grep -R -I -l -E 'owner123|alice123|bob123|平台管理员|t-orbital|u-owner|mockFetch|mock/adapter' dist >/dev/null; then
+  echo "production web bundle contains development Mock data" >&2
+  exit 1
+fi
 cp -a dist/. "${stage}/web/"
 
 cd "${root}"

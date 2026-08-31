@@ -15,15 +15,33 @@ import (
 
 func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Request) {
 	now := s.config.Now().UTC()
-	nodes, nodeErr := s.repository.ListNodes(request.Context(), 500, 0)
+	nodes, nodeErr := s.listAllNodes(request.Context())
 	online := 0
+	activeNodes := 0
+	upgradeRequired := 0
 	for _, node := range nodes {
-		if node.RevokedAt == nil && node.LastSeenAt != nil && now.Sub(node.LastSeenAt.UTC()) <= s.config.NodeOfflineAfter {
+		if node.RevokedAt != nil {
+			continue
+		}
+		activeNodes++
+		if s.nodeOnline(node, now) {
 			online++
+		}
+		if node.AgentVersion != "" && !nodeSupportsCurrentAgent(node) {
+			upgradeRequired++
+		}
+	}
+	cleanupPending := 0
+	cleanupTasks, cleanupErr := s.repository.ListForwardCleanupTasks(request.Context(), s.config.PlanID, "")
+	if cleanupErr == nil {
+		for _, task := range cleanupTasks {
+			if task.Status != "completed" && task.Status != "abandoned" {
+				cleanupPending++
+			}
 		}
 	}
 	databaseSize := int64(0)
-	databaseHealthy := nodeErr == nil
+	databaseHealthy := nodeErr == nil && cleanupErr == nil
 	if strings.TrimSpace(s.config.DatabasePath) != "" && s.config.DatabasePath != ":memory:" {
 		info, err := os.Stat(s.config.DatabasePath)
 		if err != nil {
@@ -48,10 +66,14 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 			"path": s.config.DatabasePath, "size_bytes": databaseSize,
 			"wal_enabled": true, "healthy": databaseHealthy,
 		},
-		"backup_configured": backupConfigured,
-		"last_backup_at":    lastBackup,
-		"nodes_online":      online,
-		"nodes_total":       len(nodes),
+		"backup_configured":         backupConfigured,
+		"last_backup_at":            lastBackup,
+		"nodes_online":              online,
+		"nodes_total":               activeNodes,
+		"node_install_configured":   validBootstrapAddress(s.config.PublicEnrollmentAddress) && validBootstrapAddress(s.config.PublicControlAddress),
+		"signed_release_configured": validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && strings.TrimSpace(s.config.NodeReleaseSigningPublicKey) != "",
+		"nodes_upgrade_required":    upgradeRequired,
+		"cleanup_tasks_pending":     cleanupPending,
 	})
 }
 

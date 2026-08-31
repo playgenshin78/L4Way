@@ -392,7 +392,7 @@ func TestSQLiteClusterReconcilePublishesCompilerStateDriftWithoutPlacementChange
 			SchemaVersion: spec.CurrentSchemaVersion, NodeID: nodeID, Generation: 1,
 			ManagementDomain: "cluster:" + plan.ID,
 		}
-		snapshot, err := repository.publishDesiredTx(ctx, tx, nodeID, current, stale, nil)
+		snapshot, err := repository.publishDesiredTx(ctx, tx, nodeID, current, stale)
 		if err != nil {
 			tx.Rollback(ctx)
 			t.Fatal(err)
@@ -492,6 +492,364 @@ func TestSQLitePendingNodeCanBootstrapInitialClusterPlan(t *testing.T) {
 	}
 	if _, err := repository.ApplyClusterPlan(ctx, plan, "installer"); err != nil {
 		t.Fatalf("apply initial plan with pending node: %v", err)
+	}
+}
+
+func TestSQLiteForwardCleanupIsDurableAndDoesNotBlockPlanEdits(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	databasePath := filepath.Join(t.TempDir(), "cleanup.db")
+	repository, err := Open(ctx, databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.Migrate(ctx); err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	token, _, err := repository.CreateEnrollmentToken(ctx, "node-a", 10*time.Minute)
+	if err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	identity, err := securechannel.GenerateKeyPair()
+	if err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	key, err := repository.CompleteEnrollment(ctx, "node-a", token, identity.Public)
+	if err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	capabilities, _ := json.Marshal(shared.DefaultCapabilities())
+	schemas, _ := json.Marshal(spec.SupportedSchemaVersions())
+	if err := repository.RecordHello(ctx, HelloRecord{
+		NodeID: "node-a", KeyFingerprint: key.Fingerprint, AgentVersion: "test",
+		Capabilities: capabilities, SupportedSchemas: schemas, ObservedAt: time.Now().UTC(),
+	}); err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	forward := cluster.Forward{
+		ID: "forward-a", UserID: "owner", TunnelID: "line-a", Protocols: []spec.Protocol{spec.ProtocolTCP, spec.ProtocolUDP},
+		Listen: spec.Endpoint{Address: netip.MustParseAddr("10.0.0.7"), Port: 8888}, PathMode: spec.PathDirect,
+		Ingress: cluster.NodeSelector{NodeIDs: []string{"node-a"}}, BackendPoolID: "pool-a",
+		SNAT: spec.SNATSpec{Mode: spec.SNATMasquerade}, Lifecycle: spec.LifecycleActive, ResourceVersion: 1,
+	}
+	unrelated := forward
+	unrelated.ID = "forward-b"
+	unrelated.TunnelID = "line-b"
+	unrelated.Listen.Port = 8889
+	unrelated.BackendPoolID = "pool-b"
+	plan := cluster.Plan{
+		SchemaVersion: cluster.PlanSchemaVersionV1, ID: "cleanup-plan", Revision: 1, NodeOfflineAfterSeconds: 90,
+		Nodes: []cluster.Node{{
+			ID: "node-a", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleIngress, cluster.RoleExit},
+			ListenIPs: []netip.Addr{netip.MustParseAddr("10.0.0.7")}, FailureDomain: "default", Capacity: cluster.Capacity{MaxForwards: 1000},
+		}},
+		BackendPools: []cluster.BackendPool{{
+			ID: "pool-a", ResourceVersion: 1,
+			Backends: []cluster.Backend{{ID: "primary", Target: spec.Endpoint{Address: netip.MustParseAddr("216.23.120.137"), Port: 17914}, ResourceVersion: 1}},
+		}, {
+			ID: "pool-b", ResourceVersion: 1,
+			Backends: []cluster.Backend{{ID: "primary", Target: spec.Endpoint{Address: netip.MustParseAddr("216.23.120.139"), Port: 17915}, ResourceVersion: 1}},
+		}},
+		Forwards: []cluster.Forward{forward, unrelated},
+	}
+	initial, err := repository.ApplyClusterPlan(ctx, plan, "owner:test")
+	if err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	completeStoreTestRollout(t, ctx, repository, initial.RolloutID)
+
+	// Leave a normal target edit in flight. Immediate deletion must supersede
+	// it instead of returning "previous configuration is syncing" forever.
+	inFlight := plan.Canonical()
+	inFlight.Revision = 2
+	inFlight.BackendPools[0].ResourceVersion++
+	inFlight.BackendPools[0].Backends[0].ResourceVersion++
+	inFlight.BackendPools[0].Backends[0].Target.Address = netip.MustParseAddr("216.23.120.138")
+	pending, err := repository.ApplyClusterPlan(ctx, inFlight, "owner:test")
+	if err != nil || !pending.Scheduled {
+		repository.Close()
+		t.Fatalf("create in-flight edit: result=%+v err=%v", pending, err)
+	}
+
+	replacement := inFlight.Canonical()
+	replacement.Revision = 3
+	replacement.Forwards = []cluster.Forward{unrelated}
+	replacement.BackendPools = []cluster.BackendPool{plan.BackendPools[1]}
+	replacement.Nodes[0].Enabled = false
+	// Simulate the production failure that originally made force deletion hang:
+	// an unrelated Forward has no committed placement and cannot be admitted.
+	// Cleanup must be an exact state transform and must not invoke the scheduler.
+	if _, err := repository.pool.Exec(ctx, `DELETE FROM cluster_forward_placements WHERE plan_id=$1 AND forward_id=$2`, replacement.ID, unrelated.ID); err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	result, task, err := repository.ApplyClusterPlanWithForwardCleanup(ctx, replacement, "owner:test", ForwardCleanupRequest{
+		ID: "cleanup-forward-a", PlanID: replacement.ID, Forward: forward, Mode: "force",
+	})
+	if err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	if !result.Scheduled || task.Status != "pending" || task.PendingNodes != 1 {
+		repository.Close()
+		t.Fatalf("unexpected cleanup publication: result=%+v task=%+v", result, task)
+	}
+	var superseded string
+	if err := repository.pool.QueryRow(ctx, `SELECT status FROM cluster_rollouts WHERE id=$1`, pending.RolloutID).Scan(&superseded); err != nil || superseded != "failed" {
+		repository.Close()
+		t.Fatalf("in-flight rollout was not superseded: status=%q err=%v", superseded, err)
+	}
+	active, err := repository.ActiveClusterPlan(ctx, replacement.ID)
+	if err != nil || len(active.Plan.Forwards) != 1 || active.Plan.Forwards[0].ID != unrelated.ID {
+		repository.Close()
+		t.Fatalf("only the requested forward should be removed: %+v err=%v", active.Plan.Forwards, err)
+	}
+	// Restore the unrelated committed placement so the remainder of this test
+	// can continue exercising ordinary metadata edits while cleanup is pending.
+	if _, err := repository.pool.Exec(ctx, `
+INSERT INTO cluster_forward_placements(plan_id,forward_id,revision,ingress_node_id,backend_id,target,target_port)
+VALUES ($1,$2,$3,$4,$5,$6,$7)`, replacement.ID, unrelated.ID, int64(replacement.Revision), "node-a", "primary", "216.23.120.139", 17915); err != nil {
+		repository.Close()
+		t.Fatal(err)
+	}
+	repository.Close()
+
+	repository, err = Open(ctx, databasePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	task, err = repository.ForwardCleanupTaskByID(ctx, "cleanup-forward-a")
+	if err != nil || task.Status != "pending" {
+		t.Fatalf("cleanup task did not survive restart: %+v err=%v", task, err)
+	}
+	reserved, err := repository.ForwardPortReserved(ctx, "10.0.0.7", 8888, "")
+	if err != nil || !reserved {
+		t.Fatalf("cleanup port was not reserved: reserved=%v err=%v", reserved, err)
+	}
+
+	// Admission metadata changes are Controller-local. They must not wait for
+	// the offline Agent's cleanup ACK or migrate the former placement.
+	metadata := replacement.Canonical()
+	metadata.Revision = 4
+	metadata.Nodes[0].Labels = map[string]string{"site": "maintenance"}
+	metadata.Nodes[0].ProtocolBlocks = &spec.ProtocolBlockPolicy{HTTP: true}
+	metadataResult, err := repository.ApplyClusterPlan(ctx, metadata, "owner:test")
+	if err != nil {
+		t.Fatalf("pending cleanup blocked unrelated plan edit: %v", err)
+	}
+	if !metadataResult.Scheduled {
+		t.Fatal("protocol-policy edit did not publish a newer cleanup target generation")
+	}
+	// A previous stream can report an old generation after a newer snapshot has
+	// already become authoritative. That stale failure must not overwrite the
+	// cleanup node status bound to the newer target generation.
+	oldCleanupSnapshot := result.Published[0]
+	if err := repository.RecordApplyResult(ctx, ApplyRecord{
+		NodeID: oldCleanupSnapshot.NodeID, Generation: oldCleanupSnapshot.Generation,
+		DesiredChecksum: oldCleanupSnapshot.DesiredChecksum, Status: "retryable_error",
+		ErrorMessage: "stale transport failure", ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_APPLY_FAILED.String(),
+		ObservedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pendingTask, err := repository.ForwardCleanupTaskByID(ctx, "cleanup-forward-a")
+	if err != nil || len(pendingTask.Nodes) != 1 || pendingTask.Nodes[0].Status != "pending" || pendingTask.Nodes[0].ErrorMessage != "" {
+		t.Fatalf("stale cleanup ACK changed the current target: task=%+v err=%v", pendingTask, err)
+	}
+
+	snapshot, exists, err := repository.LatestSnapshot(ctx, "node-a")
+	if err != nil || !exists {
+		t.Fatalf("cleanup snapshot missing: exists=%v err=%v", exists, err)
+	}
+	desired, err := spec.DecodeDesiredJSON(snapshot.DesiredStateJSON)
+	if err != nil || len(desired.Forwards) != 1 || desired.Forwards[0].ID != unrelated.ID || len(desired.CleanupTasks) != 1 {
+		t.Fatalf("cleanup desired state is wrong: %+v err=%v", desired, err)
+	}
+	if err := repository.RecordApplyResult(ctx, ApplyRecord{
+		NodeID: "node-a", Generation: snapshot.Generation, DesiredChecksum: snapshot.DesiredChecksum,
+		ProgramChecksum: strings.Repeat("e", 64), Status: "applied",
+		ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_NONE.String(), ObservedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	task, err = repository.ForwardCleanupTaskByID(ctx, "cleanup-forward-a")
+	if err != nil || task.Status != "completed" || task.PendingNodes != 0 || task.AppliedNodes != 1 {
+		t.Fatalf("cleanup ACK did not complete task: %+v err=%v", task, err)
+	}
+	reserved, err = repository.ForwardPortReserved(ctx, "10.0.0.7", 8888, "")
+	if err != nil || reserved {
+		t.Fatalf("cleanup port reservation was not released: reserved=%v err=%v", reserved, err)
+	}
+}
+
+func TestForwardCleanupKeepsPermanentErrorUntilEveryNodeApplies(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	repository, err := Open(ctx, filepath.Join(t.TempDir(), "cleanup-multi-node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repository.Close()
+	if err := repository.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	capabilities, _ := json.Marshal(shared.DefaultCapabilities())
+	currentSchemas, _ := json.Marshal(spec.SupportedSchemaVersions())
+	legacySchemas, _ := json.Marshal([]uint32{1, 2, 3, 4, 5})
+	for index, nodeID := range []string{"node-a", "node-b"} {
+		token, _, err := repository.CreateEnrollmentToken(ctx, nodeID, 10*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		identity, err := securechannel.GenerateKeyPair()
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, err := repository.CompleteEnrollment(ctx, nodeID, token, identity.Public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wireGuardKey := "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA="
+		schemas := currentSchemas
+		if index == 1 {
+			wireGuardKey = "AgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICE="
+			schemas = legacySchemas
+		}
+		if err := repository.RecordHello(ctx, HelloRecord{
+			NodeID: nodeID, KeyFingerprint: record.Fingerprint, AgentVersion: "test",
+			Capabilities: capabilities, SupportedSchemas: schemas, WireGuardPublicKey: wireGuardKey, ObservedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	encoded, err := os.ReadFile(filepath.Join("..", "..", "..", "examples", "cluster-plan.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := cluster.DecodePlanJSON(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, err := repository.ApplyClusterPlan(ctx, plan, "owner:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	completeStoreTestRollout(t, ctx, repository, initial.RolloutID)
+
+	forward := plan.Forwards[0]
+	replacement := clusterPlanWithoutForward(plan, 0)
+	replacement.Revision = 2
+	_, task, err := repository.ApplyClusterPlanWithForwardCleanup(ctx, replacement, "owner:test", ForwardCleanupRequest{
+		ID: "cleanup-web", PlanID: plan.ID, Forward: forward, Mode: "force",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != "failed" || task.PendingNodes != 2 || len(task.Nodes) != 2 {
+		t.Fatalf("legacy Agent was not represented as a durable failed cleanup target: %+v", task)
+	}
+	if task.Nodes[1].NodeID != "node-b" || task.Nodes[1].Status != "permanent_error" || task.Nodes[1].ErrorCode != "agent_upgrade_required" {
+		t.Fatalf("unexpected legacy cleanup node state: %+v", task.Nodes)
+	}
+
+	for _, nodeID := range []string{"node-a", "node-b"} {
+		snapshot, exists, err := repository.LatestSnapshot(ctx, nodeID)
+		if err != nil || !exists {
+			t.Fatalf("cleanup snapshot for %s: exists=%v err=%v", nodeID, exists, err)
+		}
+		if nodeID == "node-b" {
+			// The upgraded Agent reconnects and can consume the already-durable
+			// v6 tombstone; the operation does not need to be recreated.
+			if err := repository.RecordHello(ctx, HelloRecord{
+				NodeID: nodeID, AgentVersion: "test-upgraded", Capabilities: capabilities,
+				SupportedSchemas: currentSchemas, WireGuardPublicKey: "AgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICE=", ObservedAt: time.Now().UTC(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if nodeID == "node-a" {
+			if err := repository.RecordApplyResult(ctx, ApplyRecord{
+				NodeID: nodeID, Generation: snapshot.Generation, DesiredChecksum: snapshot.DesiredChecksum,
+				Status: "retryable_error", ErrorMessage: "temporary nft lock",
+				ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_APPLY_FAILED.String(), ObservedAt: time.Now().UTC(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			ordered, err := repository.ForwardCleanupTaskByID(ctx, "cleanup-web")
+			if err != nil || ordered.Status != "failed" {
+				t.Fatalf("retryable ACK erased another node's permanent error: %+v err=%v", ordered, err)
+			}
+		}
+		if err := repository.RecordApplyResult(ctx, ApplyRecord{
+			NodeID: nodeID, Generation: snapshot.Generation, DesiredChecksum: snapshot.DesiredChecksum,
+			ProgramChecksum: strings.Repeat("f", 64), Status: "applied",
+			ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_NONE.String(), ObservedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if nodeID == "node-a" {
+			partial, err := repository.ForwardCleanupTaskByID(ctx, "cleanup-web")
+			if err != nil || partial.Status != "failed" || partial.AppliedNodes != 1 || partial.PendingNodes != 1 || partial.LastError == "" {
+				t.Fatalf("one successful ACK erased the other node's permanent error: %+v err=%v", partial, err)
+			}
+		}
+	}
+	completed, err := repository.ForwardCleanupTaskByID(ctx, "cleanup-web")
+	if err != nil || completed.Status != "completed" || completed.AppliedNodes != 2 || completed.PendingNodes != 0 {
+		t.Fatalf("upgraded node did not finish the durable cleanup: %+v err=%v", completed, err)
+	}
+
+	secondPlan := plan.Canonical()
+	secondPlan.Revision = 3
+	secondPlan.Forwards[0].ID = "web-abandon"
+	secondPlan.Forwards[0].ResourceVersion = 1
+	second, err := repository.ApplyClusterPlan(ctx, secondPlan, "owner:test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	completeStoreTestRollout(t, ctx, repository, second.RolloutID)
+	secondReplacement := clusterPlanWithoutForward(secondPlan, 0)
+	secondReplacement.Revision = 4
+	_, abandonedTask, err := repository.ApplyClusterPlanWithForwardCleanup(ctx, secondReplacement, "owner:test", ForwardCleanupRequest{
+		ID: "cleanup-abandon", PlanID: plan.ID, Forward: secondPlan.Forwards[0], Mode: "force",
+	})
+	if err != nil || abandonedTask.Status != "pending" {
+		t.Fatalf("create cleanup to abandon: task=%+v err=%v", abandonedTask, err)
+	}
+	abandoned, err := repository.AbandonForwardCleanupTask(ctx, "cleanup-abandon", time.Now().UTC())
+	if err != nil || abandoned.Status != "abandoned" {
+		t.Fatalf("abandon cleanup: task=%+v err=%v", abandoned, err)
+	}
+	for _, nodeID := range []string{"node-a", "node-b"} {
+		snapshot, exists, err := repository.LatestSnapshot(ctx, nodeID)
+		if err != nil || !exists {
+			t.Fatalf("read post-abandon snapshot for %s: exists=%v err=%v", nodeID, exists, err)
+		}
+		desired, err := spec.DecodeDesiredJSON(snapshot.DesiredStateJSON)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, cleanup := range desired.CleanupTasks {
+			if cleanup.ID == "cleanup-abandon" {
+				t.Fatalf("abandoned tombstone remained in latest desired state on %s: %+v", nodeID, desired.CleanupTasks)
+			}
+		}
+	}
+	reserved, err := repository.ForwardPortReserved(ctx, secondPlan.Forwards[0].Listen.Address.String(), secondPlan.Forwards[0].Listen.Port, "")
+	if err != nil || reserved {
+		t.Fatalf("abandoned cleanup kept the port reserved: reserved=%v err=%v", reserved, err)
 	}
 }
 

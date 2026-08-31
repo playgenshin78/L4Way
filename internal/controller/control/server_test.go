@@ -44,7 +44,7 @@ func (r *fakeRepository) RecordApplyResult(_ context.Context, record store.Apply
 	r.ack <- record
 	return nil
 }
-func (r *fakeRepository) RecordHeartbeat(context.Context, string, time.Time) error { return nil }
+func (r *fakeRepository) RecordHeartbeat(context.Context, store.HeartbeatRecord) error { return nil }
 func (r *fakeRepository) RecordUsageBatch(_ context.Context, batch usage.Batch) error {
 	if r.usage != nil {
 		r.usage <- batch

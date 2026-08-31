@@ -17,8 +17,8 @@ export function EmptyState({
       <div className="mb-1 rounded-full bg-muted p-3">
         <Icon className="h-5 w-5 text-muted-foreground" aria-hidden />
       </div>
-      <p className="text-sm font-medium">{title}</p>
-      {description ? <p className="max-w-sm text-sm text-muted-foreground">{description}</p> : null}
+      <p className="text-body-sm font-medium">{title}</p>
+      {description ? <p className="max-w-sm text-body-sm text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );

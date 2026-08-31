@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -77,6 +78,17 @@ type clusterRolloutDetail struct {
 }
 
 func (s *Store) ApplyClusterPlan(ctx context.Context, plan cluster.Plan, actor string) (ClusterApplyResult, error) {
+	return s.applyClusterPlan(ctx, plan, actor, clusterApplyOptions{})
+}
+
+type clusterApplyOptions struct {
+	beforeSchedule         func(context.Context, *transaction, cluster.Plan) error
+	afterSchedule          func(context.Context, *transaction, cluster.Plan, *ClusterApplyResult, time.Time) error
+	supersedeActiveRollout bool
+	cleanupPublication     *ForwardCleanupRequest
+}
+
+func (s *Store) applyClusterPlan(ctx context.Context, plan cluster.Plan, actor string, options clusterApplyOptions) (ClusterApplyResult, error) {
 	if err := plan.Validate(); err != nil {
 		return ClusterApplyResult{}, err
 	}
@@ -100,7 +112,11 @@ func (s *Store) ApplyClusterPlan(ctx context.Context, plan cluster.Plan, actor s
 	if err := lockClusterPlan(ctx, tx, plan.ID); err != nil {
 		return ClusterApplyResult{}, err
 	}
-	if err := ensureNoActiveClusterRollout(ctx, tx, plan.ID); err != nil {
+	if options.supersedeActiveRollout {
+		if err := supersedeActiveClusterRollout(ctx, tx, plan.ID, time.Now().UTC()); err != nil {
+			return ClusterApplyResult{}, err
+		}
+	} else if err := ensureNoActiveClusterRollout(ctx, tx, plan.ID); err != nil {
 		return ClusterApplyResult{}, err
 	}
 	var previousRevision int64
@@ -145,12 +161,22 @@ func (s *Store) ApplyClusterPlan(ctx context.Context, plan cluster.Plan, actor s
 	if err := syncNodeProfiles(ctx, tx, plan); err != nil {
 		return ClusterApplyResult{}, err
 	}
+	if options.beforeSchedule != nil {
+		if err := options.beforeSchedule(ctx, tx, plan); err != nil {
+			return ClusterApplyResult{}, err
+		}
+	}
 	result := ClusterApplyResult{PlanID: plan.ID, Revision: plan.Revision, Checksum: checksum, PreviousRevision: uint64(previousRevision)}
 	if _, err := tx.Exec(ctx, `SAVEPOINT l4way_cluster_schedule`); err != nil {
 		return ClusterApplyResult{}, fmt.Errorf("create cluster schedule savepoint: %w", err)
 	}
 	forcePublish := !exists || uint64(previousRevision) != plan.Revision
-	scheduled, err := s.schedulePlanTx(ctx, tx, plan, actor, "apply", forcePublish, uint64(previousRevision), time.Now().UTC())
+	var scheduled ClusterApplyResult
+	if options.cleanupPublication != nil {
+		scheduled, err = s.scheduleForwardCleanupTx(ctx, tx, plan, actor, *options.cleanupPublication, uint64(previousRevision), time.Now().UTC())
+	} else {
+		scheduled, err = s.schedulePlanTx(ctx, tx, plan, actor, "apply", forcePublish, uint64(previousRevision), time.Now().UTC())
+	}
 	if err != nil {
 		if _, rollbackErr := tx.Exec(ctx, `ROLLBACK TO SAVEPOINT l4way_cluster_schedule`); rollbackErr != nil {
 			return ClusterApplyResult{}, fmt.Errorf("rollback failed cluster schedule: %v (original: %w)", rollbackErr, err)
@@ -169,6 +195,11 @@ func (s *Store) ApplyClusterPlan(ctx context.Context, plan cluster.Plan, actor s
 		result = scheduled
 		result.Checksum = checksum
 		result.PreviousRevision = uint64(previousRevision)
+	}
+	if options.afterSchedule != nil {
+		if err := options.afterSchedule(ctx, tx, plan, &result, time.Now().UTC()); err != nil {
+			return ClusterApplyResult{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return ClusterApplyResult{}, fmt.Errorf("commit cluster plan: %w", err)
@@ -437,10 +468,9 @@ WHERE p.id=$1`, planID).Scan(&encoded, &maximum)
 	return ActiveClusterPlan{Plan: plan, MaximumRevision: uint64(maximum)}, nil
 }
 
-// FinalizeClusterDeletes removes forwards from the durable plan only after
-// every node in their committed placement has acknowledged a generation that
-// no longer contains the forward. Agent-side force deletion therefore gets a
-// chance to clear conntrack before the intent itself disappears.
+// FinalizeClusterDeletes converts an expired drain (and legacy
+// force_deleting intent) into the same durable cleanup tombstone used by an
+// interactive force delete. Placement is read, never recalculated.
 func (s *Store) FinalizeClusterDeletes(ctx context.Context, actor string, limit int, now time.Time) (int, error) {
 	if err := validateActor(actor); err != nil {
 		return 0, err
@@ -479,111 +509,70 @@ LIMIT $1`, limit)
 
 	finalized := 0
 	for _, planID := range planIDs {
+		if finalized >= limit {
+			break
+		}
 		record, err := s.ActiveClusterPlan(ctx, planID)
 		if err != nil {
 			return finalized, err
 		}
-		removeIDs := make(map[string]struct{})
-		for _, forward := range record.Plan.Forwards {
+		for index, forward := range record.Plan.Forwards {
 			eligible := forward.Lifecycle == spec.LifecycleForceDeleting ||
 				forward.Lifecycle == spec.LifecycleDraining && forward.DrainDeadline != nil && !now.UTC().Before(forward.DrainDeadline.UTC())
 			if !eligible {
 				continue
 			}
-			ready, err := s.clusterForwardAbsentFromLatestDesired(ctx, planID, forward.ID)
+			cleanupID, err := NewForwardCleanupID()
 			if err != nil {
 				return finalized, err
 			}
-			if ready {
-				removeIDs[forward.ID] = struct{}{}
+			plan := clusterPlanWithoutForward(record.Plan, index)
+			plan.Revision = record.MaximumRevision + 1
+			mode := "drain"
+			if forward.Lifecycle == spec.LifecycleForceDeleting {
+				mode = "force"
 			}
-		}
-		if len(removeIDs) == 0 {
-			continue
-		}
-		plan := record.Plan.Canonical()
-		keptForwards := plan.Forwards[:0]
-		removedPools := make(map[string]struct{}, len(removeIDs))
-		for _, forward := range plan.Forwards {
-			if _, remove := removeIDs[forward.ID]; remove {
-				removedPools[forward.BackendPoolID] = struct{}{}
-				continue
+			if _, _, err := s.ApplyClusterPlanWithForwardCleanup(ctx, plan, actor, ForwardCleanupRequest{ID: cleanupID, PlanID: plan.ID, Forward: forward, Mode: mode}); err != nil {
+				if errors.Is(err, ErrRolloutInProgress) || errors.Is(err, ErrPlanRevisionConflict) {
+					break
+				}
+				return finalized, fmt.Errorf("finalize deleted forward %s in plan %s: %w", forward.ID, planID, err)
 			}
-			keptForwards = append(keptForwards, forward)
+			finalized++
+			break
 		}
-		plan.Forwards = keptForwards
-		usedPools := make(map[string]struct{}, len(plan.Forwards))
-		for _, forward := range plan.Forwards {
-			usedPools[forward.BackendPoolID] = struct{}{}
-		}
-		keptPools := plan.BackendPools[:0]
-		for _, pool := range plan.BackendPools {
-			_, wasRemoved := removedPools[pool.ID]
-			_, stillUsed := usedPools[pool.ID]
-			if !wasRemoved || stillUsed {
-				keptPools = append(keptPools, pool)
-			}
-		}
-		plan.BackendPools = keptPools
-		plan.Revision = record.MaximumRevision + 1
-		if _, err := s.ApplyClusterPlan(ctx, plan, actor); err != nil {
-			if errors.Is(err, ErrRolloutInProgress) || errors.Is(err, ErrPlanRevisionConflict) {
-				continue
-			}
-			return finalized, fmt.Errorf("finalize deleted forwards in plan %s: %w", planID, err)
-		}
-		finalized += len(removeIDs)
 	}
 	return finalized, nil
 }
 
-func (s *Store) clusterForwardAbsentFromLatestDesired(ctx context.Context, planID, forwardID string) (bool, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT ingress_node_id FROM cluster_forward_placements WHERE plan_id=$1 AND forward_id=$2
-UNION
-SELECT exit_node_id FROM cluster_forward_placements WHERE plan_id=$1 AND forward_id=$2 AND exit_node_id IS NOT NULL`, planID, forwardID)
-	if err != nil {
-		return false, fmt.Errorf("read delete placement for %s: %w", forwardID, err)
+func clusterPlanWithoutForward(source cluster.Plan, index int) cluster.Plan {
+	plan := source.Canonical()
+	if index < 0 || index >= len(plan.Forwards) {
+		return plan
 	}
-	var nodeIDs []string
-	for rows.Next() {
-		var nodeID string
-		if err := rows.Scan(&nodeID); err != nil {
-			rows.Close()
-			return false, fmt.Errorf("scan delete placement for %s: %w", forwardID, err)
+	forwardID := plan.Forwards[index].ID
+	poolID := plan.Forwards[index].BackendPoolID
+	keptForwards := make([]cluster.Forward, 0, len(plan.Forwards)-1)
+	for _, forward := range plan.Forwards {
+		if forward.ID != forwardID {
+			keptForwards = append(keptForwards, forward)
 		}
-		nodeIDs = append(nodeIDs, nodeID)
 	}
-	if err := rows.Close(); err != nil {
-		return false, fmt.Errorf("close delete placements for %s: %w", forwardID, err)
+	plan.Forwards = keptForwards
+	poolUsed := false
+	for _, forward := range plan.Forwards {
+		poolUsed = poolUsed || forward.BackendPoolID == poolID
 	}
-	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("iterate delete placements for %s: %w", forwardID, err)
-	}
-	for _, nodeID := range nodeIDs {
-		var encoded []byte
-		err := s.pool.QueryRow(ctx, `
-SELECT g.desired_state
-FROM nodes n
-JOIN node_generations g ON g.node_id=n.id AND g.generation=n.desired_generation
-WHERE n.id=$1 AND n.desired_generation>0`, nodeID).Scan(&encoded)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
-			return false, fmt.Errorf("read latest desired state for delete on %s: %w", nodeID, err)
-		}
-		desired, err := spec.DecodeDesiredJSON(encoded)
-		if err != nil {
-			return false, fmt.Errorf("decode latest desired state for delete on %s: %w", nodeID, err)
-		}
-		for _, forward := range desired.Forwards {
-			if forward.ID == forwardID {
-				return false, nil
+	if !poolUsed {
+		keptPools := make([]cluster.BackendPool, 0, len(plan.BackendPools)-1)
+		for _, pool := range plan.BackendPools {
+			if pool.ID != poolID {
+				keptPools = append(keptPools, pool)
 			}
 		}
+		plan.BackendPools = keptPools
 	}
-	return true, nil
+	return plan
 }
 
 func loadPlacements(ctx context.Context, query queryer, planID string) ([]cluster.Placement, error) {
@@ -669,6 +658,13 @@ func (s *Store) schedulePlanTx(ctx context.Context, tx *transaction, plan cluste
 		compiled[nodeID] = spec.DesiredState{
 			SchemaVersion: spec.CurrentSchemaVersion, NodeID: nodeID, Generation: 1,
 		}
+	}
+	// Cleanup tombstones are durable work and must survive ordinary plan
+	// compilation, including a node that has just been retired from scheduling.
+	// Append them after creating the retired-node states so they cannot be
+	// overwritten by the empty retirement snapshot.
+	if err := loadForwardCleanupDesired(ctx, tx, plan.ID, compiled); err != nil {
+		return ClusterApplyResult{}, err
 	}
 	metadataChanged := force || action != "health_reconcile" || len(retired) != 0 || !placementsEqual(previous, placed.Placements)
 	result := ClusterApplyResult{PlanID: plan.ID, Revision: plan.Revision, Placements: placed.Placements, Alerts: placed.Alerts, PreviousRevision: previousRevision}
@@ -772,6 +768,42 @@ func (s *Store) schedulePlanTx(ctx context.Context, tx *transaction, plan cluste
 	result.RolloutID = rolloutID
 	result.Scheduled = true
 	return result, nil
+}
+
+func changedDesiredStates(current, target map[string]spec.DesiredState) map[string]spec.DesiredState {
+	result := make(map[string]spec.DesiredState)
+	nodeIDs := make(map[string]struct{}, len(current)+len(target))
+	for nodeID := range current {
+		nodeIDs[nodeID] = struct{}{}
+	}
+	for nodeID := range target {
+		nodeIDs[nodeID] = struct{}{}
+	}
+	normalize := func(nodeID string, state spec.DesiredState) spec.DesiredState {
+		if state.SchemaVersion == 0 {
+			state.SchemaVersion = spec.CurrentSchemaVersion
+		}
+		state.NodeID = nodeID
+		state.Generation = 1
+		for index := range state.Forwards {
+			state.Forwards[index].TrafficClassID = 0
+		}
+		for index := range state.CleanupTasks {
+			state.CleanupTasks[index].Forward.TrafficClassID = 0
+		}
+		for index := range state.UserPolicies {
+			state.UserPolicies[index].TrafficClassID = 0
+		}
+		return state.Canonical()
+	}
+	for nodeID := range nodeIDs {
+		left := normalize(nodeID, current[nodeID])
+		right := normalize(nodeID, target[nodeID])
+		if !reflect.DeepEqual(left, right) {
+			result[nodeID] = right
+		}
+	}
+	return result
 }
 
 func loadCurrentDesiredStates(ctx context.Context, tx *transaction, generations map[string]int64) (map[string]spec.DesiredState, error) {
@@ -925,7 +957,7 @@ func (s *Store) publishClusterStageTx(ctx context.Context, tx *transaction, roll
 		if err != nil {
 			return nil, fmt.Errorf("decode rollout stage target for %s: %w", target.nodeID, err)
 		}
-		record, err := s.publishDesiredTx(ctx, tx, target.nodeID, current, desired, nil)
+		record, err := s.publishDesiredTx(ctx, tx, target.nodeID, current, desired)
 		if err != nil {
 			return nil, fmt.Errorf("publish rollout %d stage %d target for %s: %w", rolloutID, stageOrder, target.nodeID, err)
 		}
@@ -1476,7 +1508,7 @@ func loadNodeRuntimes(ctx context.Context, tx *transaction, plan cluster.Plan, n
 }
 
 func desiredHasManagedResources(desired spec.DesiredState) bool {
-	return len(desired.Forwards) != 0 || len(desired.FabricLinks) != 0 || len(desired.HealthChecks) != 0 || len(desired.UserPolicies) != 0 || len(desired.ServiceCIDRs) != 0
+	return len(desired.Forwards) != 0 || len(desired.CleanupTasks) != 0 || len(desired.FabricLinks) != 0 || len(desired.HealthChecks) != 0 || len(desired.UserPolicies) != 0 || len(desired.ServiceCIDRs) != 0
 }
 
 func loadHealthObservations(ctx context.Context, tx *transaction, planID string) (map[cluster.HealthKey]cluster.HealthObservation, error) {
@@ -1743,6 +1775,36 @@ func ensureNoActiveClusterRollout(ctx context.Context, tx *transaction, planID s
 		return fmt.Errorf("check active cluster rollout: %w", err)
 	}
 	return fmt.Errorf("%w: %d", ErrRolloutInProgress, rolloutID)
+}
+
+func supersedeActiveClusterRollout(ctx context.Context, tx *transaction, planID string, now time.Time) error {
+	rows, err := tx.Query(ctx, `SELECT id FROM cluster_rollouts WHERE plan_id=$1 AND status IN ('publishing','awaiting_ack','baking','rollback_pending','rolling_back') ORDER BY id FOR UPDATE`, planID)
+	if err != nil {
+		return fmt.Errorf("lock rollouts for emergency cleanup: %w", err)
+	}
+	var rolloutIDs []int64
+	for rows.Next() {
+		var rolloutID int64
+		if err := rows.Scan(&rolloutID); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan rollout for emergency cleanup: %w", err)
+		}
+		rolloutIDs = append(rolloutIDs, rolloutID)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate rollouts for emergency cleanup: %w", err)
+	}
+	rows.Close()
+	for _, rolloutID := range rolloutIDs {
+		if _, err := tx.Exec(ctx, `UPDATE cluster_rollout_stages SET status='failed',completed_at=$2 WHERE rollout_id=$1 AND status IN ('pending','awaiting_ack','baking')`, rolloutID, now); err != nil {
+			return fmt.Errorf("supersede rollout %d stages: %w", rolloutID, err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cluster_rollouts SET status='failed',failure_message='superseded by immediate forward cleanup',completed_at=$2,bake_until=NULL WHERE id=$1`, rolloutID, now); err != nil {
+			return fmt.Errorf("supersede rollout %d: %w", rolloutID, err)
+		}
+	}
+	return nil
 }
 
 func validateActor(actor string) error {

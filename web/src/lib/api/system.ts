@@ -5,6 +5,7 @@ import type {
   AuditResult,
   BackupResult,
   Paginated,
+  PlatformSummary,
   SystemStatus,
   UsageSummary,
 } from "./types";
@@ -17,6 +18,7 @@ interface RawAuditEvent {
   action: string;
   resource_type: string;
   resource_id?: string;
+  resource_name?: string;
   outcome: "success" | "denied" | "error";
   source_ip?: string;
   detail?: Record<string, unknown>;
@@ -31,10 +33,14 @@ export async function listAudit(query: AuditListQuery): Promise<Paginated<AuditE
     const encoded = params.toString();
     return request<Paginated<AuditEvent>>(`/audit${encoded ? `?${encoded}` : ""}`);
   }
-  const raw = await request<{ items: RawAuditEvent[] }>("/audit?limit=200");
-  const actor = query.actor?.trim().toLowerCase() ?? "";
-  const items = raw.items
-    .map((event): AuditEvent => ({
+  const page = Math.max(1, query.page ?? 1);
+  const pageSize = Math.max(1, query.page_size ?? 20);
+  const params = new URLSearchParams({ limit: String(pageSize), offset: String((page - 1) * pageSize) });
+  if (query.actor?.trim()) params.set("actor", query.actor.trim());
+  if (query.action) params.set("action", query.action);
+  if (query.result) params.set("result", query.result);
+  const raw = await request<{ items: RawAuditEvent[]; total: number }>(`/audit?${params.toString()}`);
+  const items = raw.items.map((event): AuditEvent => ({
       id: String(event.id),
       created_at: event.created_at,
       actor: event.actor_username || "system",
@@ -42,21 +48,12 @@ export async function listAudit(query: AuditListQuery): Promise<Paginated<AuditE
       action: event.action,
       resource_type: event.resource_type,
       resource_id: event.resource_id ?? "",
-      resource_name: event.resource_id || event.resource_type,
+      resource_name: event.resource_name || event.resource_id || event.resource_type,
       result: (event.outcome === "error" ? "failure" : event.outcome) as AuditResult,
       source_ip: event.source_ip ?? "",
       detail: event.detail ?? {},
-    }))
-    .filter((event) => {
-      if (actor && !event.actor.toLowerCase().includes(actor)) return false;
-      if (query.action && !event.action.startsWith(query.action)) return false;
-      if (query.result && event.result !== query.result) return false;
-      return true;
-    });
-  const page = Math.max(1, query.page ?? 1);
-  const pageSize = Math.max(1, query.page_size ?? 20);
-  const start = (page - 1) * pageSize;
-  return { items: items.slice(start, start + pageSize), total: items.length, page, page_size: pageSize };
+    }));
+  return { items, total: raw.total, page, page_size: pageSize };
 }
 
 export function getUsage(days: 7 | 30 | 90) {
@@ -65,6 +62,10 @@ export function getUsage(days: 7 | 30 | 90) {
 
 export function getSystemStatus() {
   return request<SystemStatus>("/system/status");
+}
+
+export function getSummary() {
+  return request<PlatformSummary>("/summary");
 }
 
 export function createBackup() {

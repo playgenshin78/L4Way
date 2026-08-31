@@ -76,8 +76,15 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		}
 	}
 	capabilities, _ := json.Marshal(shared.DefaultCapabilities())
-	for _, nodeID := range []string{"node-a", "node-b"} {
-		if err := repository.RecordHello(ctx, store.HelloRecord{NodeID: nodeID, AgentVersion: "test", Capabilities: capabilities, ObservedAt: time.Now().UTC()}); err != nil {
+	supportedSchemas, _ := json.Marshal(spec.SupportedSchemaVersions())
+	for index, nodeID := range []string{"node-a", "node-b"} {
+		observedAddresses, _ := json.Marshal([]store.ObservedAddress{{
+			Address: fmt.Sprintf("198.51.100.%d", 10+index), InterfaceName: "eth0", Scope: "public", DefaultRoute: true,
+		}})
+		if err := repository.RecordHello(ctx, store.HelloRecord{
+			NodeID: nodeID, AgentVersion: "test", Capabilities: capabilities, SupportedSchemas: supportedSchemas,
+			ObservedAddresses: observedAddresses, ObservedAt: time.Now().UTC(),
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +93,10 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		Nodes: []cluster.Node{
 			{
 				ID: "node-a", Enabled: true, Roles: []cluster.NodeRole{cluster.RoleIngress},
-				ListenIPs:     []netip.Addr{netip.MustParseAddr("198.51.100.10")},
+				ListenIPs: []netip.Addr{
+					netip.MustParseAddr("198.51.100.10"),
+					netip.MustParseAddr("198.51.100.12"), // legacy configured but not Agent-observed
+				},
 				FailureDomain: "zone-a", Capacity: cluster.Capacity{MaxForwards: 100},
 				FabricLinks: []cluster.FabricLink{{
 					ID: "link-a-b", PeerNodeID: "node-b", Transport: spec.FabricDirectL3, Interface: "eth1",
@@ -140,6 +150,11 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	if initialForwards.status != http.StatusOK || !bytes.Contains(initialForwards.body, []byte(`"items":[]`)) {
 		t.Fatalf("new installation must not expose custom forwards: status=%d body=%s", initialForwards.status, initialForwards.body)
 	}
+	ownerSummary := requestJSON(t, ownerClient, http.MethodGet, httpServer.URL+"/api/v1/summary", "", "")
+	if ownerSummary.status != http.StatusOK || !bytes.Contains(ownerSummary.body, []byte(`"nodes_total":2`)) ||
+		!bytes.Contains(ownerSummary.body, []byte(`"plan_revision":1`)) || !bytes.Contains(ownerSummary.body, []byte(`"allowed_actions"`)) {
+		t.Fatalf("Owner summary status=%d body=%s", ownerSummary.status, ownerSummary.body)
+	}
 	installCommand := requestJSON(t, ownerClient, http.MethodPost, httpServer.URL+"/api/v1/nodes/install-command", `{"node_id":"node-c","ttl_seconds":300}`, ownerCSRF)
 	if installCommand.status != http.StatusCreated || !bytes.Contains(installCommand.body, []byte(`curl --fail`)) ||
 		!bytes.Contains(installCommand.body, []byte(`bash -s -- agent --release-url`)) ||
@@ -150,10 +165,20 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	if ownerNodes.status != http.StatusOK || !bytes.Contains(ownerNodes.body, []byte(`"id":"node-c"`)) {
 		t.Fatalf("Owner node list status=%d body=%s", ownerNodes.status, ownerNodes.body)
 	}
+	invalidBind := requestJSON(t, ownerClient, http.MethodPatch, httpServer.URL+"/api/v1/nodes/node-a/configuration",
+		`{"resource_version":1,"listen_ips":["203.0.113.77"]}`, ownerCSRF)
+	if invalidBind.status != http.StatusBadRequest || !bytes.Contains(invalidBind.body, []byte(`"node_bind_address_not_observed"`)) {
+		t.Fatalf("unobserved node bind address was accepted: status=%d body=%s", invalidBind.status, invalidBind.body)
+	}
 	protocolPolicy := requestJSON(t, ownerClient, http.MethodPatch, httpServer.URL+"/api/v1/nodes/node-a/protocol-blocks",
 		`{"resource_version":1,"protocol_blocks":{"http":true,"https":true,"socks":true,"tls":true}}`, ownerCSRF)
-	if protocolPolicy.status != http.StatusNoContent {
+	if protocolPolicy.status != http.StatusAccepted || !bytes.Contains(protocolPolicy.body, []byte(`"sync_status":"syncing"`)) {
 		t.Fatalf("update node protocol policy status=%d body=%s", protocolPolicy.status, protocolPolicy.body)
+	}
+	protocolPolicyWhileSyncing := requestJSON(t, ownerClient, http.MethodPatch, httpServer.URL+"/api/v1/nodes/node-a/protocol-blocks",
+		`{"resource_version":2,"protocol_blocks":{"http":true,"https":true,"socks":true,"tls":true}}`, ownerCSRF)
+	if protocolPolicyWhileSyncing.status != http.StatusOK || !bytes.Contains(protocolPolicyWhileSyncing.body, []byte(`"sync_status":"syncing"`)) {
+		t.Fatalf("unchanged syncing protocol policy was reported incorrectly: status=%d body=%s", protocolPolicyWhileSyncing.status, protocolPolicyWhileSyncing.body)
 	}
 	settleManagementRollout(t, repository, "default", "node-a")
 	policyPlan, err := repository.ActiveClusterPlan(ctx, "default")
@@ -225,6 +250,14 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	if updated.status != http.StatusOK {
 		t.Fatalf("update policy status=%d body=%s", updated.status, updated.body)
 	}
+	unobservedLine := requestJSON(t, ownerClient, http.MethodPost, httpServer.URL+"/api/v1/lines", `{
+	      "name":"Invalid bind","type":"direct","ingress_node_id":"node-a",
+	      "bind_address":"198.51.100.12","access_host":"edge.example.com","port_start":11990,"port_end":11999,
+	      "tenant_ids":["tenant-a"],"allow_new_forwards":true
+	    }`, ownerCSRF)
+	if unobservedLine.status != http.StatusBadRequest || !bytes.Contains(unobservedLine.body, []byte(`"line_bind_address_not_observed"`)) {
+		t.Fatalf("line accepted a bind address not observed by its Agent: status=%d body=%s", unobservedLine.status, unobservedLine.body)
+	}
 	lineCreated := requestJSON(t, ownerClient, http.MethodPost, httpServer.URL+"/api/v1/lines", `{
 	      "name":"Tenant A relay","type":"relay","ingress_node_id":"node-a","exit_node_id":"node-b",
 	      "listen_address":"198.51.100.10","port_start":12000,"port_end":12002,
@@ -264,6 +297,11 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("Tenant login status=%d body=%s", tenantLogin.status, tenantLogin.body)
 	}
 	tenantCSRF := cookieValue(t, tenantClient, httpServer.URL, csrfCookieName)
+	tenantSummary := requestJSON(t, tenantClient, http.MethodGet, httpServer.URL+"/api/v1/summary", "", "")
+	if tenantSummary.status != http.StatusOK || bytes.Contains(tenantSummary.body, []byte(`"nodes_total"`)) ||
+		bytes.Contains(tenantSummary.body, []byte(`"tenants_total"`)) || bytes.Contains(tenantSummary.body, []byte(`"plan_revision"`)) {
+		t.Fatalf("Tenant summary exposed Owner-only control-plane state: status=%d body=%s", tenantSummary.status, tenantSummary.body)
+	}
 	tenantNodePolicy := requestJSON(t, tenantClient, http.MethodPatch, httpServer.URL+"/api/v1/nodes/node-a/protocol-blocks",
 		`{"resource_version":2,"protocol_blocks":{"http":false,"https":false,"socks":false,"tls":false}}`, tenantCSRF)
 	if tenantNodePolicy.status != http.StatusForbidden {
@@ -328,7 +366,8 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	    }`, createdLine.Data.ID)
 	createdForward := requestJSON(t, tenantClient, http.MethodPost, httpServer.URL+"/api/v1/forwards", validForward, tenantCSRF)
 	if createdForward.status != http.StatusCreated || !bytes.Contains(createdForward.body, []byte(`"tenant_id":"tenant-a"`)) ||
-		!bytes.Contains(createdForward.body, []byte(`"listen":{"address":"198.51.100.10","port":12000}`)) {
+		!bytes.Contains(createdForward.body, []byte(`"access_endpoint":{"address":"198.51.100.10","port":12000}`)) ||
+		bytes.Contains(createdForward.body, []byte(`"listen"`)) || bytes.Contains(createdForward.body, []byte(`"bind_endpoint"`)) {
 		t.Fatalf("create forward status=%d body=%s", createdForward.status, createdForward.body)
 	}
 	var createdEnvelope struct {
@@ -346,10 +385,10 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("decode created forward: %v body=%s", err, createdForward.body)
 	}
 	forwardID := createdEnvelope.Data.Forward.ID
-	forgedAdvancedUpdate := fmt.Sprintf(`{
+	forgedAdvancedUpdate := `{
 	      "protocols":["tcp"],"target":{"address":"10.2.0.5","port":443},
 	      "expires_at":"2027-01-01T00:00:00Z","resource_version":1
-	    }`)
+	    }`
 	if response := requestJSON(t, tenantClient, http.MethodPatch, httpServer.URL+"/api/v1/forwards/"+forwardID, forgedAdvancedUpdate, tenantCSRF); response.status != http.StatusForbidden || !bytes.Contains(response.body, []byte("由管理员管理")) {
 		t.Fatalf("tenant could modify Owner-only forward fields: status=%d body=%s", response.status, response.body)
 	}
@@ -379,8 +418,12 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("denied target status=%d body=%s", deniedForward.status, deniedForward.body)
 	}
 	listedForwards := requestJSON(t, tenantClient, http.MethodGet, httpServer.URL+"/api/v1/forwards", "", "")
-	if listedForwards.status != http.StatusOK || !bytes.Contains(listedForwards.body, []byte(forwardID)) || bytes.Contains(listedForwards.body, []byte(`"ingress_node_id"`)) || bytes.Contains(listedForwards.body, []byte(`"exit_node_id"`)) {
+	if listedForwards.status != http.StatusOK || !bytes.Contains(listedForwards.body, []byte(forwardID)) || bytes.Contains(listedForwards.body, []byte(`"ingress_node_id"`)) || bytes.Contains(listedForwards.body, []byte(`"exit_node_id"`)) || bytes.Contains(listedForwards.body, []byte(`"plan_revision"`)) {
 		t.Fatalf("list forwards status=%d body=%s", listedForwards.status, listedForwards.body)
+	}
+	filteredForwards := requestJSON(t, tenantClient, http.MethodGet, httpServer.URL+"/api/v1/forwards?limit=1&offset=0&protocol=tcp&search="+forwardID, "", "")
+	if filteredForwards.status != http.StatusOK || !bytes.Contains(filteredForwards.body, []byte(`"total":1`)) || !bytes.Contains(filteredForwards.body, []byte(`"limit":1`)) || !bytes.Contains(filteredForwards.body, []byte(forwardID)) {
+		t.Fatalf("filtered forwards status=%d body=%s", filteredForwards.status, filteredForwards.body)
 	}
 	settleManagementRollout(t, repository, "default", "node-a")
 	directForwardBody := fmt.Sprintf(`{
@@ -426,7 +469,8 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("concurrent automatic allocation created %d forwards; expected exactly one before the previous rollout settles", len(successfulDirectCreates))
 	}
 	createdDirectForward := successfulDirectCreates[0]
-	if createdDirectForward.status != http.StatusCreated || !bytes.Contains(createdDirectForward.body, []byte(`"listen":{"address":"198.51.100.10","port":12003}`)) ||
+	if createdDirectForward.status != http.StatusCreated || !bytes.Contains(createdDirectForward.body, []byte(`"access_endpoint":{"address":"198.51.100.10","port":12003}`)) ||
+		bytes.Contains(createdDirectForward.body, []byte(`"listen"`)) || bytes.Contains(createdDirectForward.body, []byte(`"bind_endpoint"`)) ||
 		bytes.Contains(createdDirectForward.body, []byte(`"ingress_node_id"`)) || bytes.Contains(createdDirectForward.body, []byte(`"path_mode"`)) {
 		t.Fatalf("create direct line forward status=%d body=%s", createdDirectForward.status, createdDirectForward.body)
 	}
@@ -442,6 +486,25 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	}
 	directForwardID := directEnvelope.Data.Forward.ID
 	settleManagementRollout(t, repository, "default", "node-a")
+	profilePlan, err := repository.ActiveClusterPlan(ctx, "default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeProfileUpdate := fmt.Sprintf(`{
+	  "resource_version":%d,"allow_new_work":false,"roles":["exit"],
+	  "listen_ips":["198.51.100.10"],"labels":{},"capacity":{"max_forwards":100}
+	}`, profilePlan.Plan.Revision)
+	profileResponse := requestJSON(t, ownerClient, http.MethodPatch, httpServer.URL+"/api/v1/nodes/node-a/configuration", nodeProfileUpdate, ownerCSRF)
+	if profileResponse.status != http.StatusOK || !bytes.Contains(profileResponse.body, []byte(`"sync_status":"in_sync"`)) {
+		t.Fatalf("in-use node admission profile remained locked: status=%d body=%s", profileResponse.status, profileResponse.body)
+	}
+	// PATCH must preserve every omitted field. In particular, changing the
+	// public address must not clear tenant grants or alter node/port admission.
+	lineAccessUpdate := `{"access_host":"relay.example.com","resource_version":1}`
+	lineAccessResponse := requestJSON(t, ownerClient, http.MethodPatch, httpServer.URL+"/api/v1/lines/"+createdLine.Data.ID, lineAccessUpdate, ownerCSRF)
+	if lineAccessResponse.status != http.StatusOK || !bytes.Contains(lineAccessResponse.body, []byte(`"access_host":"relay.example.com"`)) {
+		t.Fatalf("client access address could not be edited independently: status=%d body=%s", lineAccessResponse.status, lineAccessResponse.body)
+	}
 
 	relayUDPLocalTargetUpdate := fmt.Sprintf(`{
 	      "line_id":%q,"auto_port":false,"protocols":["tcp","udp"],
@@ -451,12 +514,11 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("relay forward update accepted an exit-local UDP target: status=%d body=%s", response.status, response.body)
 	}
 
-	updatedForwardBody := fmt.Sprintf(`{
-	      "line_id":%q,"auto_port":false,"protocols":["tcp"],
-	      "target":{"address":"10.2.0.6","port":443},"enabled":true,"resource_version":1
-	    }`, createdLine.Data.ID)
+	updatedForwardBody := `{"listen":{"port":12001},"resource_version":1}`
 	updatedForward := requestJSON(t, tenantClient, http.MethodPatch, httpServer.URL+"/api/v1/forwards/"+forwardID, updatedForwardBody, tenantCSRF)
-	if updatedForward.status != http.StatusOK || !bytes.Contains(updatedForward.body, []byte(`"resource_version":2`)) {
+	if updatedForward.status != http.StatusOK || !bytes.Contains(updatedForward.body, []byte(`"resource_version":2`)) ||
+		!bytes.Contains(updatedForward.body, []byte(`"access_endpoint":{"address":"relay.example.com","port":12001}`)) ||
+		!bytes.Contains(updatedForward.body, []byte(`"port_editable":true`)) {
 		t.Fatalf("update forward status=%d body=%s", updatedForward.status, updatedForward.body)
 	}
 	settleManagementRollout(t, repository, "default", "node-a")
@@ -478,16 +540,26 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	}
 
 	deleting := requestJSON(t, tenantClient, http.MethodDelete, httpServer.URL+"/api/v1/forwards/"+forwardID+"?mode=force&resource_version=3", "", tenantCSRF)
-	if deleting.status != http.StatusAccepted || !bytes.Contains(deleting.body, []byte(`"lifecycle":"force_deleting"`)) {
+	if deleting.status != http.StatusAccepted || !bytes.Contains(deleting.body, []byte(`"kind":"forward_cleanup"`)) ||
+		!bytes.Contains(deleting.body, []byte(`"desired_status":"deleted"`)) || bytes.Contains(deleting.body, []byte(`"listen_address"`)) {
 		t.Fatalf("delete forward status=%d body=%s", deleting.status, deleting.body)
 	}
-	settleManagementRollout(t, repository, "default", "node-a")
-	finalized, err := repository.FinalizeClusterDeletes(ctx, "system:test", 10, time.Now().UTC())
-	if err != nil || finalized != 1 {
-		t.Fatalf("finalize forward deletion count=%d err=%v", finalized, err)
-	}
-	settleManagementRollout(t, repository, "default", "node-a")
 	activePlan, err := repository.ActiveClusterPlan(ctx, "default")
+	if err != nil || len(activePlan.Plan.Forwards) != 1 || forwardIndex(activePlan.Plan, directForwardID) < 0 {
+		t.Fatalf("immediate deletion did not remove active forward: %+v err=%v", activePlan.Plan.Forwards, err)
+	}
+	repeatedDelete := requestJSON(t, tenantClient, http.MethodDelete, httpServer.URL+"/api/v1/forwards/"+forwardID+"?mode=force&resource_version=3", "", tenantCSRF)
+	if repeatedDelete.status != http.StatusAccepted || !bytes.Contains(repeatedDelete.body, []byte(`"idempotent":true`)) ||
+		bytes.Contains(repeatedDelete.body, []byte(`"listen_address"`)) || bytes.Contains(repeatedDelete.body, []byte(`"plan_revision"`)) {
+		t.Fatalf("repeated delete did not return the existing redacted operation: status=%d body=%s", repeatedDelete.status, repeatedDelete.body)
+	}
+	tenantOperations := requestJSON(t, tenantClient, http.MethodGet, httpServer.URL+"/api/v1/operations", "", "")
+	if tenantOperations.status != http.StatusOK || !bytes.Contains(tenantOperations.body, []byte(`"kind":"forward_cleanup"`)) ||
+		bytes.Contains(tenantOperations.body, []byte(`"listen_address"`)) || bytes.Contains(tenantOperations.body, []byte(`"node-a"`)) {
+		t.Fatalf("tenant cleanup operation leaked topology: status=%d body=%s", tenantOperations.status, tenantOperations.body)
+	}
+	settleManagementCleanup(t, repository, "default")
+	activePlan, err = repository.ActiveClusterPlan(ctx, "default")
 	if err != nil || len(activePlan.Plan.Forwards) != 1 || forwardIndex(activePlan.Plan, directForwardID) < 0 {
 		t.Fatalf("relay forward deletion changed retained forwards: %+v err=%v", activePlan.Plan.Forwards, err)
 	}
@@ -499,12 +571,7 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	if deleteDirectForward.status != http.StatusAccepted {
 		t.Fatalf("delete direct line forward status=%d body=%s", deleteDirectForward.status, deleteDirectForward.body)
 	}
-	settleManagementRollout(t, repository, "default", "node-a")
-	finalizedDirect, err := repository.FinalizeClusterDeletes(ctx, "system:test", 10, time.Now().UTC())
-	if err != nil || finalizedDirect != 1 {
-		t.Fatalf("finalize direct forward deletion count=%d err=%v", finalizedDirect, err)
-	}
-	settleManagementRollout(t, repository, "default", "node-a")
+	settleManagementCleanup(t, repository, "default")
 	remainingPlan, err := repository.ActiveClusterPlan(ctx, "default")
 	if err != nil || len(remainingPlan.Plan.Forwards) != 0 {
 		t.Fatalf("deleted line forwards remained in plan: %+v err=%v", remainingPlan.Plan.Forwards, err)
@@ -513,7 +580,7 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	if blockedByLine.status != http.StatusConflict || !bytes.Contains(blockedByLine.body, []byte(`使用此节点的线路`)) {
 		t.Fatalf("node revocation did not protect its line: status=%d body=%s", blockedByLine.status, blockedByLine.body)
 	}
-	deleteRelayLine := requestJSON(t, ownerClient, http.MethodDelete, httpServer.URL+"/api/v1/lines/"+createdLine.Data.ID+"?resource_version=1", "", ownerCSRF)
+	deleteRelayLine := requestJSON(t, ownerClient, http.MethodDelete, httpServer.URL+"/api/v1/lines/"+createdLine.Data.ID+"?resource_version=2", "", ownerCSRF)
 	if deleteRelayLine.status != http.StatusNoContent {
 		t.Fatalf("delete unused relay line status=%d body=%s", deleteRelayLine.status, deleteRelayLine.body)
 	}
@@ -581,9 +648,13 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 		t.Fatalf("uninstalled node identity was not revoked: %+v err=%v", nodesAfterUninstall, err)
 	}
 
-	audit := requestJSON(t, ownerClient, http.MethodGet, httpServer.URL+"/api/v1/audit?page_size=100", "", "")
-	if audit.status != http.StatusOK || !bytes.Contains(audit.body, []byte(`"tenant.policy.update"`)) || !bytes.Contains(audit.body, []byte(`"node.protocol_blocks.update"`)) || !bytes.Contains(audit.body, []byte(`"authorization.denied"`)) || !bytes.Contains(audit.body, []byte(`"forward.tcp_check"`)) || !bytes.Contains(audit.body, []byte(`"node.upgrade"`)) || !bytes.Contains(audit.body, []byte(`"node.uninstall"`)) {
+	audit := requestJSON(t, ownerClient, http.MethodGet, httpServer.URL+"/api/v1/audit?limit=100", "", "")
+	if audit.status != http.StatusOK || !bytes.Contains(audit.body, []byte(`"total":`)) || !bytes.Contains(audit.body, []byte(`"resource_name":`)) || !bytes.Contains(audit.body, []byte(`"tenant.policy.update"`)) || !bytes.Contains(audit.body, []byte(`"node.protocol_blocks.update"`)) || !bytes.Contains(audit.body, []byte(`"authorization.denied"`)) || !bytes.Contains(audit.body, []byte(`"forward.tcp_check"`)) || !bytes.Contains(audit.body, []byte(`"node.upgrade"`)) || !bytes.Contains(audit.body, []byte(`"node.uninstall"`)) {
 		t.Fatalf("audit status=%d body=%s", audit.status, audit.body)
+	}
+	filteredAudit := requestJSON(t, ownerClient, http.MethodGet, httpServer.URL+"/api/v1/audit?limit=10&action=forward.tcp_check&result=success", "", "")
+	if filteredAudit.status != http.StatusOK || !bytes.Contains(filteredAudit.body, []byte(`"total":1`)) || !bytes.Contains(filteredAudit.body, []byte(`"forward.tcp_check"`)) {
+		t.Fatalf("filtered audit status=%d body=%s", filteredAudit.status, filteredAudit.body)
 	}
 	usageResponse := requestJSON(t, ownerClient, http.MethodGet, httpServer.URL+"/api/v1/usage?days=7", "", "")
 	if usageResponse.status != http.StatusOK || !bytes.Contains(usageResponse.body, []byte(`"scope":"platform"`)) || !bytes.Contains(usageResponse.body, []byte(`"range_days":7`)) ||
@@ -662,6 +733,81 @@ func TestChecksumURLForReleasePreservesQuery(t *testing.T) {
 	}
 }
 
+func TestNodeProfileDefaultsToSimpleNonHAMode(t *testing.T) {
+	profile, err := nodeProfileFromInput("node-a", nodeConfigurationInput{
+		ListenIPs: []string{"10.0.0.7"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !profile.Enabled || profile.FailureDomain != "default" || profile.Capacity.MaxForwards != 1000 ||
+		len(profile.Roles) != 2 || profile.Roles[0] != cluster.RoleIngress || profile.Roles[1] != cluster.RoleExit {
+		t.Fatalf("unexpected simple node defaults: %+v", profile)
+	}
+}
+
+func TestResourceStateJSONIsFlatAndNeverUsesNullArrays(t *testing.T) {
+	payload, err := json.Marshal(struct {
+		ID string `json:"id"`
+		ResourceState
+	}{ID: "resource-a", ResourceState: newResourceState("active")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{`"desired_status":"active"`, `"sync_status":"in_sync"`, `"allowed_actions":[]`, `"blocked_reasons":[]`} {
+		if !bytes.Contains(payload, []byte(expected)) {
+			t.Fatalf("state master is not a flat stable JSON contract: %s", payload)
+		}
+	}
+	if bytes.Contains(payload, []byte(`"ResourceState"`)) || bytes.Contains(payload, []byte(`null`)) {
+		t.Fatalf("state master leaked an implementation wrapper or null collection: %s", payload)
+	}
+}
+
+func TestCleanupStateUsesStableErrorCodeForUpgradeGuidance(t *testing.T) {
+	ordinary := cleanupOperationViewFor(store.ForwardCleanupTask{
+		ID: "cleanup-a", ForwardID: "forward-a", LineID: "line-a", Status: "failed",
+		Nodes: []store.ForwardCleanupNode{{NodeID: "node-a", Status: "permanent_error", ErrorCode: "APPLY_ERROR_CODE_APPLY_FAILED"}},
+	}, true)
+	if !containsStateValue(ordinary.BlockedReasons, "cleanup_failed") || containsStateValue(ordinary.BlockedReasons, "agent_upgrade_required") {
+		t.Fatalf("ordinary permanent cleanup failure was misclassified: %+v", ordinary.BlockedReasons)
+	}
+	upgrade := cleanupOperationViewFor(store.ForwardCleanupTask{
+		ID: "cleanup-b", ForwardID: "forward-b", LineID: "line-b", Status: "failed",
+		Nodes: []store.ForwardCleanupNode{{NodeID: "node-b", Status: "permanent_error", ErrorCode: "agent_upgrade_required"}},
+	}, true)
+	if !containsStateValue(upgrade.BlockedReasons, "cleanup_failed") || !containsStateValue(upgrade.BlockedReasons, "agent_upgrade_required") {
+		t.Fatalf("Agent upgrade cleanup failure lost its stable reason: %+v", upgrade.BlockedReasons)
+	}
+}
+
+func TestForwardStateDoesNotReportInSyncWhenRequiredNodeIsMissing(t *testing.T) {
+	now := time.Now().UTC()
+	server := &Server{config: Config{Now: func() time.Time { return now }, NodeOfflineAfter: 90 * time.Second}}
+	view := forwardView{
+		ID: "forward-a", TenantID: "owner", LineID: "line-a", IngressNodeID: "node-a", Lifecycle: spec.LifecycleActive,
+		Listen: &spec.Endpoint{Address: netip.MustParseAddr("198.51.100.10"), Port: 8888}, ResourceState: newResourceState("active"),
+	}
+	runtime := newForwardRuntimeViewContext(now)
+	runtime.placements[view.ID] = cluster.Placement{ForwardID: view.ID, IngressID: "node-a", PathMode: spec.PathDirect}
+	runtime.lines[view.LineID] = store.TunnelTemplate{ID: view.LineID, Name: "Line A", AccessHost: "edge.example.com"}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/forwards/forward-a", nil)
+	request = request.WithContext(context.WithValue(request.Context(), sessionContextKey, iam.Session{Account: iam.Account{Role: iam.RoleOwner}}))
+	result := server.decorateForwardView(request, view, runtime)
+	if result.SyncStatus != syncError || result.NodeStatus != "offline" || !containsStateValue(result.BlockedReasons, "required_node_unavailable") {
+		t.Fatalf("missing required node was not projected as an error: %+v", result.ResourceState)
+	}
+}
+
+func containsStateValue(values []string, expected string) bool {
+	for _, value := range values {
+		if value == expected {
+			return true
+		}
+	}
+	return false
+}
+
 func TestPlanWithoutNodeRemovesReciprocalFabricLinks(t *testing.T) {
 	plan := cluster.Plan{Nodes: []cluster.Node{
 		{ID: "node-a", FabricLinks: []cluster.FabricLink{{ID: "ab", PeerNodeID: "node-b"}}},
@@ -684,6 +830,51 @@ func planHasNode(plan cluster.Plan, nodeID string) bool {
 		}
 	}
 	return false
+}
+
+func settleManagementCleanup(t *testing.T, repository *store.Store, planID string) {
+	t.Helper()
+	for attempt := 0; attempt < 8; attempt++ {
+		tasks, err := repository.ListForwardCleanupTasks(context.Background(), planID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending := false
+		for _, task := range tasks {
+			pending = pending || task.Status != "completed" && task.Status != "abandoned"
+		}
+		if !pending {
+			return
+		}
+		record, err := repository.ActiveClusterPlan(context.Background(), planID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, node := range record.Plan.Nodes {
+			snapshot, exists, err := repository.LatestSnapshot(context.Background(), node.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !exists {
+				continue
+			}
+			desired, err := spec.DecodeDesiredJSON(snapshot.DesiredStateJSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(desired.CleanupTasks) == 0 {
+				continue
+			}
+			if err := repository.RecordApplyResult(context.Background(), store.ApplyRecord{
+				NodeID: node.ID, Generation: snapshot.Generation, DesiredChecksum: snapshot.DesiredChecksum,
+				ProgramChecksum: strings.Repeat("c", 64), Status: "applied",
+				ErrorCode: controlv1.ApplyErrorCode_APPLY_ERROR_CODE_NONE.String(), ObservedAt: time.Now().UTC(),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	t.Fatalf("forward cleanup did not settle")
 }
 
 func settleManagementRollout(t *testing.T, repository *store.Store, planID, retiredOrPrimaryNodeID string) {
@@ -895,7 +1086,7 @@ func TestSourceIPRequiresExplicitTrustedProxyConfiguration(t *testing.T) {
 	loopback := httptest.NewRequest(http.MethodGet, "http://controller.test/", nil)
 	loopback.RemoteAddr = "127.0.0.1:43210"
 	loopback.Header.Set("X-Forwarded-For", "203.0.113.44, 127.0.0.1")
-	if actual := sourceIP(loopback); actual != "127.0.0.1" {
+	if actual := sourceIPWithTrustedProxy(loopback, false); actual != "127.0.0.1" {
 		t.Fatalf("default source IP should ignore forwarding headers, got %q", actual)
 	}
 	if actual := sourceIPWithTrustedProxy(loopback, true); actual != "203.0.113.44" {

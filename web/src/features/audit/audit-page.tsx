@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
-import { Badge } from "@/components/ui/badge";
+import { StatusDot } from "@/components/shared/resource-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,20 +18,34 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { listAudit } from "@/lib/api/system";
 import type { AuditEvent, AuditResult } from "@/lib/api/types";
 import { useDebouncedValue } from "@/lib/hooks/use-debounce";
-import { formatBytes, formatDateTime } from "@/lib/utils";
+import { cn, formatBytes, formatDateTime } from "@/lib/utils";
 
-const resultVariant: Record<AuditResult, "success" | "destructive" | "warning"> = {
-  success: "success",
-  failure: "destructive",
-  denied: "warning",
+const resultTone: Record<AuditResult, "ok" | "danger" | "warn"> = {
+  success: "ok",
+  failure: "danger",
+  denied: "warn",
 };
 const resultLabel: Record<AuditResult, string> = { success: "成功", failure: "失败", denied: "拒绝" };
+
+/**
+ * 审计结果：圆点加一个词，不用徽章。
+ * 这一列几乎每行都是「成功」，每行都盖一枚绿色色块之后，
+ * 真正需要被看见的那两行失败就淹在色块里了。概览的最近活动共用这一个写法。
+ */
+export function AuditResultTag({ result }: { result: AuditResult }) {
+  return (
+    <span className={cn("inline-flex items-center gap-2 text-body-sm", result === "success" ? undefined : "font-medium")}>
+      <StatusDot tone={resultTone[result]} />
+      {resultLabel[result]}
+    </span>
+  );
+}
 
 const actionLabels: Record<string, string> = {
   "auth.login": "登录",
   "auth.logout": "退出登录",
   "auth.password.change": "修改密码",
-  "auth.owner_password_recovery": "本机恢复 Owner 密码",
+  "auth.owner_password_recovery": "在服务器上重置管理员密码",
   "line.create": "创建线路",
   "line.update": "修改线路",
   "line.delete": "删除线路",
@@ -86,7 +101,7 @@ const detailLabels: Record<string, string> = {
   execution_node_id: "执行检查的节点",
   expires_at: "有效期",
   from: "修改前",
-  listen: "监听地址",
+  listen: "节点接收地址",
   mode: "删除方式",
   note: "备注",
   protocols: "协议",
@@ -105,7 +120,7 @@ const detailLabels: Record<string, string> = {
   second_node_id: "第二台节点",
   link_cidr: "连接私网",
   roles: "节点角色",
-  listen_ips: "监听 IP",
+  listen_ips: "允许绑定地址",
   username: "用户名",
 };
 
@@ -229,8 +244,8 @@ export function AuditPage() {
   const selectedDetailEntries = detail ? detailEntries(detail.detail) : [];
 
   return (
-    <div>
-      <PageHeader title="审计" description="记录登录和管理操作，便于追踪变更与排查问题" />
+    <PageBody>
+      <PageHeader title="审计" />
 
       <Card>
         <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
@@ -343,21 +358,21 @@ export function AuditPage() {
                     tabIndex={0}
                     aria-label={`查看审计详情 ${actionLabel(e.action)}`}
                   >
-                    <TableCell data-label="时间" className="whitespace-nowrap text-xs text-muted-foreground">
+                    <TableCell data-label="时间" className="whitespace-nowrap text-body-sm text-muted-foreground">
                       {formatDateTime(e.created_at)}
                     </TableCell>
                     <TableCell data-label="操作者">
                       <span className="font-medium">{actorName(e)}</span>
                       {!isSystemActor(e) ? (
-                        <span className="ml-1 text-xs text-muted-foreground">（{actorRoleLabel(e)}）</span>
+                        <span className="ml-1 text-body-sm text-muted-foreground">（{actorRoleLabel(e)}）</span>
                       ) : null}
                     </TableCell>
-                    <TableCell data-label="动作" data-card-primary="true" className="text-sm font-medium">{actionLabel(e.action)}</TableCell>
-                    <TableCell data-label="操作对象" className="text-xs">{resourceName(e)}</TableCell>
+                    <TableCell data-label="动作" data-card-primary="true" className="text-body-sm font-medium">{actionLabel(e.action)}</TableCell>
+                    <TableCell data-label="操作对象" className="text-body-sm">{resourceName(e)}</TableCell>
                     <TableCell data-label="结果">
-                      <Badge variant={resultVariant[e.result]}>{resultLabel[e.result]}</Badge>
+                      <AuditResultTag result={e.result} />
                     </TableCell>
-                    <TableCell data-label="来源 IP" className="font-mono text-xs text-muted-foreground">{e.source_ip}</TableCell>
+                    <TableCell data-label="来源 IP" className="font-mono text-body-sm text-muted-foreground">{e.source_ip}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -386,7 +401,7 @@ export function AuditPage() {
             <SheetDescription>{detail ? formatDateTime(detail.created_at) : ""}</SheetDescription>
           </SheetHeader>
           {detail ? (
-            <dl className="mt-4 space-y-3 text-sm">
+            <dl className="mt-4 space-y-3 text-body">
               {[
                 ["操作者", actorDisplay(detail)],
                 ["操作对象", resourceName(detail)],
@@ -400,7 +415,7 @@ export function AuditPage() {
               ))}
               {selectedDetailEntries.length > 0 ? (
                 <>
-                  <div className="pt-2 text-sm font-medium">补充信息</div>
+                  <div className="pt-2 text-body-sm font-medium">补充信息</div>
                   {selectedDetailEntries.map(([label, value]) => (
                     <div key={label} className="flex justify-between gap-4">
                       <dt className="shrink-0 text-muted-foreground">{label}</dt>
@@ -413,6 +428,6 @@ export function AuditPage() {
           ) : null}
         </SheetContent>
       </Sheet>
-    </div>
+    </PageBody>
   );
 }

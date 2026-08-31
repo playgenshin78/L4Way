@@ -1,43 +1,22 @@
-import { Badge } from "@/components/ui/badge";
-import type { ForwardStatus, NodeStatus, TenantStatus } from "@/lib/api/types";
-import { cn } from "@/lib/utils";
+import { StatusDot } from "@/components/shared/resource-state";
+import type { TenantStatus } from "@/lib/api/types";
 
-const forwardMap: Record<ForwardStatus, { label: string; variant: "success" | "secondary" | "warning" | "destructive" }> = {
-  active: { label: "运行中", variant: "success" },
-  paused: { label: "已暂停", variant: "secondary" },
-  draining: { label: "平滑删除中", variant: "warning" },
-  force_deleting: { label: "立即删除中", variant: "destructive" },
+const tenantMap: Record<TenantStatus, { label: string; tone: "ok" | "warn" }> = {
+  active: { label: "正常", tone: "ok" },
+  disabled: { label: "已禁用", tone: "warn" },
 };
 
-const nodeMap: Record<NodeStatus, { label: string; variant: "success" | "secondary" | "warning" | "destructive"; dot: string }> = {
-  pending: { label: "待注册", variant: "warning", dot: "bg-warning" },
-  needs_configuration: { label: "待配置", variant: "warning", dot: "bg-warning" },
-  online: { label: "在线", variant: "success", dot: "bg-success" },
-  offline: { label: "离线", variant: "secondary", dot: "bg-muted-foreground" },
-  revoked: { label: "已停用", variant: "destructive", dot: "bg-destructive" },
-};
-
-const tenantMap: Record<TenantStatus, { label: string; variant: "success" | "secondary" }> = {
-  active: { label: "正常", variant: "success" },
-  disabled: { label: "已禁用", variant: "secondary" },
-};
-
-export function ForwardStatusBadge({ status }: { status: ForwardStatus }) {
-  const m = forwardMap[status];
-  return <Badge variant={m.variant}>{m.label}</Badge>;
-}
-
-export function NodeStatusBadge({ status }: { status: NodeStatus }) {
-  const m = nodeMap[status];
-  return (
-    <Badge variant={m.variant}>
-      <span className={cn("h-1.5 w-1.5 rounded-full", m.dot)} aria-hidden />
-      {m.label}
-    </Badge>
-  );
-}
-
+/**
+ * 圆点 + 文字，不用徽章。
+ * 一个满是「正常」的列表如果每行都盖一枚色块，色块就不再代表「注意这里」；
+ * 而且租户只有正常/已禁用两态，一个点加两个字就说完了。
+ */
 export function TenantStatusBadge({ status }: { status: TenantStatus }) {
   const m = tenantMap[status];
-  return <Badge variant={m.variant}>{m.label}</Badge>;
+  return (
+    <span className="inline-flex items-center gap-2 text-body-sm">
+      <StatusDot tone={m.tone} />
+      {m.label}
+    </span>
+  );
 }

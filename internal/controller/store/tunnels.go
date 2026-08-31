@@ -24,6 +24,7 @@ type TunnelTemplate struct {
 	IngressNodeID   string        `json:"ingress_node_id"`
 	ExitNodeID      string        `json:"exit_node_id"`
 	ListenAddress   netip.Addr    `json:"listen_address"`
+	AccessHost      string        `json:"access_host"`
 	PortStart       uint16        `json:"port_start"`
 	PortEnd         uint16        `json:"port_end"`
 	Enabled         bool          `json:"enabled"`
@@ -73,6 +74,20 @@ func (t TunnelTemplate) Canonical() (TunnelTemplate, error) {
 	if !t.ListenAddress.IsValid() || !t.ListenAddress.Is4() || t.ListenAddress.IsUnspecified() || t.ListenAddress.IsMulticast() {
 		return TunnelTemplate{}, errors.New("入口 IP 无效")
 	}
+	t.AccessHost = strings.TrimSpace(t.AccessHost)
+	if t.AccessHost == "" {
+		t.AccessHost = t.ListenAddress.String()
+	} else if address, err := netip.ParseAddr(t.AccessHost); err == nil {
+		address = address.Unmap()
+		if !address.Is4() || address.IsUnspecified() || address.IsMulticast() {
+			return TunnelTemplate{}, errors.New("客户端访问地址必须是有效的 IPv4 地址或域名")
+		}
+		t.AccessHost = address.String()
+	} else if hostname, err := spec.NormalizeHostname(t.AccessHost); err != nil {
+		return TunnelTemplate{}, errors.New("客户端访问地址必须是有效的 IPv4 地址或域名")
+	} else {
+		t.AccessHost = hostname
+	}
 	if t.PortStart == 0 || t.PortEnd == 0 || t.PortStart > t.PortEnd {
 		return TunnelTemplate{}, errors.New("自动端口范围无效")
 	}
@@ -114,9 +129,9 @@ func (s *Store) CreateTunnelTemplate(ctx context.Context, template TunnelTemplat
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
-INSERT INTO tunnel_templates(id,name,ingress_node_id,exit_node_id,listen_address,port_start,port_end,enabled,resource_version)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1)`,
-		canonical.ID, canonical.Name, canonical.IngressNodeID, canonical.ExitNodeID, canonical.ListenAddress.String(),
+INSERT INTO tunnel_templates(id,name,ingress_node_id,exit_node_id,listen_address,access_host,port_start,port_end,enabled,resource_version)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1)`,
+		canonical.ID, canonical.Name, canonical.IngressNodeID, canonical.ExitNodeID, canonical.ListenAddress.String(), canonical.AccessHost,
 		int64(canonical.PortStart), int64(canonical.PortEnd), canonical.Enabled); err != nil {
 		return TunnelTemplate{}, fmt.Errorf("insert tunnel template: %w", err)
 	}
@@ -136,7 +151,7 @@ func (s *Store) TunnelTemplateByID(ctx context.Context, tunnelID string) (Tunnel
 		return TunnelTemplate{}, err
 	}
 	template, err := scanTunnelTemplate(s.pool.QueryRow(ctx, `
-SELECT id,name,ingress_node_id,exit_node_id,listen_address,port_start,port_end,enabled,resource_version,created_at,updated_at
+SELECT id,name,ingress_node_id,exit_node_id,listen_address,access_host,port_start,port_end,enabled,resource_version,created_at,updated_at
 FROM tunnel_templates WHERE id=$1`, tunnelID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.directLineTemplateByID(ctx, tunnelID)
@@ -162,7 +177,7 @@ func (s *Store) ListTunnelTemplates(ctx context.Context, tenantID string) ([]Tun
 		}
 	}
 	query := `
-SELECT t.id,t.name,t.ingress_node_id,t.exit_node_id,t.listen_address,t.port_start,t.port_end,t.enabled,t.resource_version,t.created_at,t.updated_at
+SELECT t.id,t.name,t.ingress_node_id,t.exit_node_id,t.listen_address,t.access_host,t.port_start,t.port_end,t.enabled,t.resource_version,t.created_at,t.updated_at
 FROM tunnel_templates t`
 	args := []any{}
 	if tenantID != "" && tenantID != "owner" {
@@ -238,10 +253,10 @@ func (s *Store) UpdateTunnelTemplate(ctx context.Context, template TunnelTemplat
 	}
 	defer tx.Rollback(ctx)
 	result, err := tx.Exec(ctx, `
-UPDATE tunnel_templates SET name=$2,ingress_node_id=$3,exit_node_id=$4,listen_address=$5,port_start=$6,port_end=$7,
-enabled=$8,resource_version=resource_version+1,updated_at=now()
-WHERE id=$1 AND resource_version=$9`,
-		canonical.ID, canonical.Name, canonical.IngressNodeID, canonical.ExitNodeID, canonical.ListenAddress.String(),
+UPDATE tunnel_templates SET name=$2,ingress_node_id=$3,exit_node_id=$4,listen_address=$5,access_host=$6,port_start=$7,port_end=$8,
+enabled=$9,resource_version=resource_version+1,updated_at=now()
+WHERE id=$1 AND resource_version=$10`,
+		canonical.ID, canonical.Name, canonical.IngressNodeID, canonical.ExitNodeID, canonical.ListenAddress.String(), canonical.AccessHost,
 		int64(canonical.PortStart), int64(canonical.PortEnd), canonical.Enabled, int64(canonical.ResourceVersion))
 	if err != nil {
 		return TunnelTemplate{}, fmt.Errorf("update tunnel template: %w", err)
@@ -314,7 +329,7 @@ func scanTunnelTemplate(scanner interface{ Scan(...any) error }) (TunnelTemplate
 	var listenAddress string
 	var portStart, portEnd, resourceVersion int64
 	var enabled bool
-	if err := scanner.Scan(&template.ID, &template.Name, &template.IngressNodeID, &template.ExitNodeID, &listenAddress,
+	if err := scanner.Scan(&template.ID, &template.Name, &template.IngressNodeID, &template.ExitNodeID, &listenAddress, &template.AccessHost,
 		&portStart, &portEnd, &enabled, &resourceVersion, &template.CreatedAt, &template.UpdatedAt); err != nil {
 		return TunnelTemplate{}, err
 	}
@@ -363,9 +378,9 @@ func (s *Store) createDirectLineTemplate(ctx context.Context, template TunnelTem
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
-INSERT INTO direct_line_templates(id,name,ingress_node_id,listen_address,port_start,port_end,enabled,resource_version)
-VALUES ($1,$2,$3,$4,$5,$6,$7,1)`,
-		template.ID, template.Name, template.IngressNodeID, template.ListenAddress.String(), int64(template.PortStart), int64(template.PortEnd), template.Enabled); err != nil {
+INSERT INTO direct_line_templates(id,name,ingress_node_id,listen_address,access_host,port_start,port_end,enabled,resource_version)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1)`,
+		template.ID, template.Name, template.IngressNodeID, template.ListenAddress.String(), template.AccessHost, int64(template.PortStart), int64(template.PortEnd), template.Enabled); err != nil {
 		return TunnelTemplate{}, fmt.Errorf("insert direct line: %w", err)
 	}
 	for _, tenantID := range template.TenantIDs {
@@ -381,7 +396,7 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,1)`,
 
 func (s *Store) directLineTemplateByID(ctx context.Context, lineID string) (TunnelTemplate, error) {
 	template, err := scanDirectLineTemplate(s.pool.QueryRow(ctx, `
-SELECT id,name,ingress_node_id,listen_address,port_start,port_end,enabled,resource_version,created_at,updated_at
+SELECT id,name,ingress_node_id,listen_address,access_host,port_start,port_end,enabled,resource_version,created_at,updated_at
 FROM direct_line_templates WHERE id=$1`, lineID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return TunnelTemplate{}, iam.ErrNotFound
@@ -399,7 +414,7 @@ FROM direct_line_templates WHERE id=$1`, lineID))
 
 func (s *Store) listDirectLineTemplates(ctx context.Context, tenantID string) ([]TunnelTemplate, error) {
 	query := `
-SELECT l.id,l.name,l.ingress_node_id,l.listen_address,l.port_start,l.port_end,l.enabled,l.resource_version,l.created_at,l.updated_at
+SELECT l.id,l.name,l.ingress_node_id,l.listen_address,l.access_host,l.port_start,l.port_end,l.enabled,l.resource_version,l.created_at,l.updated_at
 FROM direct_line_templates l`
 	args := []any{}
 	if tenantID != "" && tenantID != "owner" {
@@ -444,9 +459,9 @@ func (s *Store) updateDirectLineTemplate(ctx context.Context, template TunnelTem
 	}
 	defer tx.Rollback(ctx)
 	result, err := tx.Exec(ctx, `
-UPDATE direct_line_templates SET name=$2,ingress_node_id=$3,listen_address=$4,port_start=$5,port_end=$6,
-enabled=$7,resource_version=resource_version+1,updated_at=now()
-WHERE id=$1 AND resource_version=$8`, template.ID, template.Name, template.IngressNodeID, template.ListenAddress.String(),
+UPDATE direct_line_templates SET name=$2,ingress_node_id=$3,listen_address=$4,access_host=$5,port_start=$6,port_end=$7,
+enabled=$8,resource_version=resource_version+1,updated_at=now()
+WHERE id=$1 AND resource_version=$9`, template.ID, template.Name, template.IngressNodeID, template.ListenAddress.String(), template.AccessHost,
 		int64(template.PortStart), int64(template.PortEnd), template.Enabled, int64(template.ResourceVersion))
 	if err != nil {
 		return TunnelTemplate{}, fmt.Errorf("update direct line: %w", err)
@@ -503,7 +518,7 @@ func scanDirectLineTemplate(scanner interface{ Scan(...any) error }) (TunnelTemp
 	var listenAddress string
 	var portStart, portEnd, resourceVersion int64
 	var enabled bool
-	if err := scanner.Scan(&template.ID, &template.Name, &template.IngressNodeID, &listenAddress, &portStart, &portEnd,
+	if err := scanner.Scan(&template.ID, &template.Name, &template.IngressNodeID, &listenAddress, &template.AccessHost, &portStart, &portEnd,
 		&enabled, &resourceVersion, &template.CreatedAt, &template.UpdatedAt); err != nil {
 		return TunnelTemplate{}, err
 	}

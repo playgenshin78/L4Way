@@ -46,6 +46,30 @@ func TestProtocolBlocksRequireV5(t *testing.T) {
 	}
 }
 
+func TestCleanupTasksRequireV6AndAreCanonical(t *testing.T) {
+	first := validState().Forwards[0]
+	second := first
+	second.ID = "forward-2"
+	second.Listen.Port = 444
+	state := validState()
+	state.Forwards = nil
+	state.CleanupTasks = []ForwardCleanupSpec{
+		{ID: "cleanup-b", Forward: second},
+		{ID: "cleanup-a", Forward: first},
+	}
+	if err := state.Validate(); err != nil {
+		t.Fatalf("v6 cleanup tasks rejected: %v", err)
+	}
+	canonical := state.Canonical()
+	if canonical.CleanupTasks[0].ID != "cleanup-a" || canonical.CleanupTasks[1].ID != "cleanup-b" {
+		t.Fatalf("cleanup task order is not canonical: %+v", canonical.CleanupTasks)
+	}
+	state.SchemaVersion = SchemaVersionV5
+	if err := state.Validate(); err == nil || !strings.Contains(err.Error(), "cleanup_tasks requires schema_version 6") {
+		t.Fatalf("v5 cleanup tasks accepted: %v", err)
+	}
+}
+
 func TestDesiredStateRejectsUnresolvedHostname(t *testing.T) {
 	state := validState()
 	state.Forwards[0].Target.Hostname = "example.com"

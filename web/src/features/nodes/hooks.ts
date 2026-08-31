@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
+import { isResourceBusy } from "@/components/shared/resource-state";
 import * as api from "@/lib/api/nodes";
 import { ApiError } from "@/lib/api/client";
 import type { InstallCommandRequest, NodeConfigurationUpdate, NodeProtocolBlocksUpdate } from "@/lib/api/types";
@@ -8,6 +9,7 @@ import type { InstallCommandRequest, NodeConfigurationUpdate, NodeProtocolBlocks
 export const nodeKeys = {
   all: ["nodes"] as const,
   list: (query: api.NodeListQuery) => ["nodes", "list", query] as const,
+  options: ["nodes", "options"] as const,
 };
 
 /** 节点属于管理员网络拓扑，仅 Owner 可读取。 */
@@ -15,7 +17,15 @@ export function useNodes(query: api.NodeListQuery = {}) {
   return useQuery({
     queryKey: nodeKeys.list(query),
     queryFn: () => api.listNodes(query),
-    refetchInterval: 30_000,
+    refetchInterval: (result) => result.state.data?.items.some(isResourceBusy) ? 1_500 : 30_000,
+  });
+}
+
+export function useNodeOptions() {
+  return useQuery({
+    queryKey: nodeKeys.options,
+    queryFn: api.listAllNodes,
+    refetchInterval: (result) => result.state.data?.some(isResourceBusy) ? 1_500 : 30_000,
   });
 }
 
@@ -33,8 +43,9 @@ export function useDeletePendingNode() {
   return useMutation({
     mutationFn: (nodeId: string) => api.deletePendingNode(nodeId),
     onSuccess: (_data, nodeId) => {
-      toast.success(`节点「${nodeId}」已删除`);
+      toast.success(`删除请求已提交：${nodeId}`);
       void qc.invalidateQueries({ queryKey: nodeKeys.all });
+      void qc.invalidateQueries({ queryKey: ["summary"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "删除节点失败"),
   });
@@ -46,7 +57,7 @@ export function useUpdateNodeProtocolBlocks() {
     mutationFn: ({ nodeId, input }: { nodeId: string; input: NodeProtocolBlocksUpdate }) =>
       api.updateNodeProtocolBlocks(nodeId, input),
     onSuccess: async () => {
-      toast.success("节点协议拦截已保存");
+      toast.success("策略已提交，正在等待节点确认");
       await qc.invalidateQueries({ queryKey: nodeKeys.all });
     },
     onError: (e) => {
@@ -64,6 +75,8 @@ export function useUpdateNodeConfiguration() {
     onSuccess: async () => {
       toast.success("节点配置已发布，正在等待节点确认");
       await qc.invalidateQueries({ queryKey: nodeKeys.all });
+      void qc.invalidateQueries({ queryKey: ["summary"] });
+      void qc.invalidateQueries({ queryKey: ["operations"] });
     },
     onError: (e) => {
       toast.error(e instanceof ApiError ? e.message : "保存节点配置失败");
@@ -76,9 +89,10 @@ export function useUpgradeNode() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (nodeId: string) => api.upgradeNode(nodeId),
-    onSuccess: (result) => {
-      toast.success(result.message);
+    onSuccess: () => {
+      toast.success("升级请求已提交，正在等待节点确认");
       void qc.invalidateQueries({ queryKey: nodeKeys.all });
+      void qc.invalidateQueries({ queryKey: ["operations"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "升级 Agent 失败"),
   });
@@ -88,9 +102,10 @@ export function useUninstallNode() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (nodeId: string) => api.uninstallNode(nodeId),
-    onSuccess: (result) => {
-      toast.success(result.message);
+    onSuccess: () => {
+      toast.success("卸载请求已提交，正在等待节点确认");
       void qc.invalidateQueries({ queryKey: nodeKeys.all });
+      void qc.invalidateQueries({ queryKey: ["operations"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "卸载 Agent 失败"),
   });
@@ -101,8 +116,9 @@ export function useRevokeNode() {
   return useMutation({
     mutationFn: (nodeId: string) => api.revokeNode(nodeId),
     onSuccess: (_result, nodeId) => {
-      toast.success(`节点「${nodeId}」的身份已吊销`);
+      toast.success(`吊销请求已提交：${nodeId}`);
       void qc.invalidateQueries({ queryKey: nodeKeys.all });
+      void qc.invalidateQueries({ queryKey: ["operations"] });
     },
     onError: (e) => toast.error(e instanceof ApiError ? e.message : "吊销节点身份失败"),
   });

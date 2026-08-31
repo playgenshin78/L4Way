@@ -1,5 +1,21 @@
 import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
+
+/**
+ * 字号刻度必须报备给 tailwind-merge，否则 `text-body-sm` 这种它没见过的名字
+ * 会被当成文字颜色，和真正的颜色互相顶掉。
+ * 具体踩过的坑：Button 的 default 变体带 `text-primary-foreground`，
+ * size="sm" 带 `text-body-sm`，后者排在后面，于是主按钮的白字被合并掉、
+ * 变成继承来的深色墨——蓝底深字，对比度 4.16:1 不合格。
+ * 往 tailwind.config.ts 的 fontSize 里加新档时，这里也要同步加。
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [{ text: ["display", "metric", "title", "heading", "body", "body-sm", "label", "data"] }],
+    },
+  },
+});
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -12,11 +28,6 @@ export function formatBytes(bytes: number): string {
   const i = Math.min(Math.floor(Math.log2(bytes) / 10), units.length - 1);
   const value = bytes / 2 ** (10 * i);
   return `${value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1) : value.toFixed(2)} ${units[i]}`;
-}
-
-export function formatMbps(mbps: number | null | undefined): string {
-  if (mbps === null || mbps === undefined) return "不限";
-  return `${mbps} Mbps`;
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
@@ -73,8 +84,4 @@ export function daysUntil(iso: string | null | undefined): number | null {
 export function randomId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
   return `id-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-export function clamp(n: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, n));
 }

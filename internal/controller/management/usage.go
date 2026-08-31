@@ -186,7 +186,7 @@ func (s *Server) handleUsage(writer http.ResponseWriter, request *http.Request) 
 	byNode := make([]usageNodeView, 0)
 	if session.Account.Role == iam.RoleOwner {
 		nodeNames := make(map[string]string)
-		if nodes, err := s.repository.ListNodes(request.Context(), 500, 0); err == nil {
+		if nodes, err := s.listAllNodes(request.Context()); err == nil {
 			for _, node := range nodes {
 				nodeNames[node.ID] = node.ID
 			}

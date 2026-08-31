@@ -1,203 +1,171 @@
-import { Plus, Server } from "lucide-react";
-import { useState } from "react";
+import { Cable, ChevronRight, Plus, Search, Server } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
 
+import { ActionGuard } from "@/components/shared/action-guard";
+import { Callout } from "@/components/shared/callout";
+import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
-import { DataTablePagination } from "@/components/shared/data-table-pagination";
-import { NodeStatusBadge } from "@/components/shared/status-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useMe } from "@/features/auth/hooks";
-import { useLines } from "@/features/tunnels/hooks";
-import type { L4WayNode } from "@/lib/api/types";
-import { useOnline } from "@/lib/hooks/use-online";
-import { formatRelative } from "@/lib/utils";
-import { useNodes } from "./hooks";
+import { getSystemStatus } from "@/lib/api/system";
+import { useDebouncedValue } from "@/lib/hooks/use-debounce";
 import { FabricConnectionsCard } from "./fabric-connections-card";
+import { useNodeOptions, useNodes } from "./hooks";
 import { InstallCommandDialog } from "./install-command-dialog";
-import { NodeDetailSheet } from "./node-detail-sheet";
-
-function SyncBadge({ node }: { node: L4WayNode }) {
-  if (node.status === "pending") return <span className="text-xs text-muted-foreground">—</span>;
-  if (node.status === "needs_configuration") return <span className="text-xs font-medium text-warning">等待配置</span>;
-  if (node.desired_generation > node.applied_generation) {
-    return <span className="text-xs font-medium text-warning">等待节点确认</span>;
-  }
-  return <span className="text-xs text-muted-foreground">已同步</span>;
-}
+import { NodeCard } from "./node-card";
 
 export function NodesPage() {
-  const { data: me } = useMe();
-  const isOwner = me?.account.role === "owner";
-  const online = useOnline();
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(12);
+  const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search, 300);
   const nodes = useNodes({ page, page_size: pageSize });
-  const lines = useLines(Boolean(isOwner));
-  const [detail, setDetail] = useState<L4WayNode | null>(null);
+  const nodeOptions = useNodeOptions();
+  const system = useQuery({ queryKey: ["system", "status"], queryFn: getSystemStatus });
   const [addOpen, setAddOpen] = useState(false);
 
-  const items = nodes.data?.items ?? [];
+  const all = nodes.data?.items ?? [];
+  const items = useMemo(
+    () =>
+      debouncedSearch
+        ? all.filter((node) => node.id.includes(debouncedSearch) || node.listen_ips.some((ip) => ip.includes(debouncedSearch)))
+        : all,
+    [all, debouncedSearch],
+  );
+  const needsUpgrade = all.filter((node) => node.operation_status === "upgrade_required").length;
+  const installReady = system.data?.node_install_configured !== false;
 
-  const currentDetail = detail ? (items.find((node) => node.id === detail.id) ?? detail) : null;
+  const addButton = (
+    <ActionGuard
+      disabled={!installReady}
+      disabledReason="Controller 尚未配置节点接入地址，暂时无法生成安装命令。请检查 Controller 的节点接入配置。"
+    >
+      <Button onClick={() => setAddOpen(true)}>
+        <Plus aria-hidden />
+        接入节点
+      </Button>
+    </ActionGuard>
+  );
 
   return (
-    <div>
-      <PageHeader
-        title="节点"
-        description={isOwner ? "接入、配置并维护 Linux 转发节点" : "查看分配给你的节点"}
-        actions={
-          isOwner ? (
-            <Button onClick={() => setAddOpen(true)} disabled={!online}>
-              <Plus aria-hidden />
-              添加节点
+    <PageBody>
+      <PageHeader title="节点" actions={addButton} />
+
+      {needsUpgrade ? (
+        <Callout
+          tone="warn"
+          title={`${needsUpgrade} 台机器上的 Agent 需要升级`}
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/operations">查看操作记录</Link>
             </Button>
-          ) : undefined
-        }
-      />
-
-      {isOwner && items.some((node) => node.status === "online") && !lines.isPending && (lines.data?.length ?? 0) === 0 ? (
-        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 border-primary/25 bg-primary/5 p-4">
-          <div>
-            <p className="text-sm font-medium">节点已接入</p>
-            <p className="mt-1 text-sm text-muted-foreground">下一步：创建线路。请按服务器实际情况选择入口 IP 和端口范围。</p>
-          </div>
-          <Button asChild disabled={!online}>
-            <Link to="/lines">创建线路</Link>
-          </Button>
-        </Card>
+          }
+        />
       ) : null}
 
-      {isOwner && items.some((node) => node.status === "needs_configuration") ? (
-        <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 border-warning/30 bg-warning/5 p-4">
-          <div>
-            <p className="text-sm font-medium">有已接入但尚未配置的节点</p>
-            <p className="mt-1 text-sm text-muted-foreground">先选择节点角色、可监听公网 IP 和容量；未配置节点不会出现在创建线路的下拉框中。</p>
-          </div>
-          <Button
-            variant="outline"
-            onClick={() => setDetail(items.find((node) => node.status === "needs_configuration") ?? null)}
-          >
-            完成配置
-          </Button>
+      {nodes.isPending ? (
+        <div className="grid gap-card lg:grid-cols-2">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <Skeleton key={index} className="h-[13rem]" />
+          ))}
+        </div>
+      ) : nodes.isError ? (
+        <ErrorState error={nodes.error} onRetry={() => nodes.refetch()} />
+      ) : all.length === 0 ? (
+        <Card className="p-card">
+          <EmptyState
+            icon={Server}
+            title="还没有节点"
+            description="生成一条一次性安装命令，在 Linux 机器上执行即可接入。"
+            action={
+              <Button size="sm" onClick={() => setAddOpen(true)} disabled={!installReady}>
+                <Plus aria-hidden />
+                接入第一台机器
+              </Button>
+            }
+          />
         </Card>
-      ) : null}
-
-      {isOwner ? <FabricConnectionsCard nodes={items} online={online} /> : null}
-
-      <Card>
-        {nodes.isPending ? (
-          <div className="space-y-2 p-4" aria-busy="true" aria-label="加载中">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-12 w-full" />
-            ))}
-          </div>
-        ) : nodes.isError ? (
-          <div className="p-4">
-            <ErrorState error={nodes.error} onRetry={() => nodes.refetch()} />
-          </div>
-        ) : items.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={Server}
-              title={isOwner ? "还没有节点" : "还没有分配节点"}
-              description={isOwner ? "生成一次性安装命令，接入第一台 Linux 主机" : "请联系管理员分配可用节点"}
-              action={
-                isOwner ? (
-                  <Button size="sm" onClick={() => setAddOpen(true)} disabled={!online}>
-                    <Plus aria-hidden />
-                    添加节点
-                  </Button>
-                ) : undefined
-              }
+      ) : (
+        <>
+          <div className="relative max-w-sm">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="搜索机器名或地址…"
+              className="pl-8"
+              aria-label="搜索节点"
             />
           </div>
-        ) : (
-          <>
-            <Table className="responsive-card-table min-w-[820px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>节点名称</TableHead>
-                  <TableHead>状态</TableHead>
-                  <TableHead>节点程序版本</TableHead>
-                  <TableHead className="text-right">目标配置</TableHead>
-                  <TableHead className="text-right">当前配置</TableHead>
-                  <TableHead>同步</TableHead>
-                  <TableHead>最后在线时间</TableHead>
-                  <TableHead className="text-right">转发</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((n) => (
-                  <TableRow
-                    key={n.id}
-                    className="cursor-pointer"
-                    onClick={() => setDetail(n)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") setDetail(n);
-                    }}
-                    tabIndex={0}
-                    aria-label={`查看节点 ${n.id} 详情`}
-                  >
-                    <TableCell data-label="节点" data-card-primary="true">
-                      <div className="break-all font-mono text-[13px] font-medium" title={n.id}>{n.id}</div>
-                      <div className="mt-0.5 flex flex-wrap gap-1">
-                        {n.roles.map((role) => (
-                          <Badge key={role} variant="outline" className="px-1.5 text-[11px] leading-4">
-                            {role === "ingress" ? "入口" : "出口"}
-                          </Badge>
-                        ))}
-                        {n.labels.map((l) => (
-                          <Badge key={l} variant="secondary" className="px-1.5 text-[11px] leading-4">
-                            {l}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell data-label="状态">
-                      <NodeStatusBadge status={n.status} />
-                    </TableCell>
-                    <TableCell data-label="节点程序版本" className="font-mono text-xs">{n.agent_version ?? "—"}</TableCell>
-                    <TableCell data-label="目标配置" className="text-right tabular-nums">{n.desired_generation}</TableCell>
-                    <TableCell data-label="当前配置" className="text-right tabular-nums">{n.applied_generation}</TableCell>
-                    <TableCell data-label="同步">
-                      <SyncBadge node={n} />
-                    </TableCell>
-                    <TableCell data-label="最后在线" className="text-xs text-muted-foreground">{formatRelative(n.last_seen_at)}</TableCell>
-                    <TableCell data-label="转发数" className="text-right tabular-nums">{n.forwards_count}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <div className="border-t px-3">
+
+          {items.length ? (
+            /* 一台机器一张卡：表格把机器压成一行时，几个状态挤在窄列里必然折行 */
+            <div className="grid gap-card lg:grid-cols-2">
+              {items.map((node) => (
+                <NodeCard key={node.id} node={node} />
+              ))}
+            </div>
+          ) : (
+            <Card className="p-card">
+              <EmptyState icon={Server} title="没有匹配的机器" description="换一个名称或地址试试。" />
+            </Card>
+          )}
+
+          {nodes.data && nodes.data.total > pageSize ? (
+            <Card className="px-3">
               <DataTablePagination
                 page={nodes.data.page}
                 pageSize={nodes.data.page_size}
                 total={nodes.data.total}
                 onPageChange={setPage}
-                pageSizeOptions={[10, 20, 50, 100]}
-                onPageSizeChange={(nextPageSize) => {
-                  setPageSize(nextPageSize);
+                pageSizeOptions={[12, 24, 48]}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
                   setPage(1);
                 }}
               />
-            </div>
-          </>
-        )}
-      </Card>
+            </Card>
+          ) : null}
+        </>
+      )}
 
-      <NodeDetailSheet
-        node={currentDetail}
-        open={detail !== null}
-        onOpenChange={(o) => !o && setDetail(null)}
-        isOwner={isOwner}
-      />
-      {isOwner ? <InstallCommandDialog open={addOpen} onOpenChange={setAddOpen} /> : null}
-    </div>
+      <details className="advanced-panel">
+        <summary>
+          <span className="flex items-center gap-2">
+            <Cable className="size-4" aria-hidden />
+            节点连接
+          </span>
+          <span className="text-label normal-case text-muted-foreground">只有中转线路需要</span>
+        </summary>
+        {/* details 自己已经是一个有边框的面板，里面再套一层卡就是两层框 */}
+        <div className="mt-card">
+          <FabricConnectionsCard nodes={nodeOptions.data ?? all} className="mb-0 border-0 bg-transparent shadow-none" />
+        </div>
+      </details>
+
+      {all.some((node) => node.configured && node.node_status === "online") ? (
+        <Callout
+          tone="info"
+          title="机器准备好了，下一步创建线路"
+          action={
+            <Button asChild variant="outline" size="sm">
+              <Link to="/lines">
+                前往线路
+                <ChevronRight aria-hidden />
+              </Link>
+            </Button>
+          }
+        />
+      ) : null}
+
+      <InstallCommandDialog open={addOpen} onOpenChange={setAddOpen} />
+    </PageBody>
   );
 }

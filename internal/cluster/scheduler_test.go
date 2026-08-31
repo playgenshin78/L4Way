@@ -110,6 +110,66 @@ func TestPlaceRejectsUnavailableOrSameFailureDomain(t *testing.T) {
 	}
 }
 
+func TestCommittedPlacementSurvivesAdmissionAndRuntimeChanges(t *testing.T) {
+	plan := testPlan()
+	runtimes := testRuntimes()
+	initial, err := Place(plan, runtimes, nil, nil, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Nodes[0].Enabled = false
+	plan.Nodes[0].Roles = []NodeRole{RoleExit}
+	runtime := runtimes["node-a"]
+	runtime.Available = false
+	runtime.Capabilities = map[string]uint32{}
+	runtimes["node-a"] = runtime
+	if err := plan.Validate(); err != nil {
+		t.Fatalf("existing selector became structurally invalid: %v", err)
+	}
+	placed, err := Place(plan, runtimes, nil, initial.Placements, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("sticky placement was incorrectly re-admitted: %v", err)
+	}
+	if placed.Placements[0].IngressID != "node-a" {
+		t.Fatalf("existing ingress migrated unexpectedly: %+v", placed.Placements[0])
+	}
+}
+
+func TestEmptyFailurePolicyAllowsSameDomainByDefault(t *testing.T) {
+	plan := testPlan()
+	plan.Nodes[1].FailureDomain = plan.Nodes[0].FailureDomain
+	plan.Forwards[0].FailureDomainPolicy = ""
+	if _, err := Place(plan, testRuntimes(), nil, nil, time.Now().UTC()); err != nil {
+		t.Fatalf("default non-HA policy rejected same-domain nodes: %v", err)
+	}
+}
+
+func TestSelectorChangeIsExplicitPlacementMigration(t *testing.T) {
+	plan := testPlan()
+	plan.ServiceCIDRs = nil
+	plan.Nodes[0].FabricLinks = nil
+	plan.Nodes[1].FabricLinks = nil
+	plan.Nodes[1].Roles = []NodeRole{RoleIngress}
+	plan.Nodes[1].ListenIPs = []netip.Addr{netip.MustParseAddr("203.0.113.10")}
+	plan.Forwards[0].PathMode = spec.PathDirect
+	plan.Forwards[0].Exit = nil
+	plan.Forwards[0].FailureDomainPolicy = ""
+	plan.BackendPools[0].Health = nil
+	runtimes := testRuntimes()
+	initial, err := Place(plan, runtimes, nil, nil, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Forwards[0].Ingress = NodeSelector{NodeIDs: []string{"node-b"}}
+	migrated, err := Place(plan, runtimes, nil, initial.Placements, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if migrated.Placements[0].IngressID != "node-b" {
+		t.Fatalf("selector change did not migrate placement: %+v", migrated.Placements[0])
+	}
+}
+
 func TestPlanJSONIsStrictAndChecksumCanonical(t *testing.T) {
 	plan := testPlan()
 	encoded, err := EncodePlanJSON(plan)

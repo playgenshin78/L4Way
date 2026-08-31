@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 export function CopyButton({
   text,
@@ -10,12 +11,15 @@ export function CopyButton({
   size = "sm",
   variant = "outline",
   className,
+  withLabel = false,
 }: {
   text: string;
   label?: string;
   size?: ButtonProps["size"];
   variant?: ButtonProps["variant"];
   className?: string;
+  /** 显示「复制」文字。表格行里保持 false，只出图标 */
+  withLabel?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -44,9 +48,29 @@ export function CopyButton({
     timer.current = setTimeout(() => setCopied(false), 2000);
   }
 
+  /*
+   * 默认只出图标：表格里每行一个写着「复制」的大按钮，会变成整张表最显眼的
+   * 重复元素，而它是最不重要的东西。需要文字的地方（详情、结果页）传 withLabel。
+   */
+  if (!withLabel) {
+    return (
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className={cn("size-8 text-muted-foreground hover:text-foreground", className)}
+        onClick={copy}
+        aria-label={copied ? "已复制" : label}
+        title={label}
+      >
+        {copied ? <Check aria-hidden className="text-ok-ink" /> : <Copy aria-hidden />}
+      </Button>
+    );
+  }
+
   return (
     <Button type="button" size={size} variant={variant} className={className} onClick={copy} aria-live="polite">
-      {copied ? <Check aria-hidden className="text-success" /> : <Copy aria-hidden />}
+      {copied ? <Check aria-hidden className="text-ok-ink" /> : <Copy aria-hidden />}
       {copied ? "已复制" : label}
     </Button>
   );

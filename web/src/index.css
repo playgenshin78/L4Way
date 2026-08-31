@@ -2,58 +2,198 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Token 分三层：
+ *   Layer 1 原始值 --p-*      纯色阶与刻度，没有含义。组件代码永远不直接引用。
+ *   Layer 2 语义   --surface- --ink- --accent- --status-*    组件唯一可以引用的一层。
+ *   Layer 3 组件   --control-*                               只有确实需要独立旋钮时才建。
+ *
+ * 找不到合适的语义 token 时，去 Layer 2 加一个，而不是在组件里写死颜色。
+ */
 @layer base {
   :root {
-    --background: 0 0% 98%;
-    --foreground: 240 10% 4%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 4%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 4%;
-    --primary: 221 83% 53%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 240 5% 96%;
-    --secondary-foreground: 240 6% 10%;
-    --muted: 240 5% 96%;
-    --muted-foreground: 240 4% 46%;
-    --accent: 240 5% 96%;
-    --accent-foreground: 240 6% 10%;
-    --destructive: 0 72% 51%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 142 71% 35%;
-    --success-foreground: 0 0% 100%;
-    --warning: 32 95% 40%;
-    --warning-foreground: 0 0% 100%;
-    --border: 240 6% 90%;
-    --input: 240 6% 90%;
-    --ring: 221 83% 53%;
-    --radius: 0.75rem;
+    /* ── Layer 1 · 原始值 ─────────────────────────────────────
+     * 深色是设计基准色板转换后的 HSL 值。
+     * 浅色沿用同一批色相自行推导，保证两套主题是同一个家族。
+     */
+    --p-white: 0 0% 100%;
+
+    /* 深色：canvas / surface / elevated */
+    --p-canvas: 219 44% 6%;
+    --p-surface: 217 36% 10%;
+    --p-elevated: 216 34% 13%;
+    --p-line: 216 24% 22%;
+    --p-line-strong: 216 21% 29%;
+    --p-ink: 210 40% 96%;
+    --p-ink-2: 215 18% 71%;
+    --p-ink-3: 215 12% 50%;
+
+    /* 浅色 */
+    --p-canvas-light: 216 30% 96%;
+    --p-surface-light: 0 0% 100%;
+    --p-sunken-light: 216 24% 93%;
+    --p-line-light: 216 20% 88%;
+    --p-line-strong-light: 216 18% 78%;
+    --p-ink-light: 217 36% 12%;
+    --p-ink-2-light: 215 16% 40%;
+    --p-ink-3-light: 215 14% 52%;
+
+    /* 强调。深浅两套主题共用这一支蓝：它要托得住白字，
+     * 所以亮度停在 50%（白字 5.11:1）而不是 DESIGN.md 的 56%（只有 4.09:1）。*/
+    --p-accent: 218 62% 50%;
+    --p-accent-dark-ink: 218 70% 74%;
+    --p-accent-light-ink: 218 60% 40%;
+    --p-accent-tint-light: 220 80% 95%;
+    --p-accent-line-light: 220 55% 85%;
+    --p-accent-tint-dark: 220 45% 16%;
+    --p-accent-line-dark: 220 40% 30%;
+
+    /* 状态：success / warning / danger / sync */
+    --p-ok: 163 77% 41%;
+    --p-ok-ink-light: 163 72% 24%;
+    --p-ok-tint-light: 163 45% 93%;
+    --p-ok-line-light: 163 35% 78%;
+    --p-ok-ink-dark: 163 77% 55%;
+    --p-ok-tint-dark: 163 40% 12%;
+    --p-ok-line-dark: 163 30% 24%;
+
+    --p-warn: 36 88% 59%;
+    --p-warn-ink-light: 30 88% 30%;
+    --p-warn-tint-light: 36 85% 93%;
+    --p-warn-line-light: 36 60% 76%;
+    --p-warn-ink-dark: 36 88% 62%;
+    --p-warn-tint-dark: 36 45% 13%;
+    --p-warn-line-dark: 36 35% 26%;
+
+    --p-danger: 0 82% 66%;
+    --p-danger-ink-light: 0 68% 38%;
+    --p-danger-tint-light: 0 80% 95%;
+    --p-danger-line-light: 0 60% 85%;
+    --p-danger-ink-dark: 0 82% 72%;
+    --p-danger-tint-dark: 0 40% 15%;
+    --p-danger-line-dark: 0 35% 28%;
+
+    --p-sync: 210 38% 62%;
+    --p-sync-ink-light: 210 40% 38%;
+    --p-sync-tint-light: 210 40% 94%;
+    --p-sync-line-light: 210 28% 82%;
+    --p-sync-ink-dark: 210 42% 72%;
+    --p-sync-tint-dark: 210 24% 17%;
+    --p-sync-line-dark: 210 22% 30%;
+
+    /* ── Layer 2 · 语义 ───────────────────────────────────────── */
+
+    /* 表面：page < raised < overlay，明度差必须看得见 */
+    --surface-page: var(--p-canvas-light);
+    --surface-raised: var(--p-surface-light);
+    --surface-sunken: var(--p-sunken-light);
+    --surface-overlay: var(--p-surface-light);
+
+    --ink-primary: var(--p-ink-light);
+    --ink-secondary: var(--p-ink-2-light);
+    --ink-tertiary: var(--p-ink-3-light);
+    --ink-on-accent: var(--p-white);
+
+    --line-subtle: var(--p-line-light);
+    --line-strong: var(--p-line-strong-light);
+
+    --accent-solid: var(--p-accent);
+    --accent-ink: var(--p-accent-light-ink);
+    --accent-soft: var(--p-accent-tint-light);
+    --accent-line: var(--p-accent-line-light);
+
+    /* 状态：surface / ink / line 三件套，ink 单独压到 AA 以上 */
+    --status-ok-surface: var(--p-ok-tint-light);
+    --status-ok-ink: var(--p-ok-ink-light);
+    --status-ok-line: var(--p-ok-line-light);
+
+    --status-warn-surface: var(--p-warn-tint-light);
+    --status-warn-ink: var(--p-warn-ink-light);
+    --status-warn-line: var(--p-warn-line-light);
+
+    --status-danger-surface: var(--p-danger-tint-light);
+    --status-danger-ink: var(--p-danger-ink-light);
+    --status-danger-line: var(--p-danger-line-light);
+
+    --status-info-surface: var(--p-sync-tint-light);
+    --status-info-ink: var(--p-sync-ink-light);
+    --status-info-line: var(--p-sync-line-light);
+
+    --shadow-color: 240 20% 12%;
+    --shadow-alpha-raised: 0.07;
+    --shadow-alpha-overlay: 0.18;
+
+    --radius: 0.5rem;
+
+    /* ── shadcn 兼容别名：既有组件仍按这些名字取色 ──────────────── */
+    --background: var(--surface-page);
+    --foreground: var(--ink-primary);
+    --card: var(--surface-raised);
+    --card-foreground: var(--ink-primary);
+    --popover: var(--surface-overlay);
+    --popover-foreground: var(--ink-primary);
+    --primary: var(--accent-solid);
+    --primary-foreground: var(--ink-on-accent);
+    --secondary: var(--surface-sunken);
+    --secondary-foreground: var(--ink-primary);
+    --muted: var(--surface-sunken);
+    --muted-foreground: var(--ink-secondary);
+    --accent: var(--surface-sunken);
+    --accent-foreground: var(--ink-primary);
+    --destructive: var(--p-danger-ink-light);
+    --destructive-foreground: var(--p-white);
+    --success: var(--status-ok-ink);
+    --success-foreground: var(--p-white);
+    --warning: var(--status-warn-ink);
+    --warning-foreground: var(--p-white);
+    --border: var(--line-subtle);
+    --input: var(--line-strong);
+    --ring: var(--accent-solid);
   }
 
   .dark {
-    --background: 240 6% 7%;
-    --foreground: 0 0% 96%;
-    --card: 240 6% 10%;
-    --card-foreground: 0 0% 96%;
-    --popover: 240 6% 10%;
-    --popover-foreground: 0 0% 96%;
-    --primary: 217 91% 60%;
-    --primary-foreground: 240 6% 7%;
-    --secondary: 240 4% 16%;
-    --secondary-foreground: 0 0% 96%;
-    --muted: 240 4% 16%;
-    --muted-foreground: 240 5% 65%;
-    --accent: 240 4% 16%;
-    --accent-foreground: 0 0% 96%;
-    --destructive: 0 63% 51%;
-    --destructive-foreground: 0 0% 98%;
-    --success: 142 69% 45%;
-    --success-foreground: 240 6% 7%;
-    --warning: 38 92% 50%;
-    --warning-foreground: 240 6% 7%;
-    --border: 240 4% 18%;
-    --input: 240 4% 20%;
-    --ring: 217 91% 60%;
+    --surface-page: var(--p-canvas);
+    --surface-raised: var(--p-surface);
+    --surface-sunken: var(--p-elevated);
+    --surface-overlay: var(--p-elevated);
+
+    --ink-primary: var(--p-ink);
+    --ink-secondary: var(--p-ink-2);
+    --ink-tertiary: var(--p-ink-3);
+    --ink-on-accent: var(--p-white);
+
+    --line-subtle: var(--p-line);
+    --line-strong: var(--p-line-strong);
+
+    --accent-solid: var(--p-accent);
+    --accent-ink: var(--p-accent-dark-ink);
+    --accent-soft: var(--p-accent-tint-dark);
+    --accent-line: var(--p-accent-line-dark);
+
+    --status-ok-surface: var(--p-ok-tint-dark);
+    --status-ok-ink: var(--p-ok-ink-dark);
+    --status-ok-line: var(--p-ok-line-dark);
+
+    --status-warn-surface: var(--p-warn-tint-dark);
+    --status-warn-ink: var(--p-warn-ink-dark);
+    --status-warn-line: var(--p-warn-line-dark);
+
+    --status-danger-surface: var(--p-danger-tint-dark);
+    --status-danger-ink: var(--p-danger-ink-dark);
+    --status-danger-line: var(--p-danger-line-dark);
+
+    --status-info-surface: var(--p-sync-tint-dark);
+    --status-info-ink: var(--p-sync-ink-dark);
+    --status-info-line: var(--p-sync-line-dark);
+
+    --shadow-color: 219 60% 2%;
+    --shadow-alpha-raised: 0.45;
+    --shadow-alpha-overlay: 0.65;
+
+    --destructive: var(--p-danger);
+    --destructive-foreground: var(--p-canvas);
+    --success-foreground: var(--p-canvas);
+    --warning-foreground: var(--p-canvas);
   }
 }
 
@@ -66,9 +206,7 @@
     text-rendering: optimizeLegibility;
   }
   body {
-    @apply bg-background font-sans text-foreground antialiased;
-    line-height: 1.5;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+    @apply min-w-[320px] bg-background font-sans text-body text-foreground antialiased;
     font-optical-sizing: auto;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -87,15 +225,108 @@
   ::selection {
     @apply bg-primary/20;
   }
+  :focus-visible {
+    scroll-margin: 5rem;
+  }
+
+  /* 动效 token 的全局兜底：任何过渡、动画、平滑滚动都在此失效 */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @layer components {
+  /* 跳到主内容：只在键盘聚焦时出现 */
+  .skip-link {
+    @apply sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[100] focus-visible:rounded-md focus-visible:bg-primary focus-visible:px-4 focus-visible:py-2 focus-visible:text-body-sm focus-visible:font-medium focus-visible:text-primary-foreground focus-visible:shadow-overlay;
+  }
+
+  .surface-section {
+    @apply rounded-xl border bg-card p-card shadow-raised;
+  }
+
+  .form-section {
+    @apply space-y-field rounded-xl border bg-card p-card shadow-raised;
+  }
+
+  .section-title {
+    @apply text-heading text-foreground;
+  }
+
+  .section-description {
+    @apply mt-1 text-body-sm text-muted-foreground;
+  }
+
   /*
-   * Dense operational tables become labelled cards on phones. Keeping one
-   * semantic table in the DOM avoids duplicated controls while making every
-   * field readable without horizontal scrolling.
+   * 不加 uppercase：这是中文界面，大写对中文不起作用，
+   * 却会把混在标签里的 Controller / Agent / SQLite 全喊成大写。
    */
-  @media (max-width: 767px) {
+  .field-label {
+    @apply text-label text-muted-foreground;
+  }
+
+  .technical-value {
+    @apply font-mono text-data tabular-nums;
+  }
+
+  .form-error {
+    @apply rounded-lg border px-3 py-2.5 text-body-sm;
+    border-color: hsl(var(--status-danger-line));
+    background-color: hsl(var(--status-danger-surface));
+    color: hsl(var(--status-danger-ink));
+  }
+
+  .advanced-panel {
+    @apply rounded-xl border bg-muted/40 p-card transition-colors open:bg-card open:shadow-raised;
+  }
+
+  /*
+   * 第一段推到左边（原来靠 justify-between），右边留给副标题和箭头，
+   * 这样两者是挨着的，而不是被均分到两头。
+   */
+  .advanced-panel > summary {
+    @apply flex cursor-pointer list-none items-center gap-3 text-body font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background [&>span:first-child]:mr-auto [&::-webkit-details-marker]:hidden;
+  }
+
+  /*
+   * 系统自带的三角被 list-none 去掉了，得自己还一个回来。
+   * 没有它，收起状态的「节点连接」在页面上就是一条点不动的标题栏。
+   */
+  .advanced-panel > summary::after {
+    content: "";
+    @apply -mt-1 size-2 shrink-0 rotate-45 border-b-2 border-r-2 border-muted-foreground transition-transform;
+  }
+
+  .advanced-panel[open] > summary::after {
+    @apply mt-1 -rotate-[135deg];
+  }
+
+  .login-backdrop {
+    background:
+      radial-gradient(circle at 18% 10%, hsl(var(--accent-solid) / 0.1), transparent 34rem),
+      radial-gradient(circle at 90% 90%, hsl(var(--accent-solid) / 0.06), transparent 30rem),
+      hsl(var(--surface-page));
+  }
+
+  /*
+   * 密集运维表格在容器变窄时转成带标签的卡片。
+   * 断点量的是内容列宽度（container query），不是视口宽度——
+   * 侧边栏和内边距吃掉的空间不会再被漏算。
+   *
+   * 48rem 是「这里放不下一张表」的真实界限，不是「表有点挤」。
+   * 之前定在 63rem，结果 1280px 笔记本上正文区只有 928px，
+   * 连概览里那张四列的最近活动都被拆成卡片、行高涨到 149px。
+   * 中间宽度上密集表宁可在表格区内横向滚动——那是表格该有的样子，
+   * 而且滚动被 .table-host 关在自己的框里，整页不会跟着动。
+   */
+  @container table-host (max-width: 48rem) {
     table.responsive-card-table {
       display: block;
       width: 100%;
@@ -117,6 +348,7 @@
       width: 100%;
       gap: 0.625rem;
       padding: 1rem;
+      border-bottom: 1px solid hsl(var(--border));
     }
 
     table.responsive-card-table tbody td {
@@ -134,7 +366,9 @@
       content: attr(data-label);
       text-align: left;
       font-size: 0.75rem;
-      line-height: 1.25rem;
+      line-height: 1.4;
+      letter-spacing: 0.02em;
+      font-weight: 500;
       color: hsl(var(--muted-foreground));
     }
 
@@ -166,11 +400,83 @@
       border-top: 1px solid hsl(var(--border));
       padding-top: 0.625rem;
     }
+
+    table.responsive-card-table tbody tr:last-child {
+      border-bottom: 0;
+    }
+
+    /* 空单元格在卡片模式下不要留一行标签：健康的行状态列本来就是空的 */
+    table.responsive-card-table tbody td:empty {
+      display: none;
+    }
+
+    table.responsive-card-table tbody tr {
+      height: auto;
+    }
+
+    table.responsive-card-table tbody td {
+      overflow: visible;
+      white-space: normal;
+      text-overflow: clip;
+    }
+  }
+
+  /* 不支持 container query 的浏览器退回到视口断点，阈值按 240px 侧边栏 + 64px 内边距倒推 */
+  @supports not (container-type: inline-size) {
+    @media (max-width: 1071px) {
+      table.responsive-card-table {
+        display: block;
+        width: 100%;
+        min-width: 0 !important;
+      }
+      table.responsive-card-table thead {
+        display: none;
+      }
+      table.responsive-card-table tbody tr {
+        display: grid;
+        width: 100%;
+        gap: 0.625rem;
+        padding: 1rem;
+        border-bottom: 1px solid hsl(var(--border));
+      }
+      table.responsive-card-table tbody td {
+        display: grid;
+        min-width: 0;
+        grid-template-columns: minmax(6.5rem, 0.45fr) minmax(0, 1fr);
+        align-items: start;
+        gap: 0.75rem;
+        padding: 0;
+        text-align: right;
+        overflow-wrap: anywhere;
+      }
+      table.responsive-card-table tbody td::before {
+        content: attr(data-label);
+        text-align: left;
+        font-size: 0.75rem;
+        color: hsl(var(--muted-foreground));
+      }
+      table.responsive-card-table tbody td[data-card-primary="true"] {
+        order: -1;
+        display: block;
+        text-align: left;
+      }
+      table.responsive-card-table tbody td[data-card-primary="true"]::before,
+      table.responsive-card-table tbody td[data-card-actions="true"]::before {
+        display: none;
+      }
+      table.responsive-card-table tbody td[data-card-actions="true"] {
+        display: flex;
+        justify-content: flex-end;
+        border-top: 1px solid hsl(var(--border));
+        padding-top: 0.625rem;
+      }
+    }
   }
 }
 
 @layer utilities {
-  .focus-ring {
-    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  .table-host {
+    container-type: inline-size;
+    container-name: table-host;
   }
 }

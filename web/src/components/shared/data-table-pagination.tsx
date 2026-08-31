@@ -25,7 +25,7 @@ export function DataTablePagination({
   return (
     <div className="flex flex-col items-center justify-between gap-2 px-1 py-3 sm:flex-row">
       <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-        <p className="text-xs text-muted-foreground" aria-live="polite">
+        <p className="text-body-sm text-muted-foreground" aria-live="polite">
           共 {total} 条，第 {start}–{end} 条
         </p>
         {pageSizeOptions && onPageSizeChange ? (
@@ -54,7 +54,7 @@ export function DataTablePagination({
           <ChevronLeft aria-hidden />
           上一页
         </Button>
-        <span className="px-2 text-xs tabular-nums text-muted-foreground">
+        <span className="px-2 text-body-sm tabular-nums text-muted-foreground">
           {page} / {totalPages}
         </span>
         <Button

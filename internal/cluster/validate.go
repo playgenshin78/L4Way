@@ -401,7 +401,7 @@ func (p Plan) Validate() error {
 	return nil
 }
 
-func validateSelector(name string, selector NodeSelector, nodes map[string]Node, role NodeRole) []string {
+func validateSelector(name string, selector NodeSelector, nodes map[string]Node, _ NodeRole) []string {
 	var issues []string
 	if len(selector.NodeIDs) == 0 && len(selector.MatchLabels) == 0 {
 		return []string{name + " must constrain node_ids or match_labels"}
@@ -423,13 +423,13 @@ func validateSelector(name string, selector NodeSelector, nodes map[string]Node,
 	}
 	matched := false
 	for _, node := range nodes {
-		if selectorMatches(selector, node) && nodeHasRole(node, role) {
+		if selectorMatches(selector, node) {
 			matched = true
 			break
 		}
 	}
 	if !matched {
-		issues = append(issues, name+" matches no node with the required role")
+		issues = append(issues, name+" matches no node")
 	}
 	return issues
 }
@@ -467,7 +467,7 @@ func prefixesOverlap(first, second netip.Prefix) bool {
 
 func effectiveFailurePolicy(policy FailureDomainPolicy) FailureDomainPolicy {
 	if policy == "" {
-		return FailureDomainDistinct
+		return FailureDomainAny
 	}
 	return policy
 }

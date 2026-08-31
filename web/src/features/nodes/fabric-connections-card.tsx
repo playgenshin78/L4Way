@@ -1,9 +1,10 @@
-import { Cable, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FabricConnection, L4WayNode } from "@/lib/api/types";
 import { FabricConnectionDialog } from "./fabric-connection-dialog";
@@ -15,42 +16,43 @@ const transportLabels: Record<FabricConnection["transport"], string> = {
   gre: "GRE（可信网络）",
 };
 
-export function FabricConnectionsCard({ nodes, online }: { nodes: L4WayNode[]; online: boolean }) {
+export function FabricConnectionsCard({ nodes, className }: { nodes: L4WayNode[]; className?: string }) {
   const connections = useFabricConnections();
   const remove = useDeleteFabricConnection();
   const [createOpen, setCreateOpen] = useState(false);
   const [deletingID, setDeletingID] = useState<string | null>(null);
   const current = connections.data?.find((connection) => connection.id === deletingID) ?? null;
-  const eligibleNodeCount = nodes.filter((node) => node.status === "online" && node.configured && node.enabled).length;
+  const eligibleNodeCount = nodes.filter((node) => node.node_status === "online" && node.configured && node.allow_new_work).length;
 
   return (
-    <Card className="mb-4">
-      <CardHeader className="flex-row items-start justify-between space-y-0 gap-4 pb-3">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-base"><Cable className="size-4 text-primary" aria-hidden />节点连接</CardTitle>
-          <CardDescription className="mt-1">中转线路需要先在入口和出口节点之间建立加密节点连接。直连线路不需要此步骤。</CardDescription>
-        </div>
-        <Button size="sm" onClick={() => setCreateOpen(true)} disabled={!online || eligibleNodeCount < 2}><Plus aria-hidden />连接节点</Button>
+    <Card className={cn("mb-4", className)}>
+      {/*
+       * 这张卡不写自己的标题和说明：两个调用点都紧挨着已经说过一遍——
+       * 节点页外面是 <details> 的「节点连接 / 只有中转线路需要」，
+       * 详情页上面是同一句话的 Callout。套一层再说一遍就是三遍。
+       */}
+      <CardHeader className="flex-row items-center justify-end space-y-0 pb-3">
+        <Button size="sm" onClick={() => setCreateOpen(true)} disabled={eligibleNodeCount < 2}><Plus aria-hidden />连接节点</Button>
       </CardHeader>
       <CardContent>
         {connections.isPending ? <Skeleton className="h-12 w-full" /> : connections.isError ? (
-          <p className="text-sm text-muted-foreground">节点连接暂时无法读取，请刷新后重试。</p>
+          <p className="text-body-sm text-muted-foreground">节点连接暂时无法读取，请刷新后重试。</p>
         ) : connections.data?.length ? (
-          <div className="divide-y rounded-lg border">
+          <div className="divide-y overflow-hidden rounded-lg border">
             {connections.data.map((connection) => (
-              <div key={connection.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
+              <div key={connection.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-body">
                 <div className="min-w-0">
                   <p className="font-medium"><span className="font-mono">{connection.first_node_id}</span> <span className="text-muted-foreground">↔</span> <span className="font-mono">{connection.second_node_id}</span></p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{transportLabels[connection.transport]} · {connection.link_cidr} · MTU {connection.mtu}</p>
+                  <p className="mt-0.5 text-body-sm text-muted-foreground">{transportLabels[connection.transport]} · {connection.link_cidr} · MTU {connection.mtu}</p>
                 </div>
-                {connection.managed ? <Button variant="ghost" size="icon" className="shrink-0 text-destructive hover:text-destructive" aria-label={`删除 ${connection.first_node_id} 与 ${connection.second_node_id} 的节点连接`} disabled={!online || remove.isPending} onClick={() => setDeletingID(connection.id)}><Trash2 aria-hidden /></Button> : <span className="shrink-0 text-xs text-muted-foreground">高级配置</span>}
+                {connection.managed ? <Button variant="ghost" size="icon" className="shrink-0 text-danger-ink hover:text-danger-ink" aria-label={`删除 ${connection.first_node_id} 与 ${connection.second_node_id} 的节点连接`} disabled={remove.isPending} onClick={() => setDeletingID(connection.id)}><Trash2 aria-hidden /></Button> : <span className="shrink-0 text-body-sm text-muted-foreground">高级配置</span>}
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-sm leading-6 text-muted-foreground">还没有节点连接。若只使用直连线路，可以跳过此步骤；需要中转时再连接对应两台节点。</p>
+          <p className="text-body-sm text-muted-foreground">还没有节点连接。</p>
         )}
-        {eligibleNodeCount < 2 ? <p className="mt-3 text-xs leading-5 text-muted-foreground">需要至少两台在线、已配置且启用的节点，才能建立连接。</p> : null}
+        {eligibleNodeCount < 2 ? <p className="mt-3 text-body-sm text-muted-foreground">需要至少两台在线、已配置且启用的节点，才能建立连接。</p> : null}
       </CardContent>
       <FabricConnectionDialog open={createOpen} onOpenChange={setCreateOpen} nodes={nodes} connections={connections.data ?? []} />
       <ConfirmDialog

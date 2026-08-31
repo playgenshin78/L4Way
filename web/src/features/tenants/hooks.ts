@@ -5,7 +5,7 @@ import * as api from "@/lib/api/tenants";
 import { ApiError } from "@/lib/api/client";
 import type { TenantCreateInput, TenantPasswordResetInput, TenantPolicyUpdate, TenantUpdateInput } from "@/lib/api/types";
 
-export const tenantKeys = {
+const tenantKeys = {
   all: ["tenants"] as const,
   list: (page: number, pageSize: number) => ["tenants", "list", page, pageSize] as const,
   options: ["tenants", "options"] as const,
@@ -76,9 +76,12 @@ export function useUpdateTenantPolicy(id: string) {
   return useMutation({
     mutationFn: (input: TenantPolicyUpdate) => api.updateTenantPolicy(id, input),
     onSuccess: (data) => {
-      toast.success("权限设置已保存并立即生效");
+      toast.success("权限设置已提交；关联转发变化正在同步");
       qc.setQueryData(tenantKeys.policy(id), data);
       void qc.invalidateQueries({ queryKey: tenantKeys.detail(id) });
+      void qc.invalidateQueries({ queryKey: ["forwards"] });
+      void qc.invalidateQueries({ queryKey: ["summary"] });
+      void qc.invalidateQueries({ queryKey: ["operations"] });
     },
   });
 }

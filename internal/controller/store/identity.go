@@ -27,6 +27,23 @@ type TenantCreate struct {
 	InitialPolicy *iam.Policy
 }
 
+type ManagementAuditQuery struct {
+	Limit        int
+	Offset       int
+	Actor        string
+	ActionPrefix string
+	Outcome      string
+	From         *time.Time
+	To           *time.Time
+}
+
+type ActiveManagementSession struct {
+	SourceIP   string    `json:"source_ip"`
+	StartedAt  time.Time `json:"started_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+}
+
 func (s *Store) CreateOwner(ctx context.Context, username, displayName, passwordHash string) (iam.Account, error) {
 	username, err := iam.NormalizeUsername(username)
 	if err != nil {
@@ -197,6 +214,17 @@ func (s *Store) CountTenants(ctx context.Context) (int, error) {
 	var count int
 	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM tenants`).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count tenants: %w", err)
+	}
+	return count, nil
+}
+
+func (s *Store) CountActiveTenants(ctx context.Context, now time.Time) (int, error) {
+	var count int
+	err := s.pool.QueryRow(ctx, `
+SELECT COUNT(*) FROM tenants
+WHERE status='active' AND (expires_at IS NULL OR expires_at>$1)`, now.UTC()).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("count active tenants: %w", err)
 	}
 	return count, nil
 }
@@ -494,6 +522,28 @@ func (s *Store) RevokeManagementSession(ctx context.Context, rawToken string, no
 	return nil
 }
 
+func (s *Store) ListTenantActiveSessions(ctx context.Context, tenantID string, now time.Time) ([]ActiveManagementSession, error) {
+	rows, err := s.pool.Query(ctx, `
+SELECT s.remote_ip,s.created_at,s.last_seen_at,s.expires_at
+FROM management_sessions s
+JOIN accounts a ON a.id=s.account_id
+WHERE a.tenant_id=$1 AND s.revoked_at IS NULL AND s.expires_at>$2
+ORDER BY s.last_seen_at DESC LIMIT 20`, tenantID, now.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("list active tenant sessions: %w", err)
+	}
+	defer rows.Close()
+	result := make([]ActiveManagementSession, 0)
+	for rows.Next() {
+		var session ActiveManagementSession
+		if err := rows.Scan(&session.SourceIP, &session.StartedAt, &session.LastSeenAt, &session.ExpiresAt); err != nil {
+			return nil, fmt.Errorf("scan active tenant session: %w", err)
+		}
+		result = append(result, session)
+	}
+	return result, rows.Err()
+}
+
 func (s *Store) RecordManagementAudit(ctx context.Context, event iam.AuditEvent) error {
 	if event.Action == "" || len(event.Action) > 128 || event.ResourceType == "" || len(event.ResourceType) > 64 {
 		return errors.New("management audit event is invalid")
@@ -521,9 +571,9 @@ func (s *Store) RecordManagementAudit(ctx context.Context, event iam.AuditEvent)
 		tenant = event.TenantID
 	}
 	_, err = s.pool.Exec(ctx, `
-INSERT INTO management_audit_events(actor_account_id,actor_username,actor_role,tenant_id,action,resource_type,resource_id,outcome,source_ip,detail)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, actor, truncate(event.ActorUsername, 64), event.ActorRole, tenant,
-		event.Action, event.ResourceType, truncate(event.ResourceID, 128), event.Outcome, truncate(event.SourceIP, 128), encoded)
+INSERT INTO management_audit_events(actor_account_id,actor_username,actor_role,tenant_id,action,resource_type,resource_id,resource_name,outcome,source_ip,detail)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, actor, truncate(event.ActorUsername, 64), event.ActorRole, tenant,
+		event.Action, event.ResourceType, truncate(event.ResourceID, 128), truncate(event.ResourceName, 256), event.Outcome, truncate(event.SourceIP, 128), encoded)
 	if err != nil {
 		return fmt.Errorf("record management audit: %w", err)
 	}
@@ -531,17 +581,52 @@ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, actor, truncate(event.ActorUsername, 6
 }
 
 func (s *Store) ListManagementAudit(ctx context.Context, limit, offset int) ([]iam.AuditEvent, error) {
-	if limit <= 0 || limit > maxAuditPageSize {
-		limit = 100
+	items, _, err := s.QueryManagementAudit(ctx, ManagementAuditQuery{Limit: limit, Offset: offset})
+	return items, err
+}
+
+func (s *Store) QueryManagementAudit(ctx context.Context, query ManagementAuditQuery) ([]iam.AuditEvent, int, error) {
+	if query.Limit <= 0 || query.Limit > maxAuditPageSize {
+		query.Limit = 100
 	}
-	if offset < 0 {
-		offset = 0
+	if query.Offset < 0 {
+		query.Offset = 0
 	}
+	clauses := make([]string, 0, 5)
+	arguments := make([]any, 0, 7)
+	add := func(clause string, value any) {
+		arguments = append(arguments, value)
+		clauses = append(clauses, fmt.Sprintf(clause, len(arguments)))
+	}
+	if value := strings.TrimSpace(query.Actor); value != "" {
+		add("LOWER(actor_username) LIKE $%d", "%"+strings.ToLower(value)+"%")
+	}
+	if value := strings.TrimSpace(query.ActionPrefix); value != "" {
+		add("action LIKE $%d", value+"%")
+	}
+	if value := strings.TrimSpace(query.Outcome); value != "" {
+		add("outcome=$%d", value)
+	}
+	if query.From != nil {
+		add("created_at>=$%d", query.From.UTC())
+	}
+	if query.To != nil {
+		add("created_at<$%d", query.To.UTC())
+	}
+	where := ""
+	if len(clauses) != 0 {
+		where = " WHERE " + strings.Join(clauses, " AND ")
+	}
+	var total int
+	if err := s.pool.QueryRow(ctx, "SELECT COUNT(*) FROM management_audit_events"+where, arguments...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count management audit: %w", err)
+	}
+	arguments = append(arguments, query.Limit, query.Offset)
 	rows, err := s.pool.Query(ctx, `
-SELECT id,actor_account_id,actor_username,actor_role,tenant_id,action,resource_type,resource_id,outcome,source_ip,detail,created_at
-FROM management_audit_events ORDER BY created_at DESC,id DESC LIMIT $1 OFFSET $2`, limit, offset)
+SELECT id,actor_account_id,actor_username,actor_role,tenant_id,action,resource_type,resource_id,resource_name,outcome,source_ip,detail,created_at
+FROM management_audit_events`+where+fmt.Sprintf(" ORDER BY created_at DESC,id DESC LIMIT $%d OFFSET $%d", len(arguments)-1, len(arguments)), arguments...)
 	if err != nil {
-		return nil, fmt.Errorf("list management audit: %w", err)
+		return nil, 0, fmt.Errorf("list management audit: %w", err)
 	}
 	defer rows.Close()
 	result := make([]iam.AuditEvent, 0)
@@ -551,18 +636,21 @@ FROM management_audit_events ORDER BY created_at DESC,id DESC LIMIT $1 OFFSET $2
 		var role string
 		var detail []byte
 		if err := rows.Scan(&event.ID, &actorID, &event.ActorUsername, &role, &tenantID, &event.Action, &event.ResourceType,
-			&event.ResourceID, &event.Outcome, &event.SourceIP, &detail, &event.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan management audit: %w", err)
+			&event.ResourceID, &event.ResourceName, &event.Outcome, &event.SourceIP, &detail, &event.CreatedAt); err != nil {
+			return nil, 0, fmt.Errorf("scan management audit: %w", err)
 		}
 		event.ActorAccountID = actorID.String
 		event.TenantID = tenantID.String
 		event.ActorRole = iam.Role(role)
 		if err := json.Unmarshal(detail, &event.Detail); err != nil {
-			return nil, fmt.Errorf("decode management audit detail: %w", err)
+			return nil, 0, fmt.Errorf("decode management audit detail: %w", err)
 		}
 		result = append(result, event)
 	}
-	return result, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return result, total, nil
 }
 
 const accountSelectColumns = `a.id,a.tenant_id,a.username,a.display_name,a.role,a.password_hash,a.status,

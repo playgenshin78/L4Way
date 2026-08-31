@@ -5,11 +5,12 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
 import { ThemeProvider } from "@/components/shared/theme-provider";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import * as authApi from "@/lib/api/auth";
 import { setCsrfToken } from "@/lib/api/client";
 import { resetMockRuntime } from "@/lib/api/mock/db";
 
-export function makeTestQueryClient() {
+function makeTestQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0, staleTime: 0 },
@@ -29,7 +30,10 @@ export function renderApp(ui: ReactElement, { route = "/", queryClient, ...optio
     return (
       <ThemeProvider>
         <QueryClientProvider client={client}>
-          <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+          {/* 与 AppProviders 保持同一套 provider，否则测试里渲染的组件会缺少运行时依赖 */}
+          <TooltipProvider delayDuration={200} skipDelayDuration={400}>
+            <MemoryRouter initialEntries={[route]}>{children}</MemoryRouter>
+          </TooltipProvider>
         </QueryClientProvider>
       </ThemeProvider>
     );

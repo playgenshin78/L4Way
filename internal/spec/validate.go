@@ -16,6 +16,7 @@ const (
 	MaxFabricLinksPerSnapshot  = 1_024
 	MaxServiceCIDRsPerSnapshot = 256
 	MaxHealthChecksPerSnapshot = 4_096
+	MaxCleanupTasksPerSnapshot = 100_000
 )
 
 var identifierPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
@@ -39,7 +40,7 @@ func (e *ValidationError) Error() string {
 func (s DesiredState) Validate() error {
 	var issues []string
 	if !SupportedSchemaVersion(s.SchemaVersion) {
-		issues = append(issues, fmt.Sprintf("schema_version must be one of %d, %d, %d, %d or %d", SchemaVersionV1, SchemaVersionV2, SchemaVersionV3, SchemaVersionV4, SchemaVersionV5))
+		issues = append(issues, fmt.Sprintf("schema_version must be one of %d, %d, %d, %d, %d or %d", SchemaVersionV1, SchemaVersionV2, SchemaVersionV3, SchemaVersionV4, SchemaVersionV5, SchemaVersionV6))
 	}
 	if !validIdentifier(s.NodeID) {
 		issues = append(issues, "node_id is invalid")
@@ -67,6 +68,9 @@ func (s DesiredState) Validate() error {
 	if len(s.HealthChecks) > MaxHealthChecksPerSnapshot {
 		issues = append(issues, fmt.Sprintf("health_checks exceeds limit %d", MaxHealthChecksPerSnapshot))
 	}
+	if len(s.CleanupTasks) > MaxCleanupTasksPerSnapshot {
+		issues = append(issues, fmt.Sprintf("cleanup_tasks exceeds limit %d", MaxCleanupTasksPerSnapshot))
+	}
 
 	serviceCIDRs := make([]netip.Prefix, 0, len(s.ServiceCIDRs))
 	for i, prefix := range s.ServiceCIDRs {
@@ -91,6 +95,49 @@ func (s DesiredState) Validate() error {
 	}
 	if s.SchemaVersion < SchemaVersionV5 && s.ProtocolBlocks != nil && s.ProtocolBlocks.Any() {
 		issues = append(issues, "protocol_blocks requires schema_version 5")
+	}
+	if s.SchemaVersion < SchemaVersionV6 && len(s.CleanupTasks) != 0 {
+		issues = append(issues, "cleanup_tasks requires schema_version 6")
+	}
+	cleanupIDs := make(map[string]struct{}, len(s.CleanupTasks))
+	for i, cleanup := range s.CleanupTasks {
+		prefix := fmt.Sprintf("cleanup_tasks[%d]", i)
+		if !validIdentifier(cleanup.ID) {
+			issues = append(issues, prefix+".id is invalid")
+		} else if _, exists := cleanupIDs[cleanup.ID]; exists {
+			issues = append(issues, prefix+".id is duplicated")
+		} else {
+			cleanupIDs[cleanup.ID] = struct{}{}
+		}
+		forward := cleanup.Forward
+		if !validIdentifier(forward.ID) {
+			issues = append(issues, prefix+".forward.id is invalid")
+		}
+		if forward.ResourceVersion == 0 {
+			issues = append(issues, prefix+".forward.resource_version must be greater than zero")
+		}
+		issues = append(issues, validateEndpoint(prefix+".forward.listen", forward.Listen)...)
+		issues = append(issues, validateEndpoint(prefix+".forward.target", forward.Target)...)
+		if len(forward.Protocols) == 0 || len(forward.Protocols) > 2 {
+			issues = append(issues, prefix+".forward.protocols must contain tcp, udp, or both")
+		} else {
+			seen := make(map[Protocol]struct{}, len(forward.Protocols))
+			for _, protocol := range forward.Protocols {
+				if protocol != ProtocolTCP && protocol != ProtocolUDP {
+					issues = append(issues, prefix+".forward.protocols contains an unsupported protocol")
+				}
+				if _, exists := seen[protocol]; exists {
+					issues = append(issues, prefix+".forward.protocols contains a duplicate")
+				}
+				seen[protocol] = struct{}{}
+			}
+		}
+		if forward.PathMode != PathDirect && forward.PathMode != PathViaExit {
+			issues = append(issues, prefix+".forward.path_mode is unsupported")
+		}
+		if forward.PathMode == PathViaExit && s.NodeID == forward.ExitNodeID && (forward.ServiceVIP == nil || !forward.ServiceVIP.IsValid()) {
+			issues = append(issues, prefix+".forward.service_vip is required on the exit node")
+		}
 	}
 
 	fabricLinks := make(map[string]FabricLinkSpec, len(s.FabricLinks))
