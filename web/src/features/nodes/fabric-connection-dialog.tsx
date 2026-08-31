@@ -38,10 +38,6 @@ const schema = z
 
 type Values = z.infer<typeof schema>;
 
-function endpointFor(node: L4WayNode | undefined) {
-  return node?.listen_ips[0] ? `${node.listen_ips[0]}:51820` : "";
-}
-
 function planVersion(nodes: L4WayNode[], connections: FabricConnection[]) {
   if (connections.length) return Math.max(...connections.map((connection) => connection.resource_version));
   return Math.max(0, ...nodes.map((node) => node.resource_version));
@@ -61,7 +57,7 @@ export function FabricConnectionDialog({
   const create = useCreateFabricConnection();
   const [serverError, setServerError] = useState<string | null>(null);
   const eligibleNodes = useMemo(
-    () => nodes.filter((node) => node.status === "online" && node.configured && node.enabled),
+    () => nodes.filter((node) => node.node_status === "online" && node.configured && node.enabled && node.allow_new_work),
     [nodes],
   );
   const form = useForm<Values>({
@@ -100,16 +96,14 @@ export function FabricConnectionDialog({
   }, [form, open]);
 
   function chooseFirst(nodeID: string) {
-    const node = eligibleNodes.find((candidate) => candidate.id === nodeID);
     form.setValue("first_node_id", nodeID, { shouldValidate: true });
-    form.setValue("first_endpoint", endpointFor(node), { shouldValidate: true });
+    form.setValue("first_endpoint", "", { shouldValidate: false });
     if (secondNodeID === nodeID) form.setValue("second_node_id", "", { shouldValidate: true });
   }
 
   function chooseSecond(nodeID: string) {
-    const node = eligibleNodes.find((candidate) => candidate.id === nodeID);
     form.setValue("second_node_id", nodeID, { shouldValidate: true });
-    form.setValue("second_endpoint", endpointFor(node), { shouldValidate: true });
+    form.setValue("second_endpoint", "", { shouldValidate: false });
   }
 
   async function submit(values: Values) {
@@ -142,16 +136,16 @@ export function FabricConnectionDialog({
         </DialogHeader>
         <Form {...form}>
           <form className="space-y-4" onSubmit={form.handleSubmit(submit)} noValidate>
-            {serverError ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{serverError}</p> : null}
+            {serverError ? <p role="alert" className="rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">{serverError}</p> : null}
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField control={form.control} name="first_node_id" render={({ field }) => <FormItem><FormLabel>第一台节点</FormLabel><Select value={field.value} onValueChange={chooseFirst} disabled={create.isPending}><FormControl><SelectTrigger><SelectValue placeholder="请选择节点" /></SelectTrigger></FormControl><SelectContent>{eligibleNodes.map((node) => <SelectItem key={node.id} value={node.id}>{node.id}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
               <FormField control={form.control} name="second_node_id" render={({ field }) => <FormItem><FormLabel>第二台节点</FormLabel><Select value={field.value} onValueChange={chooseSecond} disabled={create.isPending}><FormControl><SelectTrigger><SelectValue placeholder="请选择节点" /></SelectTrigger></FormControl><SelectContent>{eligibleNodes.filter((node) => node.id !== firstNodeID).map((node) => <SelectItem key={node.id} value={node.id}>{node.id}</SelectItem>)}</SelectContent></Select><FormMessage /></FormItem>} />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField control={form.control} name="first_endpoint" render={({ field }) => <FormItem><FormLabel>{firstNode?.id ?? "第一台节点"} 的公网端点</FormLabel><FormControl><Input placeholder="203.0.113.10:51820" {...field} /></FormControl><FormDescription>由另一台节点连接的 IPv4:端口。</FormDescription><FormMessage /></FormItem>} />
-              <FormField control={form.control} name="second_endpoint" render={({ field }) => <FormItem><FormLabel>{secondNode?.id ?? "第二台节点"} 的公网端点</FormLabel><FormControl><Input placeholder="203.0.113.20:51820" {...field} /></FormControl><FormDescription>由另一台节点连接的 IPv4:端口。</FormDescription><FormMessage /></FormItem>} />
+              <FormField control={form.control} name="first_endpoint" render={({ field }) => <FormItem><FormLabel>{firstNode?.id ?? "第一台节点"} 的对端可达地址</FormLabel><FormControl><Input className="font-mono" placeholder="203.0.113.10:51820" {...field} /></FormControl><FormDescription>第二台节点能够访问的 WireGuard IPv4:端口。</FormDescription><FormMessage /></FormItem>} />
+              <FormField control={form.control} name="second_endpoint" render={({ field }) => <FormItem><FormLabel>{secondNode?.id ?? "第二台节点"} 的对端可达地址</FormLabel><FormControl><Input className="font-mono" placeholder="203.0.113.20:51820" {...field} /></FormControl><FormDescription>第一台节点能够访问的 WireGuard IPv4:端口。</FormDescription><FormMessage /></FormItem>} />
             </div>
-            <div className="rounded-lg border bg-muted/20 p-3 text-sm leading-6 text-muted-foreground">系统默认使用节点配置中的第一个公网监听 IP 预填端点。若 WireGuard 使用不同公网地址、NAT 映射或端口，请按实际网络修改。</div>
+            <div className="rounded-lg border bg-muted/20 p-3 text-body-sm text-muted-foreground">这里填写节点之间实际可达的地址，不会从节点接收地址自动推断。经过 NAT、端口映射或云网络时，请填写映射后的地址和端口。</div>
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField control={form.control} name="link_cidr" render={({ field }) => <FormItem><FormLabel>连接私网（/31）</FormLabel><FormControl><Input className="font-mono" placeholder="10.250.0.0/31" {...field} /></FormControl><FormDescription>这两个地址仅用于节点间链路，不能与已有节点连接私网重叠。</FormDescription><FormMessage /></FormItem>} />
               <div className="grid grid-cols-2 gap-3">
@@ -160,7 +154,7 @@ export function FabricConnectionDialog({
               </div>
             </div>
             <details className="rounded-lg border p-3">
-              <summary className="cursor-pointer text-sm font-medium">高级网络参数</summary>
+              <summary className="cursor-pointer text-body-sm font-medium">高级网络参数</summary>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <FormField control={form.control} name="mtu" render={({ field }) => <FormItem><FormLabel>MTU</FormLabel><FormControl><Input type="number" inputMode="numeric" {...field} /></FormControl><FormDescription>默认 1420。</FormDescription><FormMessage /></FormItem>} />
                 <FormField control={form.control} name="keepalive" render={({ field }) => <FormItem><FormLabel>保活（秒）</FormLabel><FormControl><Input type="number" inputMode="numeric" {...field} /></FormControl><FormDescription>默认 25；0 表示关闭。</FormDescription><FormMessage /></FormItem>} />

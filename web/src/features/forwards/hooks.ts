@@ -1,110 +1,89 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import * as api from "@/lib/api/forwards";
+import { isResourceBusy } from "@/components/shared/resource-state";
 import { ApiError } from "@/lib/api/client";
-import type { Forward, ForwardCreateInput, ForwardListQuery, ForwardUpdateInput, Rollout } from "@/lib/api/types";
+import * as api from "@/lib/api/forwards";
+import type { ForwardCreateInput, ForwardListQuery, ForwardUpdateInput } from "@/lib/api/types";
 
-export const forwardKeys = {
+const forwardKeys = {
   all: ["forwards"] as const,
-  list: (q: ForwardListQuery) => ["forwards", "list", q] as const,
+  list: (query: ForwardListQuery) => ["forwards", "list", query] as const,
 };
 
 export function useForwards(query: ForwardListQuery) {
   return useQuery({
     queryKey: forwardKeys.list(query),
     queryFn: () => api.listForwards(query),
-    placeholderData: (prev) => prev,
+    placeholderData: (previous) => previous,
+    refetchInterval: (result) => result.state.data?.items.some(isResourceBusy) ? 1_500 : false,
   });
 }
 
-/* ------------------------- rollout 客户端暂存 ------------------------- */
-// 真实 API 没有 rollout 查询接口：仅保留变更响应中携带的 rollout，
-// 用于短时间内展示"正在下发 / 等待 Agent ACK / last_error"。
-const ROLLOUT_TTL_MS = 30_000;
-const rolloutStore = new Map<string, { rollout: Rollout; at: number }>();
-
-export function recordRollout(forward: Forward) {
-  if (forward.rollout) {
-    rolloutStore.set(forward.id, { rollout: forward.rollout, at: Date.now() });
-  }
-}
-
-export function getRecentRollout(forwardId: string): Rollout | null {
-  const entry = rolloutStore.get(forwardId);
-  if (!entry) return null;
-  if (Date.now() - entry.at > ROLLOUT_TTL_MS) {
-    rolloutStore.delete(forwardId);
-    return null;
-  }
-  return entry.rollout;
-}
-
-function invalidateForwards(qc: ReturnType<typeof useQueryClient>) {
-  void qc.invalidateQueries({ queryKey: forwardKeys.all });
-  void qc.invalidateQueries({ queryKey: ["nodes"] });
-  void qc.invalidateQueries({ queryKey: ["tenants"] });
+function invalidateForwardDependencies(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({ queryKey: forwardKeys.all });
+  void queryClient.invalidateQueries({ queryKey: ["nodes"] });
+  void queryClient.invalidateQueries({ queryKey: ["lines"] });
+  void queryClient.invalidateQueries({ queryKey: ["tenants"] });
+  void queryClient.invalidateQueries({ queryKey: ["summary"] });
+  void queryClient.invalidateQueries({ queryKey: ["operations"] });
 }
 
 export function useCreateForward() {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: ForwardCreateInput) => api.createForward(input),
-    onSuccess: (f) => {
-      recordRollout(f);
-      toast.success(`转发 ${f.id} 已创建，正在同步`);
-      invalidateForwards(qc);
+    onSuccess: () => {
+      toast.success("创建请求已提交，正在等待节点确认");
+      invalidateForwardDependencies(queryClient);
     },
   });
 }
 
 export function useUpdateForward() {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: ForwardUpdateInput }) => api.updateForward(id, input),
-    onSuccess: (f) => {
-      recordRollout(f);
-      toast.success(`转发 ${f.id} 已更新，正在同步`);
-      invalidateForwards(qc);
+    onSuccess: () => {
+      toast.success("修改请求已提交，正在同步");
+      invalidateForwardDependencies(queryClient);
     },
   });
 }
 
-/** 暂停 / 恢复：PATCH enabled */
 export function useSetForwardEnabled() {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, enabled, resourceVersion }: { id: string; enabled: boolean; resourceVersion: number }) =>
       api.setForwardEnabled(id, enabled, resourceVersion),
-    onSuccess: (f) => {
-      recordRollout(f);
-      toast.success(f.enabled ? `转发 ${f.id} 已恢复` : `转发 ${f.id} 已暂停`);
-      invalidateForwards(qc);
+    onSuccess: (_forward, variables) => {
+      toast.success(variables.enabled ? "恢复请求已提交，正在同步" : "暂停请求已提交，正在同步");
+      invalidateForwardDependencies(queryClient);
     },
-    onError: (e) => {
-      toast.error(e instanceof ApiError ? e.message : "操作失败");
-      // 版本冲突等场景下刷新列表以获取最新 resource_version
-      invalidateForwards(qc);
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "操作失败");
+      invalidateForwardDependencies(queryClient);
     },
   });
 }
 
 export function useDeleteForward() {
-  const qc = useQueryClient();
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (params: api.DeleteForwardParams) => api.deleteForward(params),
-    onSuccess: (f, vars) => {
-      recordRollout(f);
+    onSuccess: (result, variables) => {
       toast.success(
-        vars.mode === "drain"
-          ? `转发 ${f.id} 正在平滑删除，现有连接结束后会自动清除`
-          : `转发 ${f.id} 已立即删除`,
+        result.idempotent
+          ? "相同删除请求已存在，已打开当前清理状态"
+          : variables.mode === "drain"
+            ? "平滑删除请求已提交，转发正在排空现有连接"
+            : "立即删除请求已提交，转发已退出活动列表，后台正在清理",
       );
-      invalidateForwards(qc);
+      invalidateForwardDependencies(queryClient);
     },
-    onError: (e) => {
-      toast.error(e instanceof ApiError ? e.message : "删除失败");
-      invalidateForwards(qc);
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : "删除失败");
+      invalidateForwardDependencies(queryClient);
     },
   });
 }
@@ -112,6 +91,6 @@ export function useDeleteForward() {
 export function useCheckForwardTCP() {
   return useMutation({
     mutationFn: (forwardId: string) => api.checkForwardTCP(forwardId),
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "TCP 检查失败"),
+    onError: (error) => toast.error(error instanceof ApiError ? error.message : "TCP 检查失败"),
   });
 }

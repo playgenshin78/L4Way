@@ -51,7 +51,8 @@ describe("创建转发表单", () => {
     await user.type(within(dialog).getByLabelText("目标端口"), "8080");
     await user.click(within(dialog).getByRole("button", { name: "创建转发" }));
 
-    expect(await within(dialog).findByText("转发已创建")).toBeInTheDocument();
+    expect(await within(dialog).findByText("转发创建请求已提交")).toBeInTheDocument();
+    expect(within(dialog).getByText("转发已创建")).toBeInTheDocument();
     expect(within(dialog).getByText("203.0.113.10:20000")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "复制" })).toBeInTheDocument();
   });
@@ -66,7 +67,7 @@ describe("创建转发表单", () => {
     expect(within(dialog).queryByLabelText("入口节点")).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("出口节点")).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("对外入口 IP")).not.toBeInTheDocument();
-    expect(within(dialog).getByText("请选择线路")).toBeInTheDocument();
+    expect(within(dialog).getByText("请选择管理员提供的线路。")).toBeInTheDocument();
   });
 
   it("违反目标网段策略时显示服务端错误", async () => {
@@ -92,7 +93,7 @@ describe("创建转发表单", () => {
     await user.type(within(dialog).getByLabelText("目标端口"), "443");
     await user.click(within(dialog).getByRole("button", { name: "创建转发" }));
 
-    expect(await within(dialog).findByText("转发已创建")).toBeInTheDocument();
+    expect(await within(dialog).findByText("转发创建请求已提交")).toBeInTheDocument();
     expect(within(dialog).getByText("example.com:443")).toBeInTheDocument();
   });
 
@@ -104,23 +105,27 @@ describe("创建转发表单", () => {
     const dialog = await openCreateSheet(user);
     expect(within(dialog).getByRole("combobox", { name: "线路" })).toBeInTheDocument();
     expect(within(dialog).queryByLabelText("入口节点")).not.toBeInTheDocument();
-    const advanced = within(dialog).getByText("高级设置").closest("details");
+    const advanced = within(dialog).getByText("高级限制").closest("details");
     expect(advanced).not.toBeNull();
     expect(advanced).not.toHaveAttribute("open");
-    await user.click(within(dialog).getByText("高级设置"));
+    await user.click(within(dialog).getByText("高级限制"));
     expect(advanced).toHaveAttribute("open");
     expect(within(dialog).getByRole("combobox", { name: "归属" })).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("手动指定端口")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("手动指定入口端口")).toBeInTheDocument();
   });
 
-  it("只在点击后执行一次 TCP 连通检查", async () => {
+  it("检查目标是按行触发的一次性诊断，默认不占位、结果留在行内", async () => {
     await loginAs("alice");
     const user = userEvent.setup();
     renderApp(<ForwardsPage />);
+    await screen.findByText("203.0.113.10:20001");
 
-    const checks = await screen.findAllByRole("button", { name: /检查转发 .* 的目标 TCP 端口/ });
-    expect(screen.queryByText("检查中")).not.toBeInTheDocument();
-    await user.click(checks[0]);
-    await waitFor(() => expect(checks[0]).toHaveTextContent("12 ms"));
+    // 默认没有任何检查结果——否则目标地址列会一行有一行没有，参差不齐
+    expect(screen.queryByText(/12 ms|不可达/)).not.toBeInTheDocument();
+
+    await user.click(screen.getAllByRole("button", { name: /管理转发/ })[0]);
+    await user.click(await screen.findByRole("menuitem", { name: /检查目标是否可连接/ }));
+
+    expect(await screen.findByText("12 ms")).toBeInTheDocument();
   });
 });

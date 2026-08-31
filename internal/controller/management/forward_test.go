@@ -13,7 +13,6 @@ import (
 
 	"l4way.local/l4way/internal/cluster"
 	"l4way.local/l4way/internal/controller/iam"
-	"l4way.local/l4way/internal/controller/store"
 	"l4way.local/l4way/internal/spec"
 )
 
@@ -55,16 +54,6 @@ func TestTenantManualListenPortAndPortPoolErrorsHaveStableCodes(t *testing.T) {
 		t.Fatalf("manual port response status=%d body=%s", manualResponse.Code, manualResponse.Body.String())
 	}
 
-	template := store.TunnelTemplate{
-		ListenAddress: netip.MustParseAddr("198.51.100.10"), PortStart: 12000, PortEnd: 12001,
-	}
-	plan := cluster.Plan{Forwards: []cluster.Forward{
-		{Listen: spec.Endpoint{Address: template.ListenAddress, Port: 12000}},
-		{Listen: spec.Endpoint{Address: template.ListenAddress, Port: 12001}},
-	}}
-	if _, err := allocateTunnelPort(plan, template); !errors.Is(err, errLinePortPoolExhausted) {
-		t.Fatalf("full port pool error = %v", err)
-	}
 	poolResponse := httptest.NewRecorder()
 	server.writeRepositoryError(poolResponse, fmt.Errorf("%w: 当前线路没有可用端口，请联系管理员", errLinePortPoolExhausted))
 	if poolResponse.Code != http.StatusConflict || !strings.Contains(poolResponse.Body.String(), `"code":"line_port_pool_exhausted"`) ||

@@ -12,12 +12,12 @@ const tenant: User = { id: "u-alice", username: "alice", display_name: "Alice", 
 describe("角色导航", () => {
   it("owner 拥有全部导航项", () => {
     const labels = navForRole("owner").map((i) => i.label);
-    expect(labels).toEqual(["概览", "线路", "转发", "节点", "租户", "流量", "审计", "设置"]);
+    expect(labels).toEqual(["概览", "节点", "线路", "转发", "租户", "操作记录", "流量", "审计", "设置"]);
   });
 
-  it("tenant 只有我的转发、流量、账号", () => {
+  it("tenant 只有我的转发、相关操作、流量和账号", () => {
     const labels = navForRole("tenant").map((i) => i.label);
-    expect(labels).toEqual(["我的转发", "流量", "账号"]);
+    expect(labels).toEqual(["我的转发", "操作记录", "流量", "账号"]);
   });
 
   it("侧边栏按角色渲染导航", () => {
@@ -33,10 +33,11 @@ describe("角色导航", () => {
     expect(screen.getByRole("link", { name: /设置/ })).toBeInTheDocument();
     expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual([
       "概览",
+      "节点",
       "线路",
       "转发",
-      "节点",
       "租户",
+      "操作记录",
       "流量",
       "审计",
       "设置",
@@ -57,6 +58,6 @@ describe("角色导航", () => {
     expect(screen.queryByRole("link", { name: /租户/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /审计/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /设置/ })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["我的转发", "流量", "账号"]);
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["我的转发", "操作记录", "流量", "账号"]);
   });
 });

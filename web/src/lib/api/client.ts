@@ -1,20 +1,21 @@
 import { randomId } from "@/lib/utils";
 import type { ApiErrorBody, ApiSuccess } from "./types";
-import { mockFetch } from "./mock/adapter";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "/api/v1";
 
 /**
- * Mock 开关：仅开发环境默认开启；生产构建必须显式设置
- * VITE_USE_MOCK=true 才会启用，避免生产意外退回 Mock 数据。
+ * Mock 只属于本地开发环境。生产构建无论如何配置都使用真实 API，
+ * 同时不会把 Mock 数据、演示账号或适配器打进生产产物。
  */
 const envMock = import.meta.env.VITE_USE_MOCK as string | undefined;
-const USE_MOCK = envMock !== undefined ? envMock === "true" : import.meta.env.DEV;
+const USE_MOCK = import.meta.env.DEV && envMock !== "false";
 
 const friendlyErrorMessages: Record<string, string> = {
   backup_not_configured: "尚未配置备份目录",
   backup_not_found: "还没有可下载的备份",
   cluster_plan_not_configured: "节点网络尚未完成初始化",
+  agent_upgrade_required: "节点 Agent 版本过旧，请先升级后重试",
+  confirmation_required: "需要明确确认残留规则风险",
   csrf_mismatch: "页面状态已过期，请刷新后重试",
   forbidden: "当前账号没有执行此操作的权限",
   internal_error: "操作暂时无法完成，请稍后重试",
@@ -26,6 +27,12 @@ const friendlyErrorMessages: Record<string, string> = {
   node_already_enrolled: "该节点已经接入，不能重复生成安装命令",
   node_delete_conflict: "该节点已经连接过，不能直接删除",
   node_install_not_configured: "尚未配置节点接入地址",
+  node_bind_address_not_observed: "请选择 Agent 当前观测到的节点接收地址",
+  line_bind_address_not_observed: "节点接收地址不是入口 Agent 当前观测到的本机地址",
+  line_cleanup_pending: "线路仍有后台清理任务，请等待完成后重试",
+  line_in_use: "线路仍承载转发，不能修改拓扑或删除",
+  line_port_pool_exhausted: "线路端口池已用尽",
+  port_not_editable: "后端当前不允许修改这个转发的入口端口",
   node_revoked: "该节点身份已被吊销，不能重新接入",
   not_editable: "此转发由外部配置管理，不能在网页中编辑",
   not_found: "请求的内容不存在或已被删除",
@@ -77,7 +84,7 @@ export function setCsrfToken(token: string) {
   csrfToken = token;
 }
 
-export function getCsrfToken(): string {
+function getCsrfToken(): string {
   return csrfToken;
 }
 
@@ -91,11 +98,34 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
 
 /* ---------------------------- 可注入 fetcher ---------------------------- */
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-let fetcher: Fetcher = USE_MOCK ? mockFetch : (input, init) => fetch(input, init);
+const nativeFetcher: Fetcher = (input, init) => fetch(input, init);
+
+// 这个编译期分支让 Vite/Rollup 在生产构建中彻底移除 Mock 模块。
+const loadMockFetcher = import.meta.env.DEV
+  ? async (): Promise<Fetcher> => (await import("./mock/adapter")).mockFetch
+  : null;
+
+let fetcherOverride: Fetcher | null = null;
+let resolvedDefaultFetcher: Fetcher | null = null;
+
+async function resolveFetcher(): Promise<Fetcher> {
+  if (fetcherOverride) return fetcherOverride;
+  if (resolvedDefaultFetcher) return resolvedDefaultFetcher;
+  if (!apiConfig.USE_MOCK) {
+    resolvedDefaultFetcher = nativeFetcher;
+    return resolvedDefaultFetcher;
+  }
+  if (!loadMockFetcher) {
+    throw new Error("Mock API is unavailable in production builds");
+  }
+  resolvedDefaultFetcher = await loadMockFetcher();
+  return resolvedDefaultFetcher;
+}
 
 /** 测试专用：包装/替换底层 fetcher 以断言 credentials 与请求头 */
 export function __setFetcherForTest(fn: Fetcher | null) {
-  fetcher = fn ?? (USE_MOCK ? mockFetch : (input, init) => fetch(input, init));
+  fetcherOverride = fn;
+  resolvedDefaultFetcher = null;
 }
 
 interface RequestOptions {
@@ -122,6 +152,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let res: Response;
   try {
+    const fetcher = await resolveFetcher();
     res = await fetcher(`${API_BASE}${path}`, {
       method,
       headers: finalHeaders,
@@ -166,6 +197,7 @@ export interface DownloadedFile {
 export async function requestDownload(path: string, fallbackFilename: string): Promise<DownloadedFile> {
   let res: Response;
   try {
+    const fetcher = await resolveFetcher();
     res = await fetcher(`${API_BASE}${path}`, {
       method: "POST",
       headers: { "X-CSRF-Token": getCsrfToken() },

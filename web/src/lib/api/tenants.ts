@@ -16,6 +16,10 @@ interface RawTenant {
   display_name?: string;
   status: Tenant["status"];
   forwards_count?: number;
+  lines_count?: number;
+  quota_summary?: Tenant["quota_summary"];
+  last_login_at?: string | null;
+  active_sessions?: Tenant["active_sessions"];
   expires_at?: string;
   created_at: string;
   resource_version: number;
@@ -48,6 +52,10 @@ function toTenant(raw: RawTenant): Tenant {
     display_name: raw.display_name ?? raw.name ?? raw.id,
     status: raw.status,
     forwards_count: raw.forwards_count ?? 0,
+    lines_count: raw.lines_count ?? 0,
+    quota_summary: raw.quota_summary,
+    last_login_at: raw.last_login_at ?? null,
+    active_sessions: raw.active_sessions ?? [],
     expires_at: raw.expires_at ?? null,
     created_at: raw.created_at,
     resource_version: raw.resource_version,

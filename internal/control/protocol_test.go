@@ -37,6 +37,14 @@ func TestDefaultCapabilitiesAdvertiseInteractiveDiagnosticsAndMaintenance(t *tes
 	}
 }
 
+func TestCleanupTasksRequireForceDeleteCapability(t *testing.T) {
+	desired := spec.DesiredState{CleanupTasks: []spec.ForwardCleanupSpec{{ID: "cleanup-a"}}}
+	capabilities := capabilityMap(RequiredCapabilities(desired))
+	if capabilities["nft.force-delete"] != 1 {
+		t.Fatalf("cleanup force-delete capability=%d", capabilities["nft.force-delete"])
+	}
+}
+
 func fabricCapabilityState() spec.DesiredState {
 	return spec.DesiredState{
 		SchemaVersion: spec.SchemaVersionV3,

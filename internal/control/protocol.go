@@ -87,6 +87,9 @@ func RequiredCapabilities(desired spec.DesiredState) []*controlv1.Capability {
 			required["nft.force-delete"] = 1
 		}
 	}
+	if len(desired.CleanupTasks) != 0 {
+		required["nft.force-delete"] = 1
+	}
 	for _, policy := range desired.UserPolicies {
 		_, usedAtIngress := ingressUsers[policy.UserID]
 		if usedAtIngress && policy.RateLimit != nil {

@@ -32,4 +32,18 @@ describe("审计文案", () => {
     expect(within(dialog).queryByText("max_forwards")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("t-acme")).not.toBeInTheDocument();
   });
+  /*
+   * 结果这一列几乎每行都是「成功」。用徽章的话整列都是绿色色块，
+   * 真正需要被看见的失败反而淹在里面。概览的最近活动共用同一个组件。
+   */
+  it("结果用圆点加文字，不是徽章", async () => {
+    await loginAs("owner");
+    renderApp(<AuditPage />);
+
+    const row = await screen.findByRole("row", { name: "查看审计详情 修改租户权限" });
+    const cell = within(row).getByText("成功");
+    expect(cell).toBeInTheDocument();
+    expect(cell.closest("[class*='rounded-full'][class*='border']")).toBeNull();
+    expect(cell.querySelector("span[class*='rounded-full']")).not.toBeNull();
+  });
 });

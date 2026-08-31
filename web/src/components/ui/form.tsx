@@ -88,7 +88,7 @@ const FormLabel = React.forwardRef<
   return (
     <Label
       ref={ref}
-      className={cn(error && "text-destructive", className)}
+      className={cn(error && "text-danger-ink", className)}
       htmlFor={formItemId}
       {...props}
     />
@@ -118,7 +118,7 @@ const FormDescription = React.forwardRef<HTMLParagraphElement, React.HTMLAttribu
     const { formDescriptionId } = useFormField();
 
     return (
-      <p ref={ref} id={formDescriptionId} className={cn("text-xs leading-5 text-muted-foreground", className)} {...props} />
+      <p ref={ref} id={formDescriptionId} className={cn("text-body-sm text-muted-foreground", className)} {...props} />
     );
   },
 );
@@ -138,7 +138,7 @@ const FormMessage = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<
         ref={ref}
         id={formMessageId}
         role="alert"
-        className={cn("text-xs font-medium leading-5 text-destructive", className)}
+        className={cn("text-body-sm font-medium text-danger-ink", className)}
         {...props}
       >
         {body}
@@ -149,7 +149,6 @@ const FormMessage = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<
 FormMessage.displayName = "FormMessage";
 
 export {
-  useFormField,
   Form,
   FormItem,
   FormLabel,

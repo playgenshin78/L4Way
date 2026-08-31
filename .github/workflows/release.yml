@@ -1,9 +1,7 @@
-name: Prepare release draft
+name: Prepare release draft (optional hosted signing)
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: write

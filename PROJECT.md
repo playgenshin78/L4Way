@@ -1,8 +1,8 @@
 # L4Way 项目决策、架构、进度与验收
 
-状态：`1.1.0` 品牌统一和最终 Linux 验收已经完成；Web、CLI、二进制、systemd、配置目录、环境变量、协议包名和发行资产均统一为 L4Way。Go、前端、安全扫描、Linux namespace 数据面、签名发行与 Controller-only 干净安装均已通过，可以提交并准备 GitHub Release 草稿；在人工点击 `Publish release` 前仍不属于公开发布。公有云正式 HTTPS 首装、24 小时以上 soak/高吞吐压测和 Ubuntu 20.04/22.04 兼容矩阵仍不在已验证范围内。
+状态：`2.0.0` 前后端源码已经完成合并并进入正式发行候选：Controller/Agent、SQLite migration 008、统一状态 API、Operation/Cleanup 管理链路和适配后的 Web 控制台会由同一发行脚本共同构建。v2.0 尚未部署到生产，真实 1.1 → 2.0 滚动升级、真实公网流量和长期运行没有在本轮重做；按 2026-08-25 的发布决定，这些不再阻止创建发行版，但必须作为生产切换时的显式观察项，不能表述为已经验证。
 
-最后更新：2026-08-23
+最后更新：2026-08-25
 
 ## 1. 产品定位
 
@@ -206,7 +206,7 @@ Owner 可以给每个节点独立开启 HTTP、HTTPS、SOCKS 和 TLS 拦截。�
 - active：接受新连接并维持已有连接。
 - paused：立即阻断新旧流量，但不删除 conntrack；恢复后旧连接可能继续。
 - draining：拒绝新连接，已有连接继续；UDP 必须有截止时间。
-- force delete：先放置阻断 tombstone，再精确清理关联 conntrack，ACK 后删除对象。
+- force delete：立即从活动计划移除业务对象，同时持久化阻断/清理 tombstone；在线节点精确清理关联 conntrack，离线节点重连后补清理，全部 ACK 后释放端口和完成 Operation。
 
 ### 3.4 tc 限速
 
@@ -238,28 +238,35 @@ Controller 离线时优先维持数据面可用，因此当前配额是软配额
 
 面板只使用三个业务概念：
 
-- **节点**：一台服务器，仅 Owner 管理。
-- **线路**：Owner 预设并分配给租户的转发路径。直连线路只设置入口节点；中转线路同时设置入口和出口节点。线路固定对外入口 IP 与自动端口范围。
-- **转发**：一条“公网连接地址 → 目标地址”的规则。新建时先选线路，再选协议、填写目标地址（或域名）和目标端口。Tenant 不接触节点、出口路径或底层承载。
+- **节点（Node）**：一台实际 Linux 服务器及其“是否接受新任务”的准入配置，仅 Owner 管理。Agent 自动上报本机可用 IPv4、接口和默认路由；Owner 选择允许线路使用的绑定地址，而不是手工猜测一个必须等于某块网卡的“内网 IP”。角色默认同时支持入口和出口，故障域默认 `default` 并从普通流程隐藏，默认容量为 1000 条转发。节点正在承载业务时仍可修改角色、允许绑定地址、容量和协议策略；这些修改只限制新 placement，已承载转发保持粘性，不因一次配置编辑被静默迁移。
+- **线路（Line）**：Owner 创建并分配给租户的可复用入口资源和路径模板。它分别保存客户端真正使用的公开访问地址 `access_host`（公网 IP 或域名）和节点实际接包的绑定地址 `bind_address`（必须来自 Agent 已观测且 Owner 已允许的 IPv4），并拥有入口节点、可选出口节点、端口池和是否允许新建。直连只需要入口节点；中转还需要出口节点及已有 Fabric。线路被使用后仍可修改名称、公开访问地址、租户分配和“允许创建新转发”；会改变内核拓扑的入口/出口节点、绑定地址和端口池保持不可变。
+- **转发（Forward）**：一条“线路公开访问地址:入口端口 → 目标地址:目标端口”的业务规则。用户只选择线路、协议和目标；系统从线路端口池分配入口端口。创建后入口端口仍可在同一线路端口池内修改，Controller 复用原 placement，并用一个新的完整 Desired State 原子下发；不存在先删旧规则、再补新规则的半完成窗口。Tenant 永远不接触节点 ID、绑定地址、Fabric、故障域、generation 或 plan revision。
 
-节点刚接入时不是可用线路节点：Owner 必须先填写角色、监听 IPv4、故障域和容量。中转线路创建时只会列出已与入口建立节点连接的在线出口；没有连接时，界面会把 Owner 引导回“节点”页创建双向加密连接，并要求明确填写两端公网 endpoint、`/31` 链路地址和端口。当前默认承载是 WireGuard；direct L3/GRE 仍属于高级显式配置，不由界面猜测网络参数。
+中转线路创建时只接受已经具备可用 Fabric 的入口/出口组合。没有连接时，Owner 回到“节点”页建立双向节点连接并明确填写两端 endpoint、`/31` 链路地址和端口。当前默认承载是 WireGuard；direct L3/GRE 仍是高级显式配置，不由界面猜测网络参数。
 
-线路已被转发使用后，仍可修改名称、租户分配和“允许创建新转发”；入口/出口节点、入口 IP 与端口范围保持不可变。移除租户的线路权限会暂停该租户在此线路上的既有转发；关闭新建只阻止后续创建。所有转发必须关联线路；预发布数据库升级时会通过正常 Desired State 清理无线路旧记录及其孤立目标池，不会留下不可管理的转发。
+移除租户的线路权限会暂停该租户在此线路上的既有转发；关闭新建只阻止后续创建。所有转发必须关联线路；预发布数据库升级时会通过正常 Desired State 清理无线路旧记录及其孤立目标池，不会留下不可管理的转发。
 
 实现内部仍使用下列对象，业务界面不直接绑定 WireGuard、L3 或 GRE：
 
+    ReceiveBinding
+      - line_id / bind_address / access_host / port_pool
+
     ForwardIntent
-      - id / user_id / protocols
-      - line_id（必填）
-      - ingress_node_id / listen_ip / listen_port
-      - optional exit_node_id
+      - id / user_id / protocols / line_id / listen_port
       - target_ip_or_hostname / target_port
       - rate / quota / expires_at / lifecycle / resource_version
 
     Placement / FabricLink / NodeDesiredState
-      - 调度后的节点路径、底层承载、路由与节点期望配置
+      - 已提交且默认粘性的节点路径、底层承载、路由与节点期望配置
 
-resource_version 用于业务对象乐观并发；generation 是单节点严格单调的期望状态版本。相同 generation 但 checksum 不同属于协议错误。
+    Operation / CleanupTask
+      - 用户操作状态和每节点持久化清理 tombstone
+
+resource_version 用于业务对象乐观并发；generation 是单节点严格单调的期望状态版本。相同 generation 但 checksum 不同属于协议错误。Node、Line、Forward 和 Operation 对外共享同一状态母版：`desired_status` 表示用户意图，`sync_status` 表示 Agent 是否确认，`node_status` 表示承载节点在线性，`reachability` 只表示显式数据路径探测，`operation_status` 表示管理操作进度；`allowed_actions` 与 `blocked_reasons` 由后端权威计算。心跳不能伪装成业务可达，提交成功也不能伪装成已经应用。
+
+“立即删除”和“平滑删除”是两条不同动线：立即删除会马上从活动计划和正常列表移除 Forward，同时按承载节点创建持久化 CleanupTask；在线节点立即清理 nft、conntrack、tc 与路由，离线节点恢复后继续收到同一 tombstone，全部 ACK 后释放端口。平滑删除保持 Forward 可见并拒绝新连接，到截止时间后转成同样的后台清理任务。删除请求按 Forward 和 CleanupTask 幂等；Owner 只有在明确接受离线节点可能暂留旧规则时才能 abandon 后台清理。
+
+节点协议拦截是一个完整对象，一次编辑只产生一次 plan revision 和一次 Desired State。HTTP、HTTPS、SOCKS、TLS 开关可在本地连续修改，保存时整体提交；响应分别展示 desired 和 applied，上一项同步中不会覆盖下一项尚未保存的本地选择。
 
 首发为 IPv4、具体监听 IP、IPv4 或域名目标和单目标。公网地址默认允许，RFC1918 私网需要逐租户显式授权；系统保护网段和管理员配置的禁止网段会拒绝。域名由 Controller 解析为一个稳定 IPv4 后再下发；每 60 秒刷新，解析失败保留上次可用 IP，新解析结果仍需通过同一策略检查。多个 DNS A 记录不用于负载均衡或健康故障切换。IPv6 与多目标负载均衡后置。未实现字段必须返回 unsupported，不允许静默忽略。
 
@@ -319,9 +326,9 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 - React/TypeScript 管理界面、真实 API 适配、Owner/Tenant 导航裁剪、用量页、系统状态和在线备份。
 - 当前账号密码修改、Owner 重置 Tenant 密码，以及服务停止后的本地 Owner 密码恢复；密码变化会撤销该账号全部现有会话，离线恢复还会写入审计。
 - 节点监听 IP 作为 cluster plan 清单管理，面板只允许从对应节点的清单内选择。
-- Owner 先创建直连线路或中转线路，再将线路分配给租户。Tenant 创建转发只需选择线路、协议、目标地址（或域名）和目标端口；监听 IP 与端口从线路配置中确定。
+- Owner 先创建直连线路或中转线路，再将线路分配给租户。Tenant 创建转发只需选择线路、协议、目标地址（或域名）和目标端口；节点绑定 IP 由线路确定，入口端口从线路池自动分配且可在池内修改。
 - 自动端口按“入口 IP + 端口”全局占用检查，TCP/UDP 共用同一自动端口；创建操作受串行计划变更锁保护，端口池耗尽会返回明确提示。
-- Tenant 的线路 API 不返回节点 ID、节点名称、出口路径、入口 IP、端口范围或底层承载信息；转发 API 只返回该租户自己的连接地址与目标，不返回节点拓扑。
+- Tenant 的线路 API 不返回节点 ID、节点名称、出口路径、绑定 IP、端口范围或底层承载信息；转发 API 只返回该租户自己的公开访问 endpoint 与目标，不返回节点拓扑。
 - 新租户默认只能使用公网 IPv4 目标；RFC1918 私网必须由 Owner 为该租户显式开启，系统保护网段始终不可放行，管理员禁止 CIDR 在此基础上继续收紧。域名每次解析出的地址都重新执行同一策略。迁移会保留旧租户原有的私网访问行为，Owner 可逐户审查并关闭。
 - 租户级总限速和累计额度会同步为 Desired State 用户策略；每月额度由 Controller 使用 UTC usage batch 执行，单条转发仍可选择更严格的独立累计限制。
 - Owner 可永久吊销节点身份和未使用注册 token；节点永久离线且不再承载转发时，面板提供“只吊销身份”入口并明确说明不会清理远端 Agent、文件或内核规则。面板安装命令默认启用节点连接能力。
@@ -342,12 +349,37 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 
 多 Controller 已从目标中删除，不属于任何后续阶段。
 
+### 2026-08-24 2.0.0 后端候选与 UX 状态模型——实现完成，尚未发布
+
+- 信息架构：公开业务模型固定为 Node → Line → Forward；ReceiveBinding、Placement、Operation 和 CleanupTask 只作为后端实现对象。Tenant 的线路和转发响应不再暴露节点拓扑、绑定地址、故障域、 generation 或 plan revision，只交付 `access_endpoint`。
+- 地址模型：Agent 在 Hello 和 heartbeat 中上报 IPv4、接口、scope 与默认路由。Node 保存“允许用于线路的地址”，Line 分离 `bind_address` 与 `access_host`；Controller 校验绑定地址确实由对应 Agent 观测，NAT、上游 nftables 或反向代理场景不再要求用户把内网接包地址当成客户端连接地址。
+- 调度与编辑：节点角色默认同时具备 ingress/exit，故障域默认 `default`，容量默认 1000。已提交 placement 在节点仍满足原 selector 时保持粘性；节点的准入配置可在承载业务时修改并只影响新任务。Forward 的入口端口可在原 Line 端口池内修改，复用 placement 并原子生成完整 Desired State。
+- 删除状态机：force delete 直接从活动计划移除 Forward，并创建按节点持久化的 CleanupTask；发布清理不再经过普通 scheduler。离线节点不阻塞 UI 删除，重连后继续收到 tombstone；ACK 聚合完成后才释放端口。DELETE 幂等，`GET /api/v1/operations` 提供长期状态，Owner 可显式 abandon 并留下审计。drain 到期由 Controller worker 转入同一清理链路。
+- 状态母版：Node、Line、Forward、Operation 和 `GET /api/v1/summary` 使用统一的 desired/sync/node/reachability/operation 五个状态轴，并返回后端权威的 allowed actions 与 blocked reasons。状态投影会完整分页读取节点；任何节点、placement 或线路读取错误都会明确失败，不再把空结果伪装为 `in_sync`。
+- 策略原子性：节点 HTTP、HTTPS、SOCKS、TLS 拦截作为一个完整策略对象写入同一 plan revision；API 同时返回 desired 与 applied 策略及同步状态，供前端实现“本地连续编辑、一次保存、等待整组 ACK”。受支持的 Agent 暂时离线时也可保存期望策略，重连后自动应用；只有 Agent 版本不兼容时才明确拒绝。
+- 协议与存储：Desired State 升级为 schema 6，新增 CleanupTask；SQLite migration 008 增加节点观测地址、支持 schema、线路 `access_host`、操作和清理表。新 Agent 兼容 schema 1～6；旧 Agent 收到 v6 清理任务时被明确标记 `upgrade_required`，不会返回模糊调度错误。因此生产升级顺序固定为 Agent-first，再升级 Controller。
+- Linux 验证：Ubuntu 24.04 / Linux 6.8 / Go 1.25.14 上，最终 `go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...`、Linux amd64/arm64 `go build ./cmd/...` 全部通过。`govulncheck ./...` 的代码可达和导入包漏洞均为 0。候选 Agent 的 nft/conntrack 生命周期、协议拦截及 tc 双向限速 namespace 测试通过；tc 实测约 1.83/2.88 Mbps，对应 2/3 Mbps 目标。
+- 兼容验证：从正在运行的 1.1 Controller 创建一致性备份，在隔离临时目录使用候选二进制 restore，并连续执行两次 migrate 均成功；原 1.1 Controller 服务始终保持 active，未被候选版本替换。
+- 交付边界：本节只证明后端源码、Linux 数据面和旧库迁移候选可用。该时点 v2.0 前端尚未适配新契约，候选 Controller/Agent 尚未做真实滚动升级、真实浏览器全链路和生产部署，因此不能据此创建或公开 v2.0 Release。
+
+### 2026-08-25 2.0.0 前后端收口——代码候选完成
+
+- 前端契约：Node、Line、Forward、Operation 和 Summary 已直接消费后端权威状态母版；客户端访问地址与节点接收地址分离，运行中转发可改入口端口，协议拦截使用本地草稿与一次原子提交，立即删除和平滑删除进入可追踪 Operation。
+- 信息架构：Owner 维持“概览 → 节点 → 线路 → 转发 → 租户”，Tenant 以“我的转发”为首要入口；节点连接保留在节点模块，故障域、角色和容量进入高级设置，Operation 只作为后台任务记录。
+- 结合方式：`hack/build-release.sh 2.0.0` 会在同一次发行构建中测试并编译 Go 后端、构建 `web/dist`，再把双架构 Controller/Agent、Web、安装器、部署样例、migration 和版本文件封装到同一签名归档；不存在需要人工拼接的第二套前端包。
+- 收口修正：协议策略草稿固定开始编辑时的 `resource_version`，轮询得到新对象后不会借用新版本静默覆盖并发配置；旧 Agent 无法执行 Cleanup 时，Operation 直接投影为终态 `upgrade_required`，而不是长期显示为含糊的普通失败。
+- 代码验证：前端 13 个测试文件共 47 项通过，TypeScript 与 Vite 生产构建通过；管理 API Go 包编译与单元测试通过。Vite 主 chunk 约 627 KB 的性能提示仍为非阻塞项。
+- 生产前端：Mock 适配器只在本地开发构建中动态加载；生产构建强制使用真实 API，发行脚本会扫描并拒绝包含演示账号、地址或 Mock 数据的 Web 产物。
+- Controller 外挂管理脚本：根目录 `install.sh` 可直接下载后交互运行，自动区分全新安装与安全升级；升级会拒绝可识别的版本降级，只应用用户明确传入的配置覆盖，先保存独立备份，再停服务、离线迁移、启动并健康检查，任一步失败都会恢复旧二进制、Web、数据库、配置和原服务状态。脚本也支持运行中或停机状态导出备份到指定目录，以及从指定文件恢复；备份包含 Controller 身份密钥，始终按私密文件处理。
+- 发行校验：安装器除了外层 SHA-256，还使用内置固定 Ed25519 公钥验证 `.sha256.sig`，不再信任与归档同源下载但未签名的校验文件。
+- 验证边界：本轮按发布者决定不再启动 VM，不做真实 Linux 服务、1.1 → 2.0 滚动升级、真实浏览器后端会话或公网转发复测。此决定只取消发布前演练门槛，不改变下文 Agent-first 的生产升级顺序，也不把未执行项记为通过。
+
 ### 2026-08-23 1.1.0 品牌统一与首发验收——通过
 
 - 命名边界：Web 标题与文案、Go module、protobuf package、Controller/Agent 命令和文件、systemd 服务、用户与组、SQLite、配置/状态/运行目录、环境变量、nftables table/mark、发行归档与稳定别名全部统一为 L4Way。源码只保留两个不可变的历史密码学域分离标识，用于保证签名格式稳定；它们不是用户可见品牌、文件名、服务名或配置项。
 - 自动验证：Ubuntu 24.04、Linux 6.8、Go 1.25.14 下 `go test ./... -count=1`、`go test -race ./... -count=1`、`go vet ./...` 全部通过；`govulncheck ./...` 的代码可达漏洞和导入包漏洞均为 0。前端 11 个文件 37 项测试、TypeScript 与 Vite 生产构建通过，`pnpm audit --prod --audit-level moderate` 为零已知漏洞。Vite 仅保留主 chunk 约 614 KB 的性能提示，不影响正确性。
 - Linux 数据面：TCP/UDP 的创建、Pause、Resume、Drain、Force 与 Delete namespace 验收通过；HTTP、HTTPS、SOCKS、TLS 拦截与随机 AES 不误拦截通过；tc/IFB 的 TCP 上下行和 UDP 上传限速验收通过。Windows 只承担源码编辑、浏览器与私钥原地离线签名，没有运行项目测试、服务或数据面。
-- 发行安全：`1.0.0` 从未公开，因此在首发前明确更换为有本地恢复副本的独立发行身份；`1.1.0` 固定 Ed25519 公钥为 `45Kf45DQwrlSjL/RngyQBBG1aPHwFCoyoXozcME5PGQ`，私有身份没有上传 GitHub 或复制到测试 VM。带版本名资产和稳定别名的 SHA-256 一致，签名在第二台 VM 经 OpenSSL 独立验签通过，安装器固定公钥与 `.pub` 完全一致，归档 59 个条目没有旧品牌文件名。
+- 发行安全：`1.1.0` 使用的历史 Ed25519 公钥为 `45Kf45DQwrlSjL/RngyQBBG1aPHwFCoyoXozcME5PGQ`。在 `2.0.0` 全新部署前已明确轮换为 `vhD4NhiiZ8KFoiXlYLwvxKhGlliB70bUPCJ6UFDGX0U`；新的私有发行身份仅保存在维护者机器的固定密钥目录，不进入仓库、缓存或测试环境。`2.0.0` 的安装器、Controller 节点发行配置、GitHub Repository Variable 与签名资产必须统一使用新公钥。
 - 安装逻辑：第二台 VM 的真实 Controller-only 干净安装发现并修复了“默认签名公钥导致空 URL 配置被误判为一键接入已启用”的启动失败。修复后纯 Controller 安装会让 installer URL、release URL 和 signing public key 同时为空；服务为 active/enabled，运行用户为 `l4way-controller`，数据库、身份、systemd、Web 与发行二进制均落在 L4Way 路径，安装文件与发行包逐字节一致，近期日志无 ERROR、FATAL 或 panic。
 - 发布结论：当前首发范围内没有遗留 P0/P1 或已知安全阻塞，可以提交 `v1.1.0` 并准备 GitHub Release 草稿。Release 工作流只创建 draft，不自动公开；最终公开动作仍需人工确认并点击 `Publish release`。
 
@@ -462,15 +494,17 @@ resource_version 用于业务对象乐观并发；generation 是单节点严格�
 - `GET/PATCH /api/v1/tenants/{tenantID}`
 - `POST /api/v1/tenants/{tenantID}/password-reset`（Owner only）
 - `GET/PATCH /api/v1/tenants/{tenantID}/policy`
-- `GET/POST /api/v1/lines`、`GET/PATCH/DELETE /api/v1/lines/{lineID}`（Owner 管理线路；Tenant 只能读取已分配且允许新建的线路名称和可用状态）
+- `GET /api/v1/summary`（角色裁剪后的权威概览、精确计数、注意事项和可执行动作）
+- `GET/POST /api/v1/lines`、`GET/PATCH/DELETE /api/v1/lines/{lineID}`（Owner 管理分离的 `bind_address`/`access_host`、端口容量和租户分配；Tenant 只读取已分配且允许新建的线路名称、公开访问地址和可用状态）
 - `GET/POST /api/v1/forwards`
-- `GET/PATCH/DELETE /api/v1/forwards/{forwardID}`
+- `GET/PATCH/DELETE /api/v1/forwards/{forwardID}`（PATCH 可在原线路端口池内修改入口端口；DELETE 支持 drain/force 且重复请求幂等）
 - `POST /api/v1/forwards/{forwardID}/tcp-check`（按需执行一次 TCP 连通检查）
+- `GET /api/v1/operations`、`POST /api/v1/operations/{operationID}/abandon`（持久化删除/清理状态；abandon 仅 Owner）
 - `GET /api/v1/nodes`
 - `POST /api/v1/nodes/install-command`（Owner only）
 - `DELETE /api/v1/nodes/{nodeID}`（Owner only，仅删除从未接入的待处理节点）
-- `PATCH /api/v1/nodes/{nodeID}/configuration`（Owner only；角色、监听 IP、故障域和容量）
-- `PATCH /api/v1/nodes/{nodeID}/protocol-blocks`（Owner only）
+- `PATCH /api/v1/nodes/{nodeID}/configuration`（Owner only；角色、允许绑定 IPv4、故障域和容量；承载业务时也可修改准入配置）
+- `PATCH /api/v1/nodes/{nodeID}/protocol-blocks`（Owner only；四项策略整体原子保存）
 - `POST /api/v1/nodes/{nodeID}/revoke`（Owner only，不可逆吊销节点身份）
 - `POST /api/v1/nodes/{nodeID}/upgrade`、`POST /api/v1/nodes/{nodeID}/uninstall`（Owner only）
 - `GET/POST /api/v1/fabric-links`、`DELETE /api/v1/fabric-links/{id}`（Owner only；安全的 WireGuard 节点对）
@@ -484,11 +518,11 @@ Tenant 看不到其他租户的转发，也不能读取节点列表或线路拓�
 
 ## 7. 首次部署与手动验证
 
-下面的手动命令用于理解组件边界；正式部署优先使用一键安装。当前动态验收环境为 `192.168.121.135`（Controller + node-a）和 `192.168.121.136`（node-b3），均为 Ubuntu 24.04；其他发行版必须完成对应兼容验证后再纳入生产矩阵。
+下面的手动命令用于理解组件边界；正式部署优先使用一键安装。1.1 的历史端到端验收使用 `192.168.121.135` 和 `192.168.121.136` 两台 Ubuntu 24.04 VM。2.0 后端候选仍只在这两台 VM 的隔离临时目录中完成源码、namespace、race 和旧库副本验证，没有替换它们当前运行的服务；其他发行版必须完成对应兼容验证后再纳入生产矩阵。
 
 ### 一键安装（推荐）
 
-发布版本时，把以下五个文件放在同一个 HTTPS 下载目录；GitHub Release 工作流会同时上传带版本名资产和 `l4way-linux.tar.gz` 稳定别名：
+发布版本时，把以下五个文件放在同一个 HTTPS 下载目录；正式发行默认在维护者机器使用本地私钥构建并手动上传 GitHub Release，同时上传带版本名资产和 `l4way-linux.tar.gz` 稳定别名：
 
 - `install.sh`
 - `l4way-版本号.tar.gz`
@@ -496,20 +530,27 @@ Tenant 看不到其他租户的转发，也不能读取节点列表或线路拓�
 - `l4way-版本号.tar.gz.sha256.sig`
 - `l4way-版本号.tar.gz.sha256.pub`
 
-`hack/build-release.sh 版本号` 会生成归档和 `.sha256`。要同时生成签名，发布者在构建环境提供将运行该 Controller 的 Noise 私钥路径：
+`hack/build-release.sh 版本号` 会生成归档和 `.sha256`。要同时生成签名，发布者在构建环境提供固定保管、位于仓库和缓存之外的发行 Noise 私钥路径：
 
-    L4WAY_RELEASE_SIGNING_CONTROLLER_KEY=/secure/controller-noise.key \
+    L4WAY_RELEASE_SIGNING_CONTROLLER_KEY=/secure/l4way-release/controller-noise.key \
       L4WAY_REQUIRE_RELEASE_SIGNATURE=1 \
-      bash hack/build-release.sh 1.1.0
+      bash hack/build-release.sh 2.0.0
 
-脚本会额外输出 `.sha256.sig` 及匹配的 base64 Ed25519 公钥；发布时公布公钥而不是私钥。安装器只接受 HTTPS 下载地址，先校验发行包 SHA-256，再安装程序；安装中途失败会恢复原有二进制、systemd 单元和配置。SQLite 数据库、Controller 密钥和 Agent 身份默认不会被覆盖或删除。
+脚本会额外输出 `.sha256.sig` 及匹配的 base64 Ed25519 公钥；发布时只公布公钥和签名，绝不上传私有身份文件。GitHub Actions 的 Draft Release 工作流保留为可选的手动流程，只有维护者以后明确决定把私有身份存入加密 Actions Secret 时才启用；推送标签不会再自动触发缺少私钥的失败任务。安装器只接受 HTTPS 下载地址，先验证发行包 SHA-256 与固定公钥的 Ed25519 签名，再安装程序；安装中途失败会恢复原有二进制、systemd 单元、Web、配置和数据库。SQLite 数据库、Controller 密钥和 Agent 身份不会被无备份覆盖或删除。
 
-正式 Release 发布后，推荐先安装 Controller-only（默认通过 SSH 隧道访问面板）。安装器已经固定正式发行 URL 和发布公钥，因此不需要手工拼接资产名：
+可以像常见面板管理脚本一样，先把独立脚本下载到本机再交互执行：
+
+    curl -fsSL https://raw.githubusercontent.com/playgenshin78/L4Way/main/install.sh -o l4way.sh && \
+      chmod +x l4way.sh && sudo ./l4way.sh
+
+打开后可选择安装/安全升级 Controller、导出备份、恢复备份、安装 Agent、环境检查或卸载。正式 Release 发布后，更稳定的脚本来源是 `https://github.com/playgenshin78/L4Way/releases/latest/download/install.sh`；无论脚本从哪里取得，发行归档都必须通过固定 Ed25519 公钥验签。
+
+非交互安装 Controller-only（默认通过 SSH 隧道访问面板）仍可使用管道方式。安装器已经固定正式发行 URL 和发布公钥，因此不需要手工拼接资产名：
 
     curl -fsSL https://github.com/playgenshin78/L4Way/releases/latest/download/install.sh \
       | sudo bash -s -- controller
 
-安装器会先检查 Controller 端口，再下载、校验并安装 Controller、Web 控制台和 systemd 服务，初始化 SQLite 和唯一管理员。未提供密码文件时会生成高强度初始密码并只显示一次。管理页面仍只监听 `127.0.0.1:8080`，先通过输出中的 SSH 隧道访问。然后在面板依次接入节点、完成节点配置、建立中转所需加密节点连接、创建线路和转发。
+安装器会自动判断是否已有 Controller：没有数据时执行全新安装；已有完整数据库和身份时执行安全升级/修复。升级先导出独立备份，再短暂停止控制面、替换程序与 Web、离线迁移数据库并执行健康检查；失败自动回滚。Agent 在 Controller 短暂停机期间继续使用 last-known-good 转发。全新安装会初始化 SQLite 和唯一管理员，未提供密码文件时生成高强度初始密码并只显示一次。管理页面仍只监听 `127.0.0.1:8080`。
 
 准备接入 Agent 时，再以可被节点访问的地址运行（首次安装时也可直接带上）。默认发布公钥已经固定；只有经过明确密钥轮换流程时才传入新的 `--release-signing-public-key`：
 
@@ -708,7 +749,21 @@ Controller 的 `--management-plan-id` 必须与该文件的 `id` 相同。此后
 
 ## 8. 备份和无损迁移
 
-在线创建单文件备份：
+网页在线备份继续保留。Controller 已经停机、面板无法访问或需要把文件直接保存到指定目录时，使用独立管理脚本：
+
+    sudo ./l4way.sh controller-backup --backup-dir /backup/l4way
+
+该命令在服务运行时使用 SQLite 一致性快照，不需要停机；服务已经停止时使用同一个命令导出，不会为了备份而执行 schema migration。输出文件权限为 `0600`，并同时包含数据库与 Controller 身份密钥。
+
+从指定文件恢复时：
+
+    sudo ./l4way.sh controller-restore \
+      --backup-file /backup/l4way/l4way-controller-manual-时间.tar.gz \
+      --backup-dir /backup/l4way
+
+脚本会明确要求确认，先为当前状态再建一份安全备份，保留原服务启停状态，停止 Controller 后验证并恢复归档；启动或健康检查失败会自动恢复原数据库和身份。`--yes` 只用于已经审核过路径的非交互恢复。
+
+底层 CLI 仍可在线或停机创建单文件备份：
 
     l4way-controller backup \
       --database /var/lib/l4way-controller/l4way.db \
@@ -734,6 +789,19 @@ restore 会：
 
 若 Controller 已完全停止且确认数据库已正常关闭，直接复制完整状态目录通常也可行；产品标准流程仍是 backup / restore，因为它能处理在线快照、密钥绑定和完整性检查。
 
+### 8.1 从 1.1 升级到 2.0
+
+v2.0 使用 Desired State schema 6，生产升级必须按以下顺序执行：
+
+1. 用 1.1 Controller 创建并异机保存完整 backup，记录当前节点 generation、转发数量和关键业务探测结果。
+2. 保持 1.1 Controller 运行，逐台把 Agent 升级到 2.0；新 Agent 仍支持 schema 1～5。每台升级后必须先从 Agent 本机版本和 1.1 面板确认它已重新在线、desired/applied generation 收敛，再继续下一台。1.1 不持久化 Agent 的 schema 清单，不能在这一步伪称已经从数据库确认 schema 6。
+3. 任何承载业务的 Agent 仍离线或仍为旧版本时，不升级 Controller。否则 v2.0 的强制清理任务只能进入 `upgrade_required`，无法在该节点执行。v2.0 安装器会直接读取旧库中自首发即存在的 Agent 版本与最后心跳字段，自动阻止这种不安全升级；只有灾难修复才允许显式使用 `--skip-agent-check`。
+4. 全部 Agent 就绪后，下载并运行独立 `install.sh`，选择“安装或安全升级 Controller”。脚本会自动完成升级前备份、停止旧 Controller、替换二进制与 Web、离线 migration、恢复服务及健康检查；失败时回滚。等待所有 Agent 重新连接，并在 2.0 节点状态中确认 `supported_schema_versions` 包含 6 后才允许新的管理变更。不要同时运行 1.1 和 2.0 Controller，也不要手工修改 SQLite。
+5. 先验证 `GET /api/v1/summary`、节点观测地址、线路公开访问地址、所有节点 generation 和原有 TCP/UDP 转发；然后用非关键测试转发依次验证入口端口修改、协议策略整体保存、drain 和 force delete/operation ACK。
+6. 观察期内保留升级前 backup。若必须回退，先停止 2.0 Controller，恢复完整 1.1 backup 和 1.1 Controller 二进制；不能只替换二进制而继续使用已经产生 schema 6 操作的数据库。2.0 Agent 可以继续接收旧 schema，因此通常不必先降级 Agent。
+
+这套顺序只定义安全迁移方法，不代表当前仓库已经完成真实生产滚动升级。2026-08-25 决定不再把两 VM 演练作为 v2.0 Release 的前置门槛；因此首次生产切换必须严格按本节执行并保留回退备份，把实际运行中发现的问题作为后续补丁版本处理。
+
 ## 9. 安全与人工 Review
 
 上线公网前建议进行一次独立安全 review，重点不是重新发明密码算法，而是检查实现边界：
@@ -755,8 +823,11 @@ restore 会：
 
 按当前产品定位，后续顺序为：
 
-1. 在公有云通过正式 HTTPS 域名做一次 Controller-only 全新安装、两节点接入、备份恢复和卸载重装验收。
-2. 做 TCP/UDP、长连接、小包、高 PPS/CPS、吞吐、p99 和至少 24 小时 soak，并补 Ubuntu 20.04/22.04 兼容矩阵。
-3. 补创建请求的持久化幂等键、正式 OpenAPI 契约和可选 Webhook 告警。
+1. 由 `v2.0.0` 标签触发 GitHub Actions，使用固定发行身份完成全量测试、Linux amd64/arm64 构建、前端构建、SHA-256 和 Ed25519 签名，并只创建 Release draft。本轮只推送源码 commit，不创建该标签，也不创建 Release。
+2. 检查 workflow 与资产集合后人工公开 Release；公开动作不自动执行。
+3. 生产切换严格按 8.1 的 Agent-first 顺序执行，先做完整 backup，再逐台升级 Agent，最后迁移并替换 Controller；任何异常立即停止继续扩散并按完整 backup 回退。
+4. 首次生产运行重点观察地址分离、入口端口修改、协议策略整组 ACK、force/drain Operation、离线节点补清理和 Owner/Tenant 脱敏；发现问题按 SemVer 发布 `2.0.x` 补丁。
+5. 后续补公有云全新安装、Ubuntu 20.04/22.04 兼容矩阵、高 PPS/CPS、吞吐、p99 和至少 24 小时 soak。
+6. 后续再补创建请求的持久化幂等键、正式 OpenAPI 契约和可选 Webhook 告警。
 
 自定义 RBAC、多 Controller、企业告警矩阵、计费方向切换和流量倍率不是本产品当前方向。IPv6 和多目标 failover 属于明确的后续功能，不阻塞小范围开源发布。

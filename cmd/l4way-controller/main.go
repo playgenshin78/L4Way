@@ -52,6 +52,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	var err error
 	switch args[0] {
+	case "version":
+		err = writeJSON(stdout, map[string]any{
+			"controller_version": controllerVersion,
+			"agent_min_version":  shared.AgentVersion,
+			"schema_version":     spec.CurrentSchemaVersion,
+		})
+	case "upgrade-check":
+		err = runUpgradeCheck(args[1:], stdout, stderr)
 	case "key-init":
 		err = runKeyInit(args[1:], stdout, stderr)
 	case "release-sign":
@@ -704,7 +712,10 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	repository, err := openMigrated(ctx, *databasePath)
+	// Backups must be observational: exporting a stopped Controller must never
+	// apply a pending schema migration as a side effect. BackupTo uses SQLite's
+	// consistent snapshot mechanism and is also safe while the service is live.
+	repository, err := store.Open(ctx, *databasePath)
 	if err != nil {
 		return err
 	}
@@ -713,6 +724,103 @@ func runBackup(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	return writeJSON(stdout, map[string]any{"backed_up": true, "archive": *output})
+}
+
+type upgradeBlocker struct {
+	NodeID       string     `json:"node_id"`
+	Code         string     `json:"code"`
+	AgentVersion string     `json:"agent_version,omitempty"`
+	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
+}
+
+func runUpgradeCheck(args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("upgrade-check", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	databasePath := flags.String("database", defaultDatabasePath(), "existing SQLite database file")
+	requiredVersion := flags.String("required-agent-version", "", "minimum Agent release required before Controller upgrade")
+	offlineAfter := flags.Duration("offline-after", 3*time.Minute, "maximum age of the latest Agent heartbeat")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*requiredVersion) == "" {
+		return errors.New("--required-agent-version is required")
+	}
+	if *offlineAfter <= 0 {
+		return errors.New("--offline-after must be positive")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	repository, err := store.Open(ctx, *databasePath)
+	if err != nil {
+		return err
+	}
+	defer repository.Close()
+	agents, err := repository.UpgradeAgents(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	blockers := make([]upgradeBlocker, 0)
+	for _, agent := range agents {
+		if agent.LastSeenAt == nil || now.Sub(*agent.LastSeenAt) > *offlineAfter || agent.LastSeenAt.After(now.Add(time.Minute)) {
+			blockers = append(blockers, upgradeBlocker{
+				NodeID: agent.NodeID, Code: "agent_offline", AgentVersion: agent.AgentVersion, LastSeenAt: agent.LastSeenAt,
+			})
+			continue
+		}
+		if !releaseVersionAtLeast(agent.AgentVersion, *requiredVersion) {
+			blockers = append(blockers, upgradeBlocker{
+				NodeID: agent.NodeID, Code: "agent_upgrade_required", AgentVersion: agent.AgentVersion, LastSeenAt: agent.LastSeenAt,
+			})
+		}
+	}
+	if err := writeJSON(stdout, map[string]any{
+		"ready":                  len(blockers) == 0,
+		"required_agent_version": *requiredVersion,
+		"checked_at":             now,
+		"agents_checked":         len(agents),
+		"blockers":               blockers,
+	}); err != nil {
+		return err
+	}
+	if len(blockers) != 0 {
+		return fmt.Errorf("%d enrolled Agent(s) are offline or require an upgrade", len(blockers))
+	}
+	return nil
+}
+
+func releaseVersionAtLeast(current, required string) bool {
+	currentParts, currentOK := numericReleaseVersion(current)
+	requiredParts, requiredOK := numericReleaseVersion(required)
+	if !currentOK || !requiredOK {
+		return strings.TrimSpace(current) == strings.TrimSpace(required)
+	}
+	for index := range currentParts {
+		if currentParts[index] != requiredParts[index] {
+			return currentParts[index] > requiredParts[index]
+		}
+	}
+	return true
+}
+
+func numericReleaseVersion(value string) ([3]uint64, bool) {
+	var result [3]uint64
+	value = strings.TrimPrefix(strings.TrimSpace(value), "v")
+	if value == "" || strings.ContainsAny(value, "-+") {
+		return result, false
+	}
+	parts := strings.Split(value, ".")
+	if len(parts) != len(result) {
+		return result, false
+	}
+	for index, part := range parts {
+		parsed, err := strconv.ParseUint(part, 10, 64)
+		if err != nil {
+			return result, false
+		}
+		result[index] = parsed
+	}
+	return result, true
 }
 
 func runRestore(args []string, stdout, stderr io.Writer) error {
@@ -840,16 +948,6 @@ func readPasswordFile(path string) (string, error) {
 	return password, nil
 }
 
-func splitNonEmpty(value string) []string {
-	var result []string
-	for _, item := range strings.Split(value, ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			result = append(result, item)
-		}
-	}
-	return result
-}
-
 func makeWorkerID() string {
 	random := make([]byte, 8)
 	_, _ = rand.Read(random)
@@ -889,5 +987,5 @@ func writeJSON(writer io.Writer, value any) error {
 }
 
 func printUsage(writer io.Writer) {
-	fmt.Fprintln(writer, "usage: l4way-controller <key-init|release-sign|migrate|owner-init|owner-reset-password|ensure-node|token|publish|plan-validate|plan-apply|plan-status|plan-rollback|backup|restore|serve> [flags]")
+	fmt.Fprintln(writer, "usage: l4way-controller <version|upgrade-check|key-init|release-sign|migrate|owner-init|owner-reset-password|ensure-node|token|publish|plan-validate|plan-apply|plan-status|plan-rollback|backup|restore|serve> [flags]")
 }

@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Waypoints } from "lucide-react";
+import { CheckCircle2, Network, ShieldCheck } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { useLocation, useNavigate } from "react-router";
@@ -12,15 +12,10 @@ import { Input } from "@/components/ui/input";
 import { ApiError } from "@/lib/api/client";
 import { useLogin, useMe } from "./hooks";
 
-const loginSchema = z.object({
-  username: z.string().min(1, "请输入用户名"),
-  password: z.string().min(1, "请输入密码"),
-});
-
+const loginSchema = z.object({ username: z.string().trim().min(1, "请输入用户名"), password: z.string().min(1, "请输入密码") });
 type LoginValues = z.infer<typeof loginSchema>;
 
-/** 按账号角色决定落地页 */
-export function homeForRole(role: "owner" | "tenant"): string {
+function homeForRole(role: "owner" | "tenant"): string {
   return role === "owner" ? "/overview" : "/forwards";
 }
 
@@ -30,106 +25,91 @@ export function LoginPage() {
   const { data } = useMe();
   const login = useLogin();
   const errorRef = useRef<HTMLParagraphElement>(null);
-
   const from = (location.state as { from?: string } | null)?.from;
-
-  const form = useForm<LoginValues>({
-    resolver: zodResolver(loginSchema),
-    defaultValues: { username: "", password: "" },
-  });
+  const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { username: "", password: "" } });
 
   useEffect(() => {
     if (data?.account) navigate(from ?? homeForRole(data.account.role), { replace: true });
   }, [data, navigate, from]);
-
   useEffect(() => {
     if (login.isError) errorRef.current?.focus();
   }, [login.isError]);
 
   async function onSubmit(values: LoginValues) {
     try {
-      const res = await login.mutateAsync(values);
-      navigate(from ?? homeForRole(res.account.role), { replace: true });
+      const response = await login.mutateAsync(values);
+      navigate(from ?? homeForRole(response.account.role), { replace: true });
     } catch {
-      /* 错误在下方展示 */
+      // The accessible inline error below owns the feedback.
     }
   }
 
-  const errorMessage =
-    login.error instanceof ApiError
-      ? login.error.message
-      : login.isError
-        ? "服务不可用，请稍后重试"
-        : null;
+  const errorMessage = login.error instanceof ApiError ? login.error.message : login.isError ? "服务不可用，请稍后重试" : null;
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <Waypoints className="h-5 w-5" aria-hidden />
+    <main className="login-backdrop min-h-screen px-4 py-8 sm:px-6 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(24rem,0.72fr)] lg:items-stretch lg:gap-10 lg:px-10 lg:py-10">
+      {/*
+       * 只保留一个 logo、一句标题、一句说明。
+       * 原来这里有两个 logo（角标 + 大图），"L4Way" 出现四次，
+       * 节点/线路/转发被复述三遍——信息量没增加，只是把同一件事说了三次。
+       */}
+      {/*
+       * 标语和三条要点是一段话，所以贴在一起、整块垂直居中。
+       * 原来要点被 justify-between 顶到面板底部，中间空出五百多像素，
+       * 而那片空白不表示任何东西。三条要点也不再各自装进一个框——
+       * 一行一句话用不着一个盒子。
+       */}
+      <section className="mx-auto hidden w-full max-w-3xl flex-col justify-center rounded-2xl border bg-card/70 p-10 shadow-hairline backdrop-blur lg:flex" aria-label="L4Way 简介">
+        <div className="max-w-xl">
+          <div className="flex items-center gap-3">
+            <img src="/logo-64.png" width={40} height={40} alt="" aria-hidden className="size-10 select-none" draggable={false} />
+            <span className="text-heading font-semibold tracking-tight">L4Way</span>
           </div>
-          <h1 className="text-xl font-semibold leading-8">登录 L4Way 控制台</h1>
-          <p className="text-sm leading-6 text-muted-foreground">自托管 TCP/UDP 四层转发平台</p>
+          {/* 这是标语不是页面标题——页面的 h1 是右边的「登录 L4Way」，一页只能有一个 */}
+          <p className="mt-section text-display text-[2.25rem]">把端口转发管明白。</p>
+          <p className="mt-5 text-body text-muted-foreground">
+            自托管的四层转发平台。机器、线路和转发各自分开管理，改动是否真的生效，界面上看得到。
+          </p>
+          <ul className="mt-section flex flex-col gap-field">
+            {[
+              { icon: Network, detail: "用户连的地址和机器监听的地址互不影响" },
+              { icon: CheckCircle2, detail: "机器确认之后才算生效" },
+              { icon: ShieldCheck, detail: "跑在你自己的机器上" },
+            ].map((item) => (
+              <li key={item.detail} className="flex items-center gap-3 text-body">
+                <item.icon className="size-4 shrink-0 text-primary" aria-hidden />
+                {item.detail}
+              </li>
+            ))}
+          </ul>
         </div>
+      </section>
 
-        <Card>
-          <CardHeader className="pb-4">
-            <CardTitle className="text-base">账号登录</CardTitle>
-            <CardDescription>使用管理员分配的账号登录</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
-                {errorMessage ? (
-                  <p
-                    ref={errorRef}
-                    tabIndex={-1}
-                    role="alert"
-                    className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive focus-visible:outline-none"
-                  >
-                    {errorMessage}
-                  </p>
-                ) : null}
+      <section className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md items-center justify-center lg:min-h-0" aria-labelledby="login-title">
+        <div className="w-full">
+          <div className="mb-7 flex flex-col items-center text-center lg:items-start lg:text-left">
+            {/* 窄屏没有左侧面板，这里才需要出现 logo */}
+            <img src="/logo-64.png" width={56} height={56} alt="" aria-hidden className="mb-3 size-14 select-none lg:hidden" draggable={false} />
+            <h1 id="login-title" className="text-title text-[1.5rem]">登录 L4Way</h1>
+            <p className="mt-2 text-body-sm text-muted-foreground">管理员和租户都从这里进入。</p>
+          </div>
 
-                <FormField
-                  control={form.control}
-                  name="username"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>用户名</FormLabel>
-                      <FormControl>
-                        <Input autoComplete="username" autoFocus placeholder="owner 或 alice" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="password"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>密码</FormLabel>
-                      <FormControl>
-                        <Input type="password" autoComplete="current-password" placeholder="••••••••" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <Button type="submit" className="w-full" disabled={login.isPending}>
-                  {login.isPending ? "登录中…" : "登录"}
-                </Button>
-              </form>
-            </Form>
-          </CardContent>
-        </Card>
-
-        <p className="mt-4 text-center text-xs leading-5 text-muted-foreground">
-          登录状态会被安全保存，多次输错密码将暂时限制登录。
-        </p>
-      </div>
-    </div>
+          <Card className="shadow-overlay">
+            <CardHeader className="pb-4"><CardTitle>账号登录</CardTitle><CardDescription>密码只会发送到你自己部署的这台服务器。</CardDescription></CardHeader>
+            <CardContent>
+              <Form {...form}>
+                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+                  {errorMessage ? <p ref={errorRef} tabIndex={-1} role="alert" className="form-error focus-visible:outline-none">{errorMessage}</p> : null}
+                  <FormField control={form.control} name="username" render={({ field }) => <FormItem><FormLabel>用户名</FormLabel><FormControl><Input autoComplete="username" autoFocus placeholder="输入用户名" aria-invalid={Boolean(form.formState.errors.username)} {...field} /></FormControl><FormMessage /></FormItem>} />
+                  <FormField control={form.control} name="password" render={({ field }) => <FormItem><FormLabel>密码</FormLabel><FormControl><Input type="password" autoComplete="current-password" placeholder="输入密码" aria-invalid={Boolean(form.formState.errors.password)} {...field} /></FormControl><FormMessage /></FormItem>} />
+                  <Button type="submit" className="w-full" disabled={login.isPending} aria-busy={login.isPending}>{login.isPending ? "正在登录…" : "登录"}</Button>
+                </form>
+              </Form>
+            </CardContent>
+          </Card>
+          <p className="mt-4 text-center text-body-sm text-muted-foreground lg:text-left">连续输错多次会暂时锁定登录，稍后再试即可。</p>
+        </div>
+      </section>
+    </main>
   );
 }

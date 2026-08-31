@@ -7,9 +7,10 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -42,16 +43,16 @@ function UsageChartTooltip({
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload;
   return (
-    <div className="min-w-40 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-lift">
-      <p className="text-xs text-muted-foreground">{formatTrendDate(label)}</p>
-      <div className="mt-1 flex items-center justify-between gap-4 text-sm">
+    <div className="min-w-40 rounded-lg border bg-popover px-3 py-2 text-popover-foreground shadow-overlay">
+      <p className="text-body-sm text-muted-foreground">{formatTrendDate(label)}</p>
+      <div className="mt-1 flex items-center justify-between gap-4 text-body">
         <span className="flex items-center gap-1.5">
           <span className="h-2 w-2 rounded-full bg-primary" aria-hidden />
           合计
         </span>
         <span className="font-mono font-medium tabular-nums">{formatBytes(Number(point?.bytes ?? payload[0]?.value ?? 0))}</span>
       </div>
-      <div className="mt-2 space-y-1 border-t pt-2 text-xs text-muted-foreground">
+      <div className="mt-2 space-y-1 border-t pt-2 text-body-sm text-muted-foreground">
         <div className="flex justify-between gap-4"><span>客户端 → 目标</span><span className="font-mono tabular-nums">{formatBytes(Number(point?.upload_bytes ?? 0))}</span></div>
         <div className="flex justify-between gap-4"><span>目标 → 客户端</span><span className="font-mono tabular-nums">{formatBytes(Number(point?.download_bytes ?? 0))}</span></div>
       </div>
@@ -59,16 +60,17 @@ function UsageChartTooltip({
   );
 }
 
+/* 说明文字去掉了：选中的页签就是「按什么分组」，第一列的表头就是分组本身 */
 function breakdownMeta(view: BreakdownView) {
   switch (view) {
     case "line":
-      return { title: "线路", description: "把同一条线路上的转发合并查看。", emptyTitle: "暂无线路流量" };
+      return { title: "线路", emptyTitle: "暂无线路流量" };
     case "node":
-      return { title: "节点", description: "按实际接收流量的入口节点查看。", emptyTitle: "暂无节点流量" };
+      return { title: "节点", emptyTitle: "暂无节点流量" };
     case "tenant":
-      return { title: "租户", description: "按租户账号汇总所选周期内的流量。", emptyTitle: "暂无租户流量" };
+      return { title: "租户", emptyTitle: "暂无租户流量" };
     default:
-      return { title: "转发", description: "每条连接地址的网络用量。", emptyTitle: "暂无转发流量" };
+      return { title: "转发", emptyTitle: "暂无转发流量" };
   }
 }
 
@@ -78,6 +80,20 @@ function breakdownIdentifier(view: BreakdownView, item: BreakdownItem) {
   if (view === "node" && "node_id" in item) return item.node_id;
   if (view === "tenant" && "tenant_id" in item) return item.tenant_id;
   return "";
+}
+
+/** 一个标签、一个数字。指标条上的四张卡必须严格同构，否则高度对不齐 */
+function UsageMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-body">{label}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="text-metric tabular-nums">{value}</div>
+      </CardContent>
+    </Card>
+  );
 }
 
 export function UsagePage() {
@@ -144,10 +160,9 @@ export function UsagePage() {
   }
 
   return (
-    <div>
+    <PageBody>
       <PageHeader
         title="流量"
-        description={accountScope ? "当前账号的网络用量，包含 IP 头与重传流量" : "全平台网络用量，包含 IP 头与重传流量"}
         actions={
           <div className="flex gap-1" aria-label="统计时间范围">
             {([7, 30, 90] as RangeDays[]).map((value) => (
@@ -176,104 +191,80 @@ export function UsagePage() {
         <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
       ) : data ? (
         <>
-          <div className="grid gap-3 md:grid-cols-3">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm">
-                  {accountScope
-                    ? data.quota.mode === "monthly" ? "本月流量额度" : data.quota.mode === "lifetime" ? "累计流量额度" : "账号历史累计"
-                    : "全平台历史累计"}
-                </CardTitle>
-                <CardDescription>
-                  {accountScope
-                    ? data.quota.mode === "monthly" ? "按 UTC 自然月统计，到下月自动重新计算" : data.quota.mode === "lifetime" ? "当前账号全部转发的累计用量" : "当前账号全部转发的累计用量"
-                    : "管理员和全部租户的累计用量"}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-semibold tabular-nums">{formatBytes(accountScope ? data.quota.used_bytes : data.history.used_bytes)}</div>
-                {accountScope && data.quota.quota_bytes ? (
-                  <>
-                    <Progress className="mt-3" value={quotaPercent} />
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      配额 {formatBytes(data.quota.quota_bytes)} · {quotaPercent.toFixed(1)}%
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-2 text-xs text-muted-foreground">不受 7 / 30 / 90 天切换影响</p>
-                )}
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t pt-3 text-xs">
-                  <div><p className="text-muted-foreground">客户端 → 目标</p><p className="mt-1 font-mono tabular-nums">{formatBytes(accountScope ? data.quota.upload_bytes : data.history.upload_bytes)}</p></div>
-                  <div><p className="text-muted-foreground">目标 → 客户端</p><p className="mt-1 font-mono tabular-nums">{formatBytes(accountScope ? data.quota.download_bytes : data.history.download_bytes)}</p></div>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">{accountScope ? "流量额度按两个方向之和计算。" : "历史累计按两个方向之和计算。"}</p>
-              </CardContent>
-            </Card>
-            {accountScope ? <>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">带宽上限</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">
-                    {data.rate_limit_mbps === null ? "不限" : `${data.rate_limit_mbps} Mbps`}
-                  </div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">账号可用的最高上下行带宽</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">账号到期</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold">{data.expires_at ? formatDate(data.expires_at) : "长期有效"}</div>
-                  <p className="mt-2 text-xs text-muted-foreground">到期后转发会自动暂停</p>
-                </CardContent>
-              </Card>
-            </> : <>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">所选周期用量</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">{formatBytes(periodBytes)}</div>
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">最近 {days} 天的全平台流量</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm">日均用量</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold tabular-nums">{formatBytes(dailyAverage)}</div>
-                  <p className="mt-2 text-xs text-muted-foreground">按最近 {days} 天计算</p>
-                </CardContent>
-              </Card>
-            </>}
-          </div>
+          {accountScope ? (
+            <>
+              {/*
+               * 和管理员那条指标带同一个写法：四张同构卡，一个标签一个数字。
+               * 原来第一张里嵌了配额条和方向拆分，把另外两张按同一高度撑开，
+               * 底下各空两百多像素。配额是这里唯一的例外，它要一根进度条。
+               */}
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Card>
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-body">
+                      {data.quota.mode === "monthly" ? "本月流量额度" : data.quota.mode === "lifetime" ? "累计流量额度" : "账号历史累计"}
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-metric tabular-nums">{formatBytes(data.quota.used_bytes)}</div>
+                    {data.quota.quota_bytes ? (
+                      <>
+                        <Progress className="mt-3" value={quotaPercent} />
+                        <p className="mt-2 text-body-sm text-muted-foreground">
+                          配额 {formatBytes(data.quota.quota_bytes)} · {quotaPercent.toFixed(1)}%
+                        </p>
+                      </>
+                    ) : null}
+                  </CardContent>
+                </Card>
+                <UsageMetric label="客户端 → 目标" value={formatBytes(data.quota.upload_bytes)} />
+                <UsageMetric label="目标 → 客户端" value={formatBytes(data.quota.download_bytes)} />
+                <UsageMetric label="带宽上限" value={data.rate_limit_mbps === null ? "不限" : `${data.rate_limit_mbps} Mbps`} />
+              </div>
+
+              {/* 到期日不跟着上面的周期走，和管理员页的历史累计一样放在带外面 */}
+              <p className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-body-sm text-muted-foreground">
+                <span>
+                  账号到期 <span className="tabular-nums text-foreground">{data.expires_at ? formatDate(data.expires_at) : "长期有效"}</span>
+                </span>
+                {data.expires_at ? <span>到期后转发会自动暂停</span> : null}
+                {data.quota.mode === "monthly" ? <span>额度按 UTC 自然月重置</span> : null}
+              </p>
+            </>
+          ) : (
+            <>
+              {/*
+               * 四张一模一样的卡：一个标题、一个数字，没有说明文字。
+               * 之前第一张里嵌了方向拆分和三行解释，把另外两张按同一高度撑开、
+               * 底下各空两百多像素——不是卡片不够高，是那张卡装了别人的内容。
+               * 这四个数字全部受右上角 7 / 30 / 90 天控制，口径一致，不用逐张交代。
+               */}
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <UsageMetric label="所选周期用量" value={formatBytes(periodBytes)} />
+                <UsageMetric label="客户端 → 目标" value={formatBytes(periodUploadBytes)} />
+                <UsageMetric label="目标 → 客户端" value={formatBytes(periodDownloadBytes)} />
+                <UsageMetric label="日均用量" value={formatBytes(dailyAverage)} />
+              </div>
+
+              {/* 历史累计不跟着周期走，所以放在这条带外面单独说，一行讲完 */}
+              <p className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-body-sm text-muted-foreground">
+                <span>
+                  历史累计 <span className="font-mono tabular-nums text-foreground">{formatBytes(data.history.used_bytes)}</span>
+                </span>
+                <span>
+                  客户端 → 目标 <span className="font-mono tabular-nums">{formatBytes(data.history.upload_bytes)}</span>
+                </span>
+                <span>
+                  目标 → 客户端 <span className="font-mono tabular-nums">{formatBytes(data.history.download_bytes)}</span>
+                </span>
+              </p>
+            </>
+          )}
 
           <Card className="mt-4">
-            <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <CardTitle>每日流量趋势</CardTitle>
-                <CardDescription className="mt-1">
-                  最近 {days} 天内的每日网络用量；悬停图表可查看具体日期和流量。
-                </CardDescription>
-              </div>
-              <dl className="grid shrink-0 grid-cols-3 gap-x-5 text-right text-xs">
-                <div>
-                  <dt className="text-muted-foreground">本周期</dt>
-                  <dd className="mt-1 font-mono font-medium tabular-nums">{formatBytes(periodBytes)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">日均</dt>
-                  <dd className="mt-1 font-mono font-medium tabular-nums">{formatBytes(dailyAverage)}</dd>
-                </div>
-                <div>
-                  <dt className="text-muted-foreground">两个方向</dt>
-                  <dd className="mt-1 font-mono font-medium tabular-nums">{formatBytes(periodUploadBytes)} / {formatBytes(periodDownloadBytes)}</dd>
-                </div>
-              </dl>
+            <CardHeader>
+              {/* 原来这里右侧还挂着本周期 / 日均 / 两个方向，和上面的指标条是同三个数字 */}
+              <CardTitle>每日流量趋势</CardTitle>
             </CardHeader>
             <CardContent className="h-72 pt-1">
               {hasTrend ? (
@@ -335,7 +326,6 @@ export function UsagePage() {
               <CardHeader className="gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <CardTitle>流量明细</CardTitle>
-                  <CardDescription className="mt-1">{meta.description}</CardDescription>
                 </div>
                 <TabsList aria-label="流量统计方式">
                   <TabsTrigger value="forward">按转发</TabsTrigger>
@@ -346,9 +336,9 @@ export function UsagePage() {
               </CardHeader>
               <TabsContent value={breakdown} className="mt-0">
                 {selectedForwardID && breakdown === "forward" ? (
-                  <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
+                  <div className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary-line bg-primary-soft px-3 py-2 text-body">
                     <span>
-                      正在查看转发 <span className="font-mono text-xs">{selectedForwardID}</span> 的统计
+                      正在查看转发 <span className="font-mono text-body-sm">{selectedForwardID}</span> 的统计
                     </span>
                     <Button variant="outline" size="sm" onClick={clearForwardFilter}>
                       查看全部转发
@@ -382,7 +372,7 @@ export function UsagePage() {
                             <TableRow key={`${breakdown}-${identifier || item.name}`}>
                               <TableCell data-label={meta.title} data-card-primary="true">
                                 <div className="break-words font-medium">{item.name}</div>
-                                {identifier ? <div className="break-all font-mono text-xs text-muted-foreground">{identifier}</div> : null}
+                                {identifier ? <div className="break-all font-mono text-body-sm text-muted-foreground">{identifier}</div> : null}
                               </TableCell>
                               {breakdown === "forward" ? (
                                 <TableCell data-label="协议">{"protocol" in item ? item.protocol : "—"}</TableCell>
@@ -415,6 +405,6 @@ export function UsagePage() {
           </Card>
         </>
       ) : null}
-    </div>
+    </PageBody>
   );
 }

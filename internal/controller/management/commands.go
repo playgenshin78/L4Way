@@ -190,6 +190,15 @@ func (s *Server) handleUninstallNode(writer http.ResponseWriter, request *http.R
 		writeError(writer, http.StatusConflict, "node_in_use", "请先删除或修改使用此节点的线路")
 		return
 	}
+	cleanupPending, err := s.repository.NodeHasPendingForwardCleanup(request.Context(), nodeID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	if cleanupPending {
+		writeError(writer, http.StatusConflict, "node_cleanup_pending", "该节点仍有转发清理任务；请等待清理完成，或在操作记录中确认残留风险后放弃清理")
+		return
+	}
 	if node.DesiredGeneration != node.AppliedGeneration {
 		writeError(writer, http.StatusConflict, "node_not_synced", "节点配置尚未同步完成，暂时不能卸载")
 		return
@@ -322,7 +331,7 @@ func planWithoutNode(plan cluster.Plan, nodeID string) (cluster.Plan, bool) {
 }
 
 func (s *Server) nodeSummary(ctx context.Context, nodeID string) (store.NodeSummary, error) {
-	nodes, err := s.repository.ListNodes(ctx, 500, 0)
+	nodes, err := s.listAllNodes(ctx)
 	if err != nil {
 		return store.NodeSummary{}, err
 	}

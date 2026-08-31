@@ -25,9 +25,10 @@ describe("流量页面", () => {
     renderApp(<UsagePage />);
 
     expect(await screen.findByText("每日流量趋势")).toBeInTheDocument();
-    expect(screen.getByText("最近 30 天内的每日网络用量；悬停图表可查看具体日期和流量。")).toBeInTheDocument();
-    expect(screen.getByText("全平台历史累计")).toBeInTheDocument();
-    expect(screen.getByText("不受 7 / 30 / 90 天切换影响")).toBeInTheDocument();
+    // 两种口径要同时在场且能分辨：周期数字在指标条上，历史累计在指标条外单独一行
+    expect(screen.getByText("所选周期用量")).toBeInTheDocument();
+    expect(screen.getByText("日均用量")).toBeInTheDocument();
+    expect(screen.getByText(/^历史累计/)).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "按转发" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "按线路" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "按节点" })).toBeInTheDocument();

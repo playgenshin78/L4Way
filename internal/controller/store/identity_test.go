@@ -23,7 +23,7 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	var migrationCount int
-	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM l4way_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 7 {
+	if err := repository.pool.QueryRow(ctx, `SELECT COUNT(*) FROM l4way_schema_migrations`).Scan(&migrationCount); err != nil || migrationCount != 9 {
 		t.Fatalf("migration count = %d, err = %v", migrationCount, err)
 	}
 
@@ -136,12 +136,16 @@ func TestIdentityTenantPolicySessionAndAudit(t *testing.T) {
 	}
 
 	if err := repository.RecordManagementAudit(ctx, iam.AuditEvent{ActorAccountID: owner.ID, ActorUsername: owner.Username, ActorRole: owner.Role,
-		Action: "tenant.create", ResourceType: "tenant", ResourceID: tenant.ID, Outcome: "success", Detail: map[string]any{"test": true}}); err != nil {
+		Action: "tenant.create", ResourceType: "tenant", ResourceID: tenant.ID, ResourceName: tenant.Name, Outcome: "success", Detail: map[string]any{"test": true}}); err != nil {
 		t.Fatal(err)
 	}
 	events, err := repository.ListManagementAudit(ctx, 10, 0)
-	if err != nil || len(events) != 1 || events[0].ResourceID != tenant.ID {
+	if err != nil || len(events) != 1 || events[0].ResourceID != tenant.ID || events[0].ResourceName != tenant.Name {
 		t.Fatalf("audit events = %+v, err = %v", events, err)
+	}
+	filtered, total, err := repository.QueryManagementAudit(ctx, ManagementAuditQuery{Limit: 10, Actor: "own", ActionPrefix: "tenant.", Outcome: "success"})
+	if err != nil || total != 1 || len(filtered) != 1 || filtered[0].ID != events[0].ID {
+		t.Fatalf("filtered audit events = %+v, total=%d, err=%v", filtered, total, err)
 	}
 
 	for index := 0; index < 5; index++ {

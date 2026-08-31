@@ -245,14 +245,6 @@ func mustPrefixes(values ...string) []netip.Prefix {
 	return result
 }
 
-func ProtectedTargetCIDRs() []string {
-	result := make([]string, 0, len(protectedTargetCIDRs))
-	for _, prefix := range protectedTargetCIDRs {
-		result = append(result, prefix.String())
-	}
-	return result
-}
-
 func PolicyReason(err error) string {
 	if err == nil {
 		return ""

@@ -42,12 +42,14 @@ type Repository interface {
 	ManagementSession(context.Context, string, time.Time) (iam.Session, error)
 	CreateManagementSession(context.Context, string, time.Duration, string, string) (string, string, iam.Session, error)
 	RevokeManagementSession(context.Context, string, time.Time) error
+	ListTenantActiveSessions(context.Context, string, time.Time) ([]store.ActiveManagementSession, error)
 	RecordLoginFailure(context.Context, string, time.Time) error
 	RecordLoginSuccess(context.Context, string, time.Time) error
 	CreateTenant(context.Context, store.TenantCreate) (iam.Tenant, iam.Account, iam.Policy, error)
 	TenantByID(context.Context, string) (iam.Tenant, error)
 	ListTenants(context.Context, int, int) ([]iam.Tenant, error)
 	CountTenants(context.Context) (int, error)
+	CountActiveTenants(context.Context, time.Time) (int, error)
 	UpdateTenant(context.Context, string, string, iam.Status, *time.Time, uint64) (iam.Tenant, error)
 	TenantPolicy(context.Context, string) (iam.Policy, error)
 	UpdateTenantPolicy(context.Context, iam.Policy) (iam.Policy, error)
@@ -58,11 +60,20 @@ type Repository interface {
 	DeleteTunnelTemplate(context.Context, string, uint64) error
 	RecordManagementAudit(context.Context, iam.AuditEvent) error
 	ListManagementAudit(context.Context, int, int) ([]iam.AuditEvent, error)
+	QueryManagementAudit(context.Context, store.ManagementAuditQuery) ([]iam.AuditEvent, int, error)
 	ActiveClusterPlan(context.Context, string) (store.ActiveClusterPlan, error)
+	ClusterStatus(context.Context, string) (store.ClusterStatus, error)
 	ApplyClusterPlan(context.Context, cluster.Plan, string) (store.ClusterApplyResult, error)
+	ApplyClusterPlanWithForwardCleanup(context.Context, cluster.Plan, string, store.ForwardCleanupRequest) (store.ClusterApplyResult, store.ForwardCleanupTask, error)
+	ListForwardCleanupTasks(context.Context, string, string) ([]store.ForwardCleanupTask, error)
+	ListClusterRolloutOperations(context.Context, string, int) ([]store.ClusterRolloutOperation, error)
+	ForwardPortReserved(context.Context, string, uint16, string) (bool, error)
+	NodeHasPendingForwardCleanup(context.Context, string) (bool, error)
+	AbandonForwardCleanupTask(context.Context, string, time.Time) (store.ForwardCleanupTask, error)
 	LatestSnapshot(context.Context, string) (store.SnapshotRecord, bool, error)
 	CreateEnrollmentToken(context.Context, string, time.Duration) (string, time.Time, error)
 	ListNodes(context.Context, int, int) ([]store.NodeSummary, error)
+	AppliedDesiredState(context.Context, string) (spec.DesiredState, bool, error)
 	DeletePendingNode(context.Context, string) error
 	RevokeNode(context.Context, string, time.Time) error
 	ReadUsageSummary(context.Context, string, time.Time, time.Time) (store.UsageSummary, error)
@@ -112,16 +123,23 @@ type Server struct {
 }
 
 type tenantView struct {
-	ID              string     `json:"id"`
-	Name            string     `json:"name"`
-	Username        string     `json:"username"`
-	DisplayName     string     `json:"display_name"`
-	Status          iam.Status `json:"status"`
-	ForwardsCount   uint32     `json:"forwards_count"`
-	ExpiresAt       *time.Time `json:"expires_at"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	ResourceVersion uint64     `json:"resource_version"`
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	Username      string     `json:"username"`
+	DisplayName   string     `json:"display_name"`
+	Status        iam.Status `json:"status"`
+	ForwardsCount uint32     `json:"forwards_count"`
+	LinesCount    uint32     `json:"lines_count"`
+	QuotaSummary  struct {
+		Mode  iam.TrafficQuotaMode `json:"mode"`
+		Bytes uint64               `json:"bytes"`
+	} `json:"quota_summary"`
+	LastLoginAt     *time.Time                      `json:"last_login_at,omitempty"`
+	ActiveSessions  []store.ActiveManagementSession `json:"active_sessions,omitempty"`
+	ExpiresAt       *time.Time                      `json:"expires_at"`
+	CreatedAt       time.Time                       `json:"created_at"`
+	UpdatedAt       time.Time                       `json:"updated_at"`
+	ResourceVersion uint64                          `json:"resource_version"`
 }
 
 type contextKey int
@@ -206,6 +224,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/v1/auth/logout", s.authenticated(http.HandlerFunc(s.handleLogout), false, true))
 	mux.Handle("GET /api/v1/auth/me", s.authenticated(http.HandlerFunc(s.handleMe), false, false))
 	mux.Handle("POST /api/v1/auth/password", s.authenticated(http.HandlerFunc(s.handleChangePassword), false, true))
+	mux.Handle("GET /api/v1/summary", s.authenticated(http.HandlerFunc(s.handleSummary), false, false))
 	mux.Handle("GET /api/v1/tenants", s.authenticated(http.HandlerFunc(s.handleListTenants), true, false))
 	mux.Handle("POST /api/v1/tenants", s.authenticated(http.HandlerFunc(s.handleCreateTenant), true, true))
 	mux.Handle("GET /api/v1/tenants/{tenantID}", s.authenticated(http.HandlerFunc(s.handleGetTenant), false, false))
@@ -224,6 +243,8 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleGetForward), false, false))
 	mux.Handle("PATCH /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleUpdateForward), false, true))
 	mux.Handle("DELETE /api/v1/forwards/{forwardID}", s.authenticated(http.HandlerFunc(s.handleDeleteForward), false, true))
+	mux.Handle("GET /api/v1/operations", s.authenticated(http.HandlerFunc(s.handleListOperations), false, false))
+	mux.Handle("POST /api/v1/operations/{operationID}/abandon", s.authenticated(http.HandlerFunc(s.handleAbandonOperation), true, true))
 	mux.Handle("POST /api/v1/forwards/{forwardID}/tcp-check", s.authenticated(http.HandlerFunc(s.handleForwardTCPCheck), false, true))
 	mux.Handle("POST /api/v1/nodes/install-command", s.authenticated(http.HandlerFunc(s.handleNodeInstallCommand), true, true))
 	mux.Handle("GET /api/v1/nodes", s.authenticated(http.HandlerFunc(s.handleListNodes), false, false))
@@ -334,9 +355,10 @@ func (s *Server) handleListTenants(writer http.ResponseWriter, request *http.Req
 		return
 	}
 	counts := s.tenantForwardCounts(request.Context())
+	lineCounts := s.tenantLineCounts(request.Context())
 	items := make([]tenantView, 0, len(tenants))
 	for _, tenant := range tenants {
-		view, err := s.viewTenant(request.Context(), tenant, counts[tenant.ID])
+		view, err := s.viewTenant(request.Context(), tenant, counts[tenant.ID], lineCounts[tenant.ID])
 		if err != nil {
 			s.internalError(writer, "render tenant", err)
 			return
@@ -346,19 +368,27 @@ func (s *Server) handleListTenants(writer http.ResponseWriter, request *http.Req
 	writeData(writer, http.StatusOK, map[string]any{"items": items, "limit": limit, "offset": offset, "total": total})
 }
 
-func (s *Server) viewTenant(ctx context.Context, tenant iam.Tenant, forwardsCount uint32) (tenantView, error) {
+func (s *Server) viewTenant(ctx context.Context, tenant iam.Tenant, forwardsCount, linesCount uint32) (tenantView, error) {
 	account, err := s.repository.TenantAccountByTenantID(ctx, tenant.ID)
 	if err != nil {
 		return tenantView{}, err
 	}
-	return tenantViewFrom(tenant, account, forwardsCount), nil
+	policy, err := s.repository.TenantPolicy(ctx, tenant.ID)
+	if err != nil {
+		return tenantView{}, err
+	}
+	view := tenantViewFrom(tenant, account, forwardsCount)
+	view.LinesCount = linesCount
+	view.QuotaSummary.Mode = policy.TrafficQuotaMode
+	view.QuotaSummary.Bytes = policy.TrafficQuotaBytes
+	return view, nil
 }
 
 func tenantViewFrom(tenant iam.Tenant, account iam.Account, forwardsCount uint32) tenantView {
 	return tenantView{
 		ID: tenant.ID, Name: tenant.Name, Username: account.Username, DisplayName: account.DisplayName, Status: tenant.Status,
 		ForwardsCount: forwardsCount, ExpiresAt: tenant.ExpiresAt, CreatedAt: tenant.CreatedAt,
-		UpdatedAt: tenant.UpdatedAt, ResourceVersion: tenant.ResourceVersion,
+		LastLoginAt: account.LastLoginAt, UpdatedAt: tenant.UpdatedAt, ResourceVersion: tenant.ResourceVersion,
 	}
 }
 
@@ -371,6 +401,20 @@ func (s *Server) tenantForwardCounts(ctx context.Context) map[string]uint32 {
 	for _, forward := range record.Plan.Forwards {
 		if forward.UserID != "owner" && forward.Lifecycle != spec.LifecycleForceDeleting {
 			counts[forward.UserID]++
+		}
+	}
+	return counts
+}
+
+func (s *Server) tenantLineCounts(ctx context.Context) map[string]uint32 {
+	counts := make(map[string]uint32)
+	lines, err := s.repository.ListTunnelTemplates(ctx, "")
+	if err != nil {
+		return counts
+	}
+	for _, line := range lines {
+		for _, tenantID := range line.TenantIDs {
+			counts[tenantID]++
 		}
 	}
 	return counts
@@ -406,8 +450,10 @@ func (s *Server) handleCreateTenant(writer http.ResponseWriter, request *http.Re
 		s.writeRepositoryError(writer, err)
 		return
 	}
-	s.auditSession(request.Context(), request, sessionFromContext(request.Context()), "tenant.create", "tenant", tenant.ID, "success", map[string]any{"username": account.Username})
+	s.auditSessionNamed(request.Context(), request, sessionFromContext(request.Context()), "tenant.create", "tenant", tenant.ID, tenant.Name, "success", map[string]any{"username": account.Username})
 	view := tenantViewFrom(tenant, account, 0)
+	view.QuotaSummary.Mode = policy.TrafficQuotaMode
+	view.QuotaSummary.Bytes = policy.TrafficQuotaBytes
 	writeData(writer, http.StatusCreated, map[string]any{"tenant": view, "account": publicAccount(account), "policy": policy})
 }
 
@@ -423,12 +469,17 @@ func (s *Server) handleGetTenant(writer http.ResponseWriter, request *http.Reque
 		s.writeRepositoryError(writer, err)
 		return
 	}
-	account, err := s.repository.TenantAccountByTenantID(request.Context(), tenantID)
+	view, err := s.viewTenant(request.Context(), tenant, s.tenantForwardCounts(request.Context())[tenantID], s.tenantLineCounts(request.Context())[tenantID])
 	if err != nil {
 		s.writeRepositoryError(writer, err)
 		return
 	}
-	writeData(writer, http.StatusOK, tenantViewFrom(tenant, account, s.tenantForwardCounts(request.Context())[tenantID]))
+	view.ActiveSessions, err = s.repository.ListTenantActiveSessions(request.Context(), tenantID, s.config.Now().UTC())
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	writeData(writer, http.StatusOK, view)
 }
 
 func (s *Server) handleUpdateTenant(writer http.ResponseWriter, request *http.Request) {
@@ -474,13 +525,13 @@ func (s *Server) handleUpdateTenant(writer http.ResponseWriter, request *http.Re
 		s.writeRepositoryError(writer, err)
 		return
 	}
-	s.auditSession(request.Context(), request, sessionFromContext(request.Context()), "tenant.update", "tenant", tenantID, "success", map[string]any{"status": tenant.Status})
-	account, err := s.repository.TenantAccountByTenantID(request.Context(), tenantID)
+	s.auditSessionNamed(request.Context(), request, sessionFromContext(request.Context()), "tenant.update", "tenant", tenantID, tenant.Name, "success", map[string]any{"status": tenant.Status})
+	view, err := s.viewTenant(request.Context(), tenant, s.tenantForwardCounts(request.Context())[tenantID], s.tenantLineCounts(request.Context())[tenantID])
 	if err != nil {
 		s.writeRepositoryError(writer, err)
 		return
 	}
-	writeData(writer, http.StatusOK, tenantViewFrom(tenant, account, s.tenantForwardCounts(request.Context())[tenantID]))
+	writeData(writer, http.StatusOK, view)
 }
 
 func (s *Server) handleGetPolicy(writer http.ResponseWriter, request *http.Request) {
@@ -520,18 +571,47 @@ func (s *Server) handleUpdatePolicy(writer http.ResponseWriter, request *http.Re
 		s.writeRepositoryError(writer, err)
 		return
 	}
-	s.auditSession(request.Context(), request, sessionFromContext(request.Context()), "tenant.policy.update", "tenant_policy", tenantID, "success", map[string]any{"resource_version": policy.ResourceVersion})
+	tenant, tenantErr := s.repository.TenantByID(request.Context(), tenantID)
+	resourceName := tenantID
+	if tenantErr == nil {
+		resourceName = tenant.Name
+	}
+	s.auditSessionNamed(request.Context(), request, sessionFromContext(request.Context()), "tenant.policy.update", "tenant_policy", tenantID, resourceName, "success", map[string]any{"resource_version": policy.ResourceVersion})
 	writeData(writer, http.StatusOK, policy)
 }
 
 func (s *Server) handleListAudit(writer http.ResponseWriter, request *http.Request) {
 	limit, offset := pagination(request)
-	events, err := s.repository.ListManagementAudit(request.Context(), limit, offset)
+	query := store.ManagementAuditQuery{
+		Limit: limit, Offset: offset, Actor: request.URL.Query().Get("actor"), ActionPrefix: request.URL.Query().Get("action"),
+		Outcome: request.URL.Query().Get("result"),
+	}
+	if query.Outcome == "failure" {
+		query.Outcome = "error"
+	}
+	var err error
+	if value := strings.TrimSpace(request.URL.Query().Get("from")); value != "" {
+		parsed, parseErr := time.Parse(time.RFC3339, value)
+		if parseErr != nil {
+			writeError(writer, http.StatusBadRequest, "invalid_request", "from must be an RFC3339 timestamp")
+			return
+		}
+		query.From = &parsed
+	}
+	if value := strings.TrimSpace(request.URL.Query().Get("to")); value != "" {
+		parsed, parseErr := time.Parse(time.RFC3339, value)
+		if parseErr != nil {
+			writeError(writer, http.StatusBadRequest, "invalid_request", "to must be an RFC3339 timestamp")
+			return
+		}
+		query.To = &parsed
+	}
+	events, total, err := s.repository.QueryManagementAudit(request.Context(), query)
 	if err != nil {
 		s.internalError(writer, "list management audit", err)
 		return
 	}
-	writeData(writer, http.StatusOK, map[string]any{"items": events, "limit": limit, "offset": offset})
+	writeData(writer, http.StatusOK, map[string]any{"items": events, "limit": limit, "offset": offset, "total": total})
 }
 
 func (s *Server) authenticated(next http.Handler, ownerOnly, requireCSRF bool) http.Handler {
@@ -596,8 +676,12 @@ func (s *Server) clearSessionCookies(writer http.ResponseWriter) {
 }
 
 func (s *Server) auditSession(ctx context.Context, request *http.Request, session iam.Session, action, resourceType, resourceID, outcome string, detail map[string]any) {
+	s.auditSessionNamed(ctx, request, session, action, resourceType, resourceID, resourceID, outcome, detail)
+}
+
+func (s *Server) auditSessionNamed(ctx context.Context, request *http.Request, session iam.Session, action, resourceType, resourceID, resourceName, outcome string, detail map[string]any) {
 	s.audit(ctx, iam.AuditEvent{ActorAccountID: session.Account.ID, ActorUsername: session.Account.Username, ActorRole: session.Account.Role,
-		TenantID: session.Account.TenantID, Action: action, ResourceType: resourceType, ResourceID: resourceID, Outcome: outcome,
+		TenantID: session.Account.TenantID, Action: action, ResourceType: resourceType, ResourceID: resourceID, ResourceName: resourceName, Outcome: outcome,
 		SourceIP: s.requestSourceIP(request), Detail: detail})
 }
 
@@ -617,10 +701,18 @@ func (s *Server) writeRepositoryError(writer http.ResponseWriter, err error) {
 			message = "线路端口池已耗尽"
 		}
 		writeError(writer, http.StatusConflict, "line_port_pool_exhausted", message)
+	case errors.Is(err, errLineNodeOffline):
+		writeError(writer, http.StatusConflict, "line_node_offline", "线路所需节点当前离线；节点恢复在线后再创建转发")
+	case errors.Is(err, errLineAgentUpgrade):
+		writeError(writer, http.StatusConflict, "agent_upgrade_required", "线路所需节点尚未升级到当前 L4Way Agent；请先完成 Agent 升级")
+	case errors.Is(err, errLineBindNotObserved):
+		writeError(writer, http.StatusBadRequest, "line_bind_address_not_observed", "线路绑定地址不是入口 Agent 当前报告的本机 IPv4；公网 IP 或域名请填写在客户端访问地址")
 	case errors.Is(err, iam.ErrNotFound):
 		writeError(writer, http.StatusNotFound, "not_found", "未找到该资源，可能已被删除")
 	case errors.Is(err, store.ErrNodeNotFound):
 		writeError(writer, http.StatusNotFound, "not_found", "未找到该节点，请刷新页面后重试")
+	case errors.Is(err, store.ErrForwardCleanupNotFound):
+		writeError(writer, http.StatusNotFound, "not_found", "未找到该清理任务，可能已经被移除")
 	case errors.Is(err, store.ErrNodeDeletionConflict):
 		writeError(writer, http.StatusConflict, "node_delete_conflict", "只能删除尚未接入的待处理节点")
 	case errors.Is(err, store.ErrClusterPlanNotFound):
@@ -708,12 +800,6 @@ func pagination(request *http.Request) (int, int) {
 // before this option is enabled.
 func (s *Server) requestSourceIP(request *http.Request) string {
 	return sourceIPWithTrustedProxy(request, s.config.TrustProxyHeaders)
-}
-
-// sourceIP is the conservative default used by callers that do not have an
-// explicit trusted-proxy configuration.
-func sourceIP(request *http.Request) string {
-	return sourceIPWithTrustedProxy(request, false)
 }
 
 func sourceIPWithTrustedProxy(request *http.Request, trustProxyHeaders bool) string {

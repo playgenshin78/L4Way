@@ -1,184 +1,183 @@
-import { Cable, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Cable, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router";
 
+import { ActionGuard, GuardedMenuItemLabel, actionState } from "@/components/shared/action-guard";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { DataTablePagination } from "@/components/shared/data-table-pagination";
-import { EmptyState } from "@/components/shared/empty-state";
-import { ErrorState } from "@/components/shared/error-state";
+import { ClickableTableRow, DataTable, RowOpenButton } from "@/components/shared/data-table";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
+import { StatusSummary } from "@/components/shared/resource-state";
+import { StatBar, StatBarItem } from "@/components/shared/stat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useForwards } from "@/features/forwards/hooks";
-import { useNodes } from "@/features/nodes/hooks";
 import { useFabricConnections } from "@/features/nodes/fabric-hooks";
+import { useNodeOptions } from "@/features/nodes/hooks";
 import { useAllTenants } from "@/features/tenants/hooks";
-import { useOnline } from "@/lib/hooks/use-online";
-import type { Line } from "@/lib/api/types";
+import { getSummary } from "@/lib/api/system";
+import type { Line, Tenant } from "@/lib/api/types";
 import { LineFormDialog } from "./tunnel-form-dialog";
+import { LineDetailSheet } from "./line-detail-sheet";
 import { useDeleteLine, useLines } from "./hooks";
 
 export function LinesPage() {
-  const online = useOnline();
   const lines = useLines();
-  const nodes = useNodes();
-  const fabricConnections = useFabricConnections();
+  const nodes = useNodeOptions();
+  const connections = useFabricConnections();
   const tenants = useAllTenants();
-  const forwards = useForwards({ page: 1, page_size: 200 });
+  const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
   const remove = useDeleteLine();
   const [editing, setEditing] = useState<Line | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [detail, setDetail] = useState<Line | null>(null);
   const [deleting, setDeleting] = useState<Line | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const tenantNames = new Map((tenants.data ?? []).map((tenant) => [tenant.id, tenant.display_name]));
-  const usedLineIDs = new Set((forwards.data?.items ?? []).flatMap((forward) => forward.line_id ? [forward.line_id] : []));
-  const allItems = lines.data ?? [];
-  const items = allItems.slice((page - 1) * pageSize, page * pageSize);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedLine = searchParams.get("line");
+
+  const items = lines.data ?? [];
+  const tenantNames = useMemo(
+    () => new Map((tenants.data ?? []).map((tenant: Tenant) => [tenant.id, tenant.display_name])),
+    [tenants.data],
+  );
+  const totals = useMemo(
+    () => ({
+      forwards: items.reduce((total, line) => total + line.forwards_count, 0),
+      available: items.reduce((total, line) => total + line.ports_available, 0),
+    }),
+    [items],
+  );
+  const currentDetail = detail ? items.find((line) => line.id === detail.id) ?? detail : null;
 
   useEffect(() => {
-    const lastPage = Math.max(1, Math.ceil(allItems.length / pageSize));
-    if (page > lastPage) setPage(lastPage);
-  }, [allItems.length, page, pageSize]);
+    if (!requestedLine || !lines.data) return;
+    const match = lines.data.find((line) => line.id === requestedLine);
+    if (match) {
+      setEditing(match);
+      setFormOpen(true);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete("line");
+    setSearchParams(next, { replace: true });
+  }, [lines.data, requestedLine, searchParams, setSearchParams]);
+
+  function openCreate() {
+    setEditing(null);
+    setFormOpen(true);
+  }
+
+  function openEdit(line: Line) {
+    setDetail(null);
+    setEditing(line);
+    setFormOpen(true);
+  }
+
+  const createButton = (
+    <ActionGuard resource={summary.data?.state} action="create_line" loadingReason="正在读取平台状态，稍后即可创建。">
+      <Button onClick={openCreate}>
+        <Plus aria-hidden />
+        创建线路
+      </Button>
+    </ActionGuard>
+  );
 
   return (
-    <div>
+    <PageBody>
       <PageHeader
         title="线路"
-        description="管理员预设转发入口，租户创建转发时只需选择线路。"
-        actions={
-          <Button
-            disabled={!online}
-            onClick={() => {
-              setEditing(null);
-              setFormOpen(true);
-            }}
-          >
-            <Plus aria-hidden />
-            创建线路
-          </Button>
-        }
+        actions={createButton}
       />
-      <Card>
-        {lines.isPending || nodes.isPending || tenants.isPending ? (
-          <div className="space-y-2 p-4" aria-busy="true" aria-label="加载中">
-            {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-12 w-full" />)}
-          </div>
-        ) : lines.isError ? (
-          <div className="p-4"><ErrorState error={lines.error} onRetry={() => lines.refetch()} /></div>
-        ) : allItems.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={Cable}
-              title="还没有线路"
-              description="先选择入口节点、入口 IP 和自动端口范围。"
-              action={
-                <Button
-                  size="sm"
-                  disabled={!online}
-                  onClick={() => {
-                    setEditing(null);
-                    setFormOpen(true);
-                  }}
-                >
-                  <Plus aria-hidden />
-                  创建线路
-                </Button>
-              }
-            />
-          </div>
-        ) : (
-          <>
-            <Table className="responsive-card-table min-w-[760px]">
-            <TableHeader>
-              <TableRow>
-                <TableHead>线路</TableHead>
-                <TableHead>类型</TableHead>
-                <TableHead>对外入口</TableHead>
-                <TableHead>自动端口</TableHead>
-                <TableHead>可用租户</TableHead>
-                <TableHead>状态</TableHead>
-                <TableHead className="w-24"><span className="sr-only">操作</span></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((line) => (
-                <TableRow key={line.id}>
-                  <TableCell data-label="线路" data-card-primary="true">
-                    <div className="font-medium">{line.name}</div>
-                    <div className="break-all font-mono text-xs text-muted-foreground">{line.id}</div>
-                  </TableCell>
-                  <TableCell data-label="类型"><Badge variant="outline">{line.type === "relay" ? "中转线路" : "直连线路"}</Badge></TableCell>
-                  <TableCell data-label="对外入口" className="font-mono text-xs">{line.listen_address}</TableCell>
-                  <TableCell data-label="自动端口" className="font-mono text-xs">{line.port_start}–{line.port_end}</TableCell>
-                  <TableCell data-label="可用租户" className="text-xs">
-                    {line.tenant_ids && line.tenant_ids.length
-                      ? line.tenant_ids.map((id) => tenantNames.get(id) ?? id).join("、")
-                      : <span className="text-muted-foreground">未分配</span>}
-                  </TableCell>
-                  <TableCell data-label="状态"><Badge variant={line.allow_new_forwards ? "success" : "secondary"}>{line.allow_new_forwards ? "允许新建" : "停止新建"}</Badge></TableCell>
-                  <TableCell data-label="操作" data-card-actions="true">
-                    <div className="flex justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`编辑线路 ${line.name}`}
-                        title="编辑线路"
-                        disabled={!online}
-                        onClick={() => {
-                          setEditing(line);
-                          setFormOpen(true);
-                        }}
-                      >
-                        <Pencil aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`删除线路 ${line.name}`}
-                        title={usedLineIDs.has(line.id) ? "线路正在承载转发，不能删除" : "删除线路"}
-                        className="text-destructive hover:text-destructive"
-                        disabled={!online || usedLineIDs.has(line.id)}
-                        onClick={() => setDeleting(line)}
-                      >
-                        <Trash2 aria-hidden />
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-            </Table>
-            <DataTablePagination
-              page={page}
-              pageSize={pageSize}
-              total={allItems.length}
-              onPageChange={setPage}
-              pageSizeOptions={[10, 20, 50]}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize);
-                setPage(1);
-              }}
-            />
-          </>
-        )}
-      </Card>
+
+      {items.length ? (
+        <StatBar>
+          <StatBarItem label="线路" value={items.length} />
+          <StatBarItem label="承载转发" value={totals.forwards} />
+          <StatBarItem label="可用端口" value={totals.available} tone={totals.available === 0 ? "warn" : "default"} />
+        </StatBar>
+      ) : null}
+
+      <DataTable
+        query={{
+          isPending: lines.isPending || nodes.isPending || tenants.isPending,
+          isError: lines.isError,
+          error: lines.error,
+          refetch: () => void lines.refetch(),
+        }}
+        isEmpty={items.length === 0}
+        skeletonRows={4}
+        empty={{
+          icon: Cable,
+          title: "还没有线路",
+          description: "先接入并配置节点，再定义客户端访问地址、节点接收地址和端口范围。",
+          action: (
+            <ActionGuard resource={summary.data?.state} action="create_line" loadingReason="正在读取平台状态，稍后即可创建。">
+              <Button size="sm" onClick={openCreate}>
+                <Plus aria-hidden />
+                创建第一条线路
+              </Button>
+            </ActionGuard>
+          ),
+        }}
+      >
+        <Table className="responsive-card-table min-w-[58rem] table-fixed">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[19%]">线路</TableHead>
+              <TableHead className="w-[17%]">客户端访问地址</TableHead>
+              <TableHead className="w-[17%]">节点接收地址</TableHead>
+              <TableHead className="w-[14%]">端口容量</TableHead>
+              <TableHead className="w-[14%]">租户授权</TableHead>
+              <TableHead className="w-[14%]">状态</TableHead>
+              <TableHead className="w-[5%]">
+                <span className="sr-only">操作</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((line) => (
+              <LineRow
+                key={line.id}
+                line={line}
+                tenantNames={tenantNames}
+                onOpen={() => setDetail(line)}
+                onEdit={() => openEdit(line)}
+                onDelete={() => setDeleting(line)}
+              />
+            ))}
+          </TableBody>
+        </Table>
+      </DataTable>
+
+      <LineDetailSheet
+        line={currentDetail}
+        open={detail !== null}
+        onOpenChange={(open) => !open && setDetail(null)}
+        tenantNames={tenantNames}
+        onEdit={openEdit}
+        onDelete={(line) => {
+          setDetail(null);
+          setDeleting(line);
+        }}
+      />
       <LineFormDialog
         open={formOpen}
         onOpenChange={setFormOpen}
         line={editing}
-        nodes={nodes.data?.items ?? []}
+        nodes={nodes.data ?? []}
         tenants={tenants.data ?? []}
-        connections={fabricConnections.data ?? []}
-        inUse={Boolean(editing && usedLineIDs.has(editing.id))}
+        connections={connections.data ?? []}
       />
       <ConfirmDialog
         open={deleting !== null}
         onOpenChange={(open) => !open && setDeleting(null)}
         title={`删除线路「${deleting?.name ?? ""}」？`}
-        description="只有未承载任何转发的线路才能删除。"
+        description={
+          deleting
+            ? `当前精确依赖：${deleting.forwards_count} 条转发，${deleting.ports_used} 个端口占用。只有后端允许删除时才会提交。`
+            : ""
+        }
         confirmLabel="删除线路"
         loading={remove.isPending}
         onConfirm={async () => {
@@ -187,10 +186,93 @@ export function LinesPage() {
             await remove.mutateAsync({ id: deleting.id, resourceVersion: deleting.resource_version });
             setDeleting(null);
           } catch {
-            // toast 已提示
+            /* API error is reported by the mutation. */
           }
         }}
       />
-    </div>
+    </PageBody>
+  );
+}
+
+function LineRow({
+  line,
+  tenantNames,
+  onOpen,
+  onEdit,
+  onDelete,
+}: {
+  line: Line;
+  tenantNames: Map<string, string>;
+  onOpen: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const edit = actionState(line, "edit");
+  const remove = actionState(line, "delete");
+  const assigned = line.tenant_ids ?? [];
+
+  return (
+    <ClickableTableRow onOpen={onOpen} label={`查看线路 ${line.name}`}>
+      {/* 每个单元格只放一行：堆两个块元素照样会把行撑高，h-14 只是最小高度 */}
+      <TableCell data-label="线路" data-card-primary="true">
+        <div className="flex min-w-0 items-center gap-2">
+          <RowOpenButton onOpen={onOpen} label={`查看线路 ${line.name} 详情`} className="truncate">
+            {line.name}
+          </RowOpenButton>
+          <Badge variant="outline" className="shrink-0">{line.type === "relay" ? "中转" : "直连"}</Badge>
+        </div>
+      </TableCell>
+
+      <TableCell data-label="客户端访问地址">
+        <span className="technical-value">{line.access_host}</span>
+      </TableCell>
+
+      <TableCell data-label="节点接收地址">
+        <span className="technical-value">{line.bind_address ?? "—"}</span>
+      </TableCell>
+
+      <TableCell data-label="端口容量" className="text-body-sm tabular-nums">
+        {line.forwards_count} 条转发
+        <span className="text-muted-foreground"> · {line.ports_available} 可用</span>
+      </TableCell>
+
+      <TableCell data-label="租户授权" className="text-body-sm">
+        {assigned.length ? (
+          <>
+            {assigned.slice(0, 2).map((id) => tenantNames.get(id) ?? id).join("、")}
+            {assigned.length > 2 ? <span className="text-muted-foreground"> 等 {assigned.length} 个</span> : null}
+          </>
+        ) : (
+          <span className="text-muted-foreground">未分配</span>
+        )}
+      </TableCell>
+
+      <TableCell data-label="状态">
+        {/*
+         * 两行写法，和操作记录一致。原来用徽章，14% 的列装不下，
+         * 最后一行那枚红徽章被切成半个字加半个图标露在列外。
+         */}
+        <StatusSummary state={line} stacked />
+      </TableCell>
+
+      <TableCell data-card-actions="true">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-8" aria-label={`管理线路 ${line.name}`} onClick={(event) => event.stopPropagation()}>
+              <MoreHorizontal aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            <DropdownMenuItem disabled={!edit.allowed} onClick={onEdit}>
+              <GuardedMenuItemLabel icon={<Pencil className="size-4" aria-hidden />} label="编辑线路" reason={edit.reason} />
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-destructive focus:text-destructive" disabled={!remove.allowed} onClick={onDelete}>
+              <GuardedMenuItemLabel icon={<Trash2 className="size-4" aria-hidden />} label="删除线路" reason={remove.reason} />
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </ClickableTableRow>
   );
 }

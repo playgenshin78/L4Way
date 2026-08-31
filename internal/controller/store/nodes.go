@@ -12,16 +12,25 @@ import (
 )
 
 type NodeSummary struct {
-	ID                 string          `json:"id"`
-	DesiredGeneration  uint64          `json:"desired_generation"`
-	AppliedGeneration  uint64          `json:"applied_generation"`
-	AgentVersion       string          `json:"agent_version,omitempty"`
-	Capabilities       json.RawMessage `json:"capabilities"`
-	WireGuardPublicKey string          `json:"wireguard_public_key,omitempty"`
-	LastSeenAt         *time.Time      `json:"last_seen_at,omitempty"`
-	RevokedAt          *time.Time      `json:"revoked_at,omitempty"`
-	CreatedAt          time.Time       `json:"created_at"`
-	UpdatedAt          time.Time       `json:"updated_at"`
+	ID                 string            `json:"id"`
+	DesiredGeneration  uint64            `json:"desired_generation"`
+	AppliedGeneration  uint64            `json:"applied_generation"`
+	AgentVersion       string            `json:"agent_version,omitempty"`
+	Capabilities       json.RawMessage   `json:"capabilities"`
+	WireGuardPublicKey string            `json:"wireguard_public_key,omitempty"`
+	ObservedAddresses  []ObservedAddress `json:"observed_addresses"`
+	SupportedSchemas   []uint32          `json:"supported_schema_versions"`
+	LastSeenAt         *time.Time        `json:"last_seen_at,omitempty"`
+	RevokedAt          *time.Time        `json:"revoked_at,omitempty"`
+	CreatedAt          time.Time         `json:"created_at"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+}
+
+type ObservedAddress struct {
+	Address       string `json:"address"`
+	InterfaceName string `json:"interface_name"`
+	Scope         string `json:"scope"`
+	DefaultRoute  bool   `json:"default_route"`
 }
 
 // EnsurePendingNode creates the minimal node record needed to include a node
@@ -70,7 +79,7 @@ func (s *Store) ListNodes(ctx context.Context, limit, offset int) ([]NodeSummary
 		offset = 0
 	}
 	rows, err := s.pool.Query(ctx, `
-SELECT id,desired_generation,applied_generation,agent_version,capabilities,wireguard_public_key,
+SELECT id,desired_generation,applied_generation,agent_version,capabilities,wireguard_public_key,observed_addresses,supported_schema_versions,
        last_seen_at,revoked_at,created_at,updated_at
 FROM nodes ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`, limit, offset)
 	if err != nil {
@@ -83,9 +92,9 @@ FROM nodes ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`, limit, offset)
 		var desired, applied int64
 		var agentVersion, wireGuardPublicKey sql.NullString
 		var lastSeen, revoked sql.NullTime
-		var capabilities []byte
+		var capabilities, observedAddresses, supportedSchemas []byte
 		if err := rows.Scan(&node.ID, &desired, &applied, &agentVersion, &capabilities, &wireGuardPublicKey,
-			&lastSeen, &revoked, &node.CreatedAt, &node.UpdatedAt); err != nil {
+			&observedAddresses, &supportedSchemas, &lastSeen, &revoked, &node.CreatedAt, &node.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("scan node summary: %w", err)
 		}
 		node.DesiredGeneration = uint64(desired)
@@ -93,6 +102,18 @@ FROM nodes ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`, limit, offset)
 		node.AgentVersion = agentVersion.String
 		node.WireGuardPublicKey = wireGuardPublicKey.String
 		node.Capabilities = append(json.RawMessage(nil), capabilities...)
+		if err := json.Unmarshal(observedAddresses, &node.ObservedAddresses); err != nil {
+			return nil, fmt.Errorf("decode node observed addresses: %w", err)
+		}
+		if node.ObservedAddresses == nil {
+			node.ObservedAddresses = []ObservedAddress{}
+		}
+		if err := json.Unmarshal(supportedSchemas, &node.SupportedSchemas); err != nil {
+			return nil, fmt.Errorf("decode node supported schemas: %w", err)
+		}
+		if node.SupportedSchemas == nil {
+			node.SupportedSchemas = []uint32{}
+		}
 		if lastSeen.Valid {
 			value := lastSeen.Time.UTC()
 			node.LastSeenAt = &value
@@ -107,6 +128,25 @@ FROM nodes ORDER BY created_at DESC,id LIMIT $1 OFFSET $2`, limit, offset)
 		return nil, fmt.Errorf("iterate node summaries: %w", err)
 	}
 	return result, nil
+}
+
+func (s *Store) AppliedDesiredState(ctx context.Context, nodeID string) (spec.DesiredState, bool, error) {
+	var encoded []byte
+	err := s.pool.QueryRow(ctx, `
+SELECT g.desired_state
+FROM nodes n JOIN node_generations g ON g.node_id=n.id AND g.generation=n.applied_generation
+WHERE n.id=$1 AND n.applied_generation>0`, nodeID).Scan(&encoded)
+	if errors.Is(err, sql.ErrNoRows) {
+		return spec.DesiredState{}, false, nil
+	}
+	if err != nil {
+		return spec.DesiredState{}, false, fmt.Errorf("read node applied desired state: %w", err)
+	}
+	desired, err := spec.DecodeDesiredJSON(encoded)
+	if err != nil {
+		return spec.DesiredState{}, false, fmt.Errorf("decode node applied desired state: %w", err)
+	}
+	return desired, true, nil
 }
 
 // DeletePendingNode removes an installation placeholder that has never

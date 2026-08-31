@@ -1,6 +1,7 @@
 package management
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -21,18 +22,26 @@ import (
 
 type nodeView struct {
 	store.NodeSummary
-	Online          bool                      `json:"online"`
-	Status          string                    `json:"status"`
-	Labels          []string                  `json:"labels"`
-	ListenIPs       []string                  `json:"listen_ips"`
-	ForwardsCount   uint32                    `json:"forwards_count"`
-	ProtocolBlocks  *spec.ProtocolBlockPolicy `json:"protocol_blocks,omitempty"`
-	ResourceVersion uint64                    `json:"resource_version"`
-	Configured      bool                      `json:"configured"`
-	Enabled         bool                      `json:"enabled"`
-	Roles           []cluster.NodeRole        `json:"roles"`
-	FailureDomain   string                    `json:"failure_domain,omitempty"`
-	Capacity        cluster.Capacity          `json:"capacity"`
+	Online                bool                      `json:"online"`
+	Status                string                    `json:"status"`
+	Labels                []string                  `json:"labels"`
+	ListenIPs             []string                  `json:"listen_ips"`
+	LineBindAddresses     []string                  `json:"line_bind_addresses"`
+	ForwardsCount         uint32                    `json:"forwards_count"`
+	LinesCount            uint32                    `json:"lines_count"`
+	ProtocolBlocks        *spec.ProtocolBlockPolicy `json:"protocol_blocks,omitempty"`
+	AppliedProtocolBlocks *spec.ProtocolBlockPolicy `json:"applied_protocol_blocks,omitempty"`
+	ProtocolBlocksSync    string                    `json:"protocol_blocks_sync"`
+	ResourceVersion       uint64                    `json:"resource_version"`
+	Configured            bool                      `json:"configured"`
+	Enabled               bool                      `json:"enabled"`
+	AllowNewWork          bool                      `json:"allow_new_work"`
+	Roles                 []cluster.NodeRole        `json:"roles"`
+	FailureDomain         string                    `json:"failure_domain,omitempty"`
+	Capacity              cluster.Capacity          `json:"capacity"`
+	SchemaCompatible      bool                      `json:"schema_compatible"`
+	CleanupCapable        bool                      `json:"cleanup_capable"`
+	ResourceState
 }
 
 func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Request) {
@@ -42,12 +51,29 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 	limit, offset := pagination(request)
-	nodes, err := s.repository.ListNodes(request.Context(), 500, 0)
+	nodes, err := s.listAllNodes(request.Context())
 	if err != nil {
 		s.internalError(writer, "list nodes", err)
 		return
 	}
 	now := s.config.Now().UTC()
+	lineTemplates, err := s.repository.ListTunnelTemplates(request.Context(), "")
+	if err != nil {
+		s.internalError(writer, "list node line dependencies", err)
+		return
+	}
+	lineUse := make(map[string]uint32)
+	lineBindAddresses := make(map[string]map[string]struct{})
+	for _, line := range lineTemplates {
+		lineUse[line.IngressNodeID]++
+		if lineBindAddresses[line.IngressNodeID] == nil {
+			lineBindAddresses[line.IngressNodeID] = make(map[string]struct{})
+		}
+		lineBindAddresses[line.IngressNodeID][line.ListenAddress.String()] = struct{}{}
+		if line.ExitNodeID != "" && line.ExitNodeID != line.IngressNodeID {
+			lineUse[line.ExitNodeID]++
+		}
+	}
 	planRecord, planErr := s.repository.ActiveClusterPlan(request.Context(), s.config.PlanID)
 	planRevision := uint64(0)
 	labels := make(map[string][]string)
@@ -55,6 +81,7 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 	forwardCounts := make(map[string]uint32)
 	protocolBlocks := make(map[string]*spec.ProtocolBlockPolicy)
 	profiles := make(map[string]cluster.Node)
+	planMutationBlocked := false
 	if planErr == nil {
 		planRevision = planRecord.Plan.Revision
 		for _, planNode := range planRecord.Plan.Nodes {
@@ -76,25 +103,16 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 				protocolBlocks[planNode.ID] = &policy
 			}
 		}
-		for _, forward := range planRecord.Plan.Forwards {
-			counted := make(map[string]struct{}, len(forward.Ingress.NodeIDs)+1)
-			for _, nodeID := range forward.Ingress.NodeIDs {
-				if _, exists := counted[nodeID]; !exists {
-					forwardCounts[nodeID]++
-					counted[nodeID] = struct{}{}
-				}
-				if listenIPs[nodeID] == nil {
-					listenIPs[nodeID] = make(map[string]bool)
-				}
-				listenIPs[nodeID][forward.Listen.Address.String()] = true
-			}
-			if forward.Exit != nil {
-				for _, nodeID := range forward.Exit.NodeIDs {
-					if _, exists := counted[nodeID]; !exists {
-						forwardCounts[nodeID]++
-						counted[nodeID] = struct{}{}
-					}
-				}
+		clusterStatus, err := s.repository.ClusterStatus(request.Context(), s.config.PlanID)
+		if err != nil {
+			s.internalError(writer, "read authoritative node placements", err)
+			return
+		}
+		planMutationBlocked = rolloutBlocksPlanMutation(clusterStatus.LatestRollout)
+		for _, placement := range clusterStatus.Placements {
+			forwardCounts[placement.IngressID]++
+			if placement.ExitID != "" && placement.ExitID != placement.IngressID {
+				forwardCounts[placement.ExitID]++
 			}
 		}
 	}
@@ -103,9 +121,57 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 		profile, configured := profiles[node.ID]
 		view := nodeView{
 			NodeSummary: node, Status: "pending", Labels: labels[node.ID],
-			ForwardsCount: forwardCounts[node.ID], ProtocolBlocks: protocolBlocks[node.ID], ResourceVersion: planRevision,
+			ForwardsCount: forwardCounts[node.ID], LinesCount: lineUse[node.ID], ProtocolBlocks: protocolBlocks[node.ID], ResourceVersion: planRevision,
 			Configured: configured, Roles: append([]cluster.NodeRole(nil), profile.Roles...),
-			Enabled: profile.Enabled, FailureDomain: profile.FailureDomain, Capacity: profile.Capacity,
+			Enabled: profile.Enabled, AllowNewWork: profile.Enabled, Capacity: profile.Capacity,
+			ProtocolBlocksSync: syncInSync, ResourceState: newResourceState("needs_configuration"),
+		}
+		view.Reachability = stateNotApplicable
+		if profile.FailureDomain != "" && profile.FailureDomain != "default" {
+			view.FailureDomain = profile.FailureDomain
+		}
+		view.CleanupCapable = nodeHasCapability(node, "nft.force-delete", 1)
+		for _, version := range node.SupportedSchemas {
+			view.SchemaCompatible = view.SchemaCompatible || version == spec.CurrentSchemaVersion
+		}
+		upgradeRequired := node.AgentVersion != "" && (!view.CleanupCapable || !view.SchemaCompatible)
+		if !configured {
+			view.DesiredStatus = "needs_configuration"
+		} else if hasNodeRole(profile, cluster.RoleIngress) && len(profile.ListenIPs) == 0 {
+			view.DesiredStatus = "needs_bind_address"
+			view.block("node_bind_address_required")
+		} else if profile.Enabled {
+			view.DesiredStatus = "accepting_new_work"
+		} else {
+			view.DesiredStatus = "existing_work_only"
+		}
+		if node.DesiredGeneration != node.AppliedGeneration {
+			view.SyncStatus = syncSyncing
+			view.OperationStatus = operationSyncing
+			view.block("node_not_synced")
+		}
+		cleanupPending, err := s.repository.NodeHasPendingForwardCleanup(request.Context(), node.ID)
+		if err != nil {
+			s.internalError(writer, "read node cleanup state", err)
+			return
+		}
+		if cleanupPending {
+			view.OperationStatus = operationCleaning
+			view.block("forward_cleanup_pending")
+		}
+		if upgradeRequired {
+			view.OperationStatus = operationUpgradeRequired
+			view.block("agent_upgrade_required")
+		}
+		if applied, exists, err := s.repository.AppliedDesiredState(request.Context(), node.ID); err != nil {
+			s.internalError(writer, "read node applied policy", err)
+			return
+		} else if exists && applied.ProtocolBlocks != nil && applied.ProtocolBlocks.Any() {
+			policy := *applied.ProtocolBlocks
+			view.AppliedProtocolBlocks = &policy
+		}
+		if !sameProtocolBlockPolicy(view.ProtocolBlocks, view.AppliedProtocolBlocks) {
+			view.ProtocolBlocksSync = syncSyncing
 		}
 		if view.Labels == nil {
 			view.Labels = []string{}
@@ -118,11 +184,21 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 		}
 		sort.Strings(view.ListenIPs)
 		view.ListenIPs = uniqueStrings(view.ListenIPs)
+		for address := range lineBindAddresses[node.ID] {
+			view.LineBindAddresses = append(view.LineBindAddresses, address)
+		}
+		sort.Strings(view.LineBindAddresses)
+		if view.LineBindAddresses == nil {
+			view.LineBindAddresses = []string{}
+		}
 		switch {
 		case node.RevokedAt != nil:
 			view.Status = "revoked"
+			view.NodeStatus = "revoked"
+			view.OperationStatus = operationRevoked
 		case s.nodeOnline(node, now):
 			view.Online = true
+			view.NodeStatus = "online"
 			if view.Configured {
 				view.Status = "online"
 			} else {
@@ -130,6 +206,43 @@ func (s *Server) handleListNodes(writer http.ResponseWriter, request *http.Reque
 			}
 		case node.LastSeenAt != nil:
 			view.Status = "offline"
+			view.NodeStatus = "offline"
+		default:
+			view.NodeStatus = "pending"
+		}
+		if node.RevokedAt == nil {
+			view.allow("configure")
+			// Protocol policy is durable desired state. A compatible Agent does not
+			// have to be online while the Owner edits it; the policy is applied
+			// atomically when that Agent reconnects.
+			if configured && nodeSupportsCurrentAgent(node) {
+				view.allow("edit_protocol_policy")
+			}
+			if view.Online && node.DesiredGeneration == node.AppliedGeneration && nodeHasCapability(node, "agent.maintenance.signed-release", 1) {
+				view.allow("upgrade")
+			}
+			if view.ForwardsCount == 0 && lineUse[node.ID] == 0 && !cleanupPending && node.AgentVersion != "" && node.DesiredGeneration == node.AppliedGeneration {
+				view.allow("revoke")
+				if view.Online {
+					view.allow("uninstall")
+				}
+			}
+		}
+		if view.ForwardsCount != 0 {
+			view.block("node_has_forwards")
+		}
+		if lineUse[node.ID] != 0 {
+			view.block("node_has_lines")
+		}
+		if node.RevokedAt == nil && !view.Online && node.LastSeenAt != nil {
+			view.block("node_offline")
+		}
+		if node.AgentVersion == "" && node.RevokedAt == nil {
+			view.allow("install", "delete")
+		}
+		if planMutationBlocked {
+			view.disallow("configure", "edit_protocol_policy", "upgrade", "uninstall", "revoke")
+			view.block("config_syncing")
 		}
 		items = append(items, view)
 	}
@@ -191,7 +304,35 @@ func (s *Server) handleUpdateNodeProtocolBlocks(writer http.ResponseWriter, requ
 		current = *plan.Nodes[nodeIndex].ProtocolBlocks
 	}
 	if current == input.ProtocolBlocks {
-		writer.WriteHeader(http.StatusNoContent)
+		node, err := s.nodeSummary(request.Context(), nodeID)
+		if err != nil {
+			s.writeRepositoryError(writer, err)
+			return
+		}
+		appliedPolicy, err := s.appliedProtocolBlockPolicy(request.Context(), nodeID)
+		if err != nil {
+			s.writeRepositoryError(writer, err)
+			return
+		}
+		syncStatus := "syncing"
+		if node.DesiredGeneration == node.AppliedGeneration && sameProtocolBlockPolicy(plan.Nodes[nodeIndex].ProtocolBlocks, &appliedPolicy) {
+			syncStatus = "in_sync"
+		}
+		writeData(writer, http.StatusOK, map[string]any{"desired": current, "applied": appliedPolicy, "sync_status": syncStatus})
+		return
+	}
+	node, err := s.nodeSummary(request.Context(), nodeID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	if !nodeSupportsCurrentAgent(node) {
+		writeError(writer, http.StatusConflict, "agent_upgrade_required", "节点 Agent 版本过旧；请先升级 Agent 再修改协议策略")
+		return
+	}
+	appliedPolicy, err := s.appliedProtocolBlockPolicy(request.Context(), nodeID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
 		return
 	}
 	if input.ProtocolBlocks.Any() {
@@ -210,11 +351,55 @@ func (s *Server) handleUpdateNodeProtocolBlocks(writer http.ResponseWriter, requ
 	s.auditSession(request.Context(), request, session, "node.protocol_blocks.update", "node", nodeID, "success", map[string]any{
 		"protocol_blocks": input.ProtocolBlocks, "plan_revision": plan.Revision, "rollout_id": result.RolloutID,
 	})
-	writer.WriteHeader(http.StatusNoContent)
+	writeData(writer, http.StatusAccepted, map[string]any{
+		"desired": input.ProtocolBlocks, "applied": appliedPolicy, "sync_status": "syncing", "rollout": rolloutViewFor(result),
+	})
+}
+
+func (s *Server) appliedProtocolBlockPolicy(ctx context.Context, nodeID string) (spec.ProtocolBlockPolicy, error) {
+	applied, exists, err := s.repository.AppliedDesiredState(ctx, nodeID)
+	if err != nil {
+		return spec.ProtocolBlockPolicy{}, err
+	}
+	if exists && applied.ProtocolBlocks != nil {
+		return *applied.ProtocolBlocks, nil
+	}
+	return spec.ProtocolBlockPolicy{}, nil
+}
+
+func sameProtocolBlockPolicy(first, second *spec.ProtocolBlockPolicy) bool {
+	left, right := spec.ProtocolBlockPolicy{}, spec.ProtocolBlockPolicy{}
+	if first != nil {
+		left = *first
+	}
+	if second != nil {
+		right = *second
+	}
+	return left == right
 }
 
 func (s *Server) nodeOnline(node store.NodeSummary, now time.Time) bool {
-	return node.LastSeenAt != nil && now.Sub(node.LastSeenAt.UTC()) <= s.config.NodeOfflineAfter
+	if node.RevokedAt != nil || node.LastSeenAt == nil {
+		return false
+	}
+	age := now.Sub(node.LastSeenAt.UTC())
+	return age >= -5*time.Minute && age <= s.config.NodeOfflineAfter
+}
+
+func nodeSupportsCurrentAgent(node store.NodeSummary) bool {
+	if node.AgentVersion == "" || !nodeHasCapability(node, "nft.force-delete", 1) {
+		return false
+	}
+	for _, version := range node.SupportedSchemas {
+		if version == spec.CurrentSchemaVersion {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) nodeReadyForNewWork(node store.NodeSummary, now time.Time) bool {
+	return s.nodeOnline(node, now) && nodeSupportsCurrentAgent(node)
 }
 
 func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *http.Request) {
@@ -303,6 +488,15 @@ func (s *Server) handleRevokeNode(writer http.ResponseWriter, request *http.Requ
 	}
 	if usedByTunnel {
 		writeError(writer, http.StatusConflict, "node_in_use", "请先删除或修改使用此节点的线路")
+		return
+	}
+	cleanupPending, err := s.repository.NodeHasPendingForwardCleanup(request.Context(), nodeID)
+	if err != nil {
+		s.writeRepositoryError(writer, err)
+		return
+	}
+	if cleanupPending {
+		writeError(writer, http.StatusConflict, "node_cleanup_pending", "该节点仍有转发清理任务；请等待清理完成，或在操作记录中确认残留风险后放弃清理")
 		return
 	}
 	if err := s.repository.RevokeNode(request.Context(), nodeID, s.config.Now().UTC()); err != nil {

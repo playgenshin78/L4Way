@@ -1,12 +1,15 @@
-import { ArrowLeft, Cable, Info, KeyRound, ShieldAlert } from "lucide-react";
+import { Cable, Info, KeyRound, ShieldAlert } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { useSetBreadcrumbTail } from "@/components/layout/breadcrumb-context";
+import { Callout } from "@/components/shared/callout";
 import { ErrorState } from "@/components/shared/error-state";
+import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { TenantStatusBadge } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,6 +54,9 @@ export function TenantDetailPage() {
   const linesQuery = useLines();
 
   const tenant = tenantQuery.data;
+
+  // 顶栏面包屑末段换成可读名称：租户 / Acme 游戏加速
+  useSetBreadcrumbTail(tenant?.display_name);
 
   const [draft, setDraft] = useState<TenantPolicy | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -110,16 +116,7 @@ export function TenantDetailPage() {
   }
 
   return (
-    <div>
-      <div className="mb-4">
-        <Button asChild variant="ghost" size="sm" className="-ml-2">
-          <Link to="/tenants">
-            <ArrowLeft aria-hidden />
-            返回租户列表
-          </Link>
-        </Button>
-      </div>
-
+    <PageBody className="pb-24">
       <PageHeader
         title={tenant.display_name}
         description={`@${tenant.username} · 创建于 ${formatDateTime(tenant.created_at)}`}
@@ -127,7 +124,7 @@ export function TenantDetailPage() {
       />
 
       {saveError ? (
-        <p role="alert" className="mb-4 flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="flex items-center justify-between rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">
           {saveError}
           <Button variant="outline" size="sm" onClick={() => policyQuery.refetch()}>
             刷新数据
@@ -135,25 +132,34 @@ export function TenantDetailPage() {
         </p>
       ) : null}
 
-      <div className="mb-4 flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/5 p-3 text-xs leading-5 text-muted-foreground">
-        <Info className="mt-[3px] h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
-        <p className="min-w-0">禁用账号、账号到期或收紧权限时，不再符合要求的转发会自动暂停；放宽权限后需由租户手动恢复。</p>
-      </div>
+      <Callout tone="info" icon={Info}>
+        禁用账号、账号到期或收紧权限时，不再符合要求的转发会自动暂停；放宽权限后需由租户手动恢复。
+      </Callout>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-card lg:grid-cols-2">
         <div className="space-y-4">
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>账号</CardTitle>
-              <CardDescription>账号状态和有效期的修改会立即生效</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-3 text-body-sm">
+                <div>
+                  <p className="text-muted-foreground">最近登录</p>
+                  <p className="mt-1 font-medium">{tenant.last_login_at ? formatDateTime(tenant.last_login_at) : "从未登录"}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">当前会话</p>
+                  <p className="mt-1 font-medium">{tenant.active_sessions?.length ?? 0} 个有效会话</p>
+                  {tenant.active_sessions?.[0] ? <p className="technical-value mt-0.5 text-muted-foreground">{tenant.active_sessions[0].source_ip}</p> : null}
+                </div>
+              </div>
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <Label htmlFor="tenant-enabled" className="text-sm font-medium">
+                  <Label htmlFor="tenant-enabled" className="text-body-sm font-medium">
                     启用账号
                   </Label>
-                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">禁用后该租户无法登录，现有转发会自动暂停</p>
+                  <p className="mt-0.5 text-body-sm text-muted-foreground">禁用后该租户无法登录；现有转发会自动暂停，机器同步后生效</p>
                 </div>
                 <Switch
                   id="tenant-enabled"
@@ -166,7 +172,7 @@ export function TenantDetailPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="tenant-expires">账号有效期</Label>
-                <p className="text-xs leading-5 text-muted-foreground">留空表示长期有效</p>
+                <p className="text-body-sm text-muted-foreground">留空表示长期有效</p>
                 <div className="flex gap-2">
                   <Input
                     id="tenant-expires"
@@ -187,7 +193,7 @@ export function TenantDetailPage() {
                   <KeyRound aria-hidden />
                   重置登录密码
                 </Button>
-                <p className="mt-2 text-xs leading-5 text-muted-foreground">新密码会立即生效，请通过安全渠道发送给租户。</p>
+                <p className="mt-2 text-body-sm text-muted-foreground">新密码会立即生效，请通过安全渠道发送给租户。</p>
               </div>
             </CardContent>
           </Card>
@@ -195,17 +201,16 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-2"><Cable className="size-4 text-primary" aria-hidden />已分配线路</CardTitle>
-              <CardDescription>租户只能在这些允许新建的线路上创建转发。</CardDescription>
             </CardHeader>
             <CardContent>
               {linesQuery.isPending ? <Skeleton className="h-10 w-full" /> : linesQuery.isError ? (
-                <p className="text-sm text-muted-foreground">线路列表暂时无法读取。请稍后重试。</p>
+                <p className="text-body-sm text-muted-foreground">线路列表暂时无法读取。请稍后重试。</p>
               ) : assignedLines.length ? (
                 <div className="space-y-2">
                   {assignedLines.map((line) => (
-                    <div key={line.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm">
+                    <div key={line.id} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-body">
                       <span className="min-w-0 truncate font-medium">{line.name}</span>
-                      <span className={line.allow_new_forwards ? "shrink-0 text-xs text-success" : "shrink-0 text-xs text-muted-foreground"}>
+                      <span className={line.allow_new_forwards ? "shrink-0 text-body-sm text-ok-ink" : "shrink-0 text-body-sm text-muted-foreground"}>
                         {line.allow_new_forwards ? "可新建" : "暂停新建"}
                       </span>
                     </div>
@@ -214,7 +219,7 @@ export function TenantDetailPage() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-sm leading-6 text-muted-foreground">尚未分配线路。租户无法创建转发，但已有转发不会因此改变。</p>
+                  <p className="text-body-sm text-muted-foreground">尚未分配线路。租户无法创建转发，但已有转发不会因此改变。</p>
                   <Button asChild variant="outline" size="sm"><Link to="/lines">前往分配线路</Link></Button>
                 </div>
               )}
@@ -227,14 +232,13 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>可用协议</CardTitle>
-              <CardDescription>线路决定连接地址和路径；这里仅限制租户可以创建的协议。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <fieldset>
-                <legend className="mb-2 text-sm font-medium">允许的协议</legend>
+                <legend className="mb-2 text-body-sm font-medium">允许的协议</legend>
                 <div className="flex gap-4">
                   {(["tcp", "udp"] as const).map((p) => (
-                    <label key={p} className="flex cursor-pointer items-center gap-2 text-sm uppercase">
+                    <label key={p} className="flex cursor-pointer items-center gap-2 text-body uppercase">
                       <Checkbox
                         checked={draft.allowed_protocols.includes(p)}
                         onCheckedChange={(v) => patch({ allowed_protocols: toggle(draft.allowed_protocols, p, v === true) })}
@@ -251,7 +255,6 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>限额</CardTitle>
-              <CardDescription>流量和带宽限制对该账号下全部转发生效；流量始终按两个方向之和计费。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
@@ -325,11 +328,11 @@ export function TenantDetailPage() {
                   />
                 </div>
               </div>
-              <p className="text-xs leading-5 text-muted-foreground">
+              <p className="text-body-sm text-muted-foreground">
                 {draft.traffic_quota_mode === "monthly"
-                  ? "每月按 UTC 自然月重新计算；额度达到后，该账号下的转发会暂停并在下月自动恢复。"
+                  ? "流量按客户端→目标与目标→客户端两个方向之和计算，每月按 UTC 自然月重置；额度用完后该账号下的转发会暂停，下月自动恢复。"
                   : draft.traffic_quota_mode === "lifetime"
-                    ? "累计额度不会自动重置；达到后需要管理员确认后恢复转发。"
+                    ? "流量按两个方向之和累计，不会自动重置；达到后需要管理员确认才能恢复转发。"
                     : "不限流量；系统仍完整记录客户端→目标与目标→客户端两个方向。"}
               </p>
             </CardContent>
@@ -338,7 +341,6 @@ export function TenantDetailPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>目标地址限制</CardTitle>
-              <CardDescription>默认允许公网 IPv4；内网访问需要单独授权，禁止网段始终优先。</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3">
@@ -348,8 +350,8 @@ export function TenantDetailPage() {
                   aria-label="允许访问内网目标"
                 />
                 <span className="space-y-1">
-                  <span className="block text-sm font-medium">允许访问内网目标</span>
-                  <span className="block text-xs leading-5 text-muted-foreground">
+                  <span className="block text-body-sm font-medium">允许访问内网目标</span>
+                  <span className="block text-body-sm text-muted-foreground">
                     仅在该租户确实需要访问 10/8、172.16/12 或 192.168/16 服务时开启。
                   </span>
                 </span>
@@ -361,23 +363,27 @@ export function TenantDetailPage() {
                   value={deniedCidrText}
                   onChange={(e) => patch({ denied_target_cidrs: parseCidrs(e.target.value) })}
                   rows={3}
-                  className="font-mono text-xs"
+                  className="font-mono text-body-sm"
                   placeholder={"10.255.0.0/16"}
                 />
-                {badDenied.length > 0 ? <p className="text-xs text-destructive">格式不正确：{badDenied.join("、")}</p> : null}
+                {badDenied.length > 0 ? <p className="text-body-sm text-danger-ink">格式不正确：{badDenied.join("、")}</p> : null}
               </div>
-              <p className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground">
-                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden />
-                平台始终阻止回环、链路本地、多播和保留地址；禁止网段留空表示不再追加黑名单。
+              <p className="flex items-start gap-1.5 text-body-sm text-muted-foreground">
+                <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn-ink" aria-hidden />
+                平台始终阻止回环、链路本地、多播和保留地址。禁止网段优先于上面的开关；留空表示不再追加黑名单。
               </p>
             </CardContent>
           </Card>
         </div>
       </div>
 
+      {/*
+       * 吸底条浮在正文上方，所以正文末尾必须留出它的高度（约 56px + 间距），
+       * 否则不管怎么滚，最后一个字段永远有一截压在条下面。
+       */}
       <div className="sticky bottom-4 mt-6 flex justify-end">
-        <div className="flex items-center gap-2 rounded-xl border bg-card p-2 shadow-lift">
-          {dirty ? <span className="px-2 text-xs text-muted-foreground">有未保存的修改</span> : null}
+        <div className="flex items-center gap-2 rounded-xl border bg-card p-2 shadow-overlay">
+          {dirty ? <span className="px-2 text-body-sm text-muted-foreground">有未保存的修改</span> : null}
           <Button
             variant="outline"
             size="sm"
@@ -399,6 +405,6 @@ export function TenantDetailPage() {
         </div>
       </div>
       <ResetTenantPasswordDialog tenant={tenant} open={resetPasswordOpen} onOpenChange={setResetPasswordOpen} />
-    </div>
+    </PageBody>
   );
 }
