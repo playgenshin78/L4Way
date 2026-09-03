@@ -40,9 +40,19 @@ const friendlyErrorMessages: Record<string, string> = {
   unauthenticated: "登录已过期，请重新登录",
 };
 
-function friendlyApiMessage(code: string, backendMessage: string | undefined, status: number): string {
-  if (friendlyErrorMessages[code]) return friendlyErrorMessages[code];
+/*
+ * 后端说得具体，就用后端的。
+ *
+ * 这里原来是反过来的：先查这张表，查不到才看后端。于是后端辛辛苦苦算出
+ * 「这条线路未分配给当前租户」「当前账号未获准访问内网目标」「线路端口池
+ * 已耗尽」，到界面上统统变成 forbidden 对应的那句「当前账号没有执行此操作
+ * 的权限」——管理员看到这句话只会更糊涂，他本来就是权限最高的那个。
+ *
+ * 这张表的正确定位是兜底：后端只给了错误码、或者给的是英文时才用它。
+ */
+export function friendlyApiMessage(code: string, backendMessage: string | undefined, status: number): string {
   if (backendMessage && /[一-鿿]/.test(backendMessage)) return backendMessage;
+  if (friendlyErrorMessages[code]) return friendlyErrorMessages[code];
   if (code === "invalid_request" || code === "validation_error") return "提交内容有误，请检查后重试";
   if (status >= 500) return "服务暂时不可用，请稍后重试";
   return `请求失败（${status || "网络错误"}）`;

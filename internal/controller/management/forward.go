@@ -906,7 +906,13 @@ func (s *Server) forwardTenantID(request *http.Request, session iam.Session, req
 		return "", err
 	}
 	if requireActive && (tenant.Status != iam.StatusActive || tenant.ExpiresAt != nil && !s.config.Now().UTC().Before(*tenant.ExpiresAt)) {
-		return "", fmt.Errorf("%w: tenant is disabled or expired", iam.ErrForbidden)
+		// 说清是"那个租户"的状态问题，不是操作者没权限——管理员看到
+		// 一句笼统的"没有权限"只会去翻自己的角色，翻不出任何东西。
+		reason := "该租户账号已被禁用"
+		if tenant.Status == iam.StatusActive {
+			reason = "该租户账号已过期"
+		}
+		return "", fmt.Errorf("%w: %s，请先在租户页恢复后再操作", iam.ErrForbidden, reason)
 	}
 	return requested, nil
 }
