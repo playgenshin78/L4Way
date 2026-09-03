@@ -21,7 +21,7 @@ function summarise(node: L4WayNode): { tone: Tone; text: string } {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-0 items-baseline justify-between gap-3">
+    <div className="flex min-w-0 items-center justify-between gap-3">
       <span className="shrink-0 text-body-sm text-muted-foreground">{label}</span>
       <span className="min-w-0 truncate text-body-sm">{children}</span>
     </div>

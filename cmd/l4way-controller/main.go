@@ -577,6 +577,17 @@ func runServe(args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	/*
+	 * 把命令行给的接入地址播种进数据库。
+	 *
+	 * 只在数据库里还没有这一项时写入：老部署重启一次就完成迁移，而用户后来
+	 * 在面板上改过的值不会被启动参数按回去——否则每次重启都会把设置还原，
+	 * 面板上那个表单就等于白填。
+	 */
+	if err := seedSystemSettings(ctx, repository, *publicEnrollAddress, *publicControlAddress, releaseSigningPublicKey); err != nil {
+		return err
+	}
+
 	transportCredentials, err := securechannel.NewServerCredentials(controllerIdentity, func(authContext context.Context, nodeID string, publicKey []byte) error {
 		return repository.AuthorizeNodeKey(authContext, nodeID, publicKey, time.Now().UTC())
 	})
@@ -651,6 +662,7 @@ func runServe(args []string, stderr io.Writer) error {
 	go func() { errCh <- enrollmentServer.Serve(enrollmentListener) }()
 	go func() { errCh <- managementHTTP.Serve(managementListener) }()
 	go func() { errCh <- worker.Run(ctx) }()
+	go runRetentionLoop(ctx, repository, logger)
 	logger.Info("L4Way Controller started", "control_address", *controlAddress, "enroll_address", *enrollAddress,
 		"management_address", *managementAddress, "management_plan_id", *managementPlanID, "web_root", strings.TrimSpace(*webRoot),
 		"worker", workerID, "transport", "Noise_IK_25519_AESGCM_SHA256", "database", repository.Path())
@@ -683,6 +695,98 @@ func runServe(args []string, stderr io.Writer) error {
 // resolveNodeReleaseSigningPublicKey leaves one-click installation disabled
 // when no download setting was supplied. A derived key is useful only when
 // the operator has opted into one-click installation with a release URL.
+/*
+runRetentionLoop 按设置里的保留期清掉过期的审计和流量明细。
+
+每小时一次就够：保留期以天为单位，清理晚一小时没有任何影响，而更频繁地
+在 SQLite 上跑 DELETE 只会和正常读写抢锁。启动后先等一个周期再跑第一次，
+免得和迁移、播种挤在同一段时间里。
+
+清理失败只记日志不退出：留着旧数据不影响正确性，把 Controller 拖垮才是大事。
+*/
+func runRetentionLoop(ctx context.Context, repository *store.Store, logger *slog.Logger) {
+	const interval = time.Hour
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		settings, err := repository.ReadSystemSettings(ctx)
+		if err != nil {
+			logger.Warn("read retention settings", "error", err)
+			continue
+		}
+		if settings.AuditRetentionDays == 0 && settings.UsageRetentionDays == 0 {
+			continue
+		}
+		audit, usage, err := repository.PruneRetainedData(ctx, settings, time.Now().UTC())
+		if err != nil {
+			logger.Warn("prune retained data", "error", err)
+			continue
+		}
+		if audit != 0 || usage != 0 {
+			logger.Info("pruned retained data",
+				"audit_events", audit, "usage_batches", usage,
+				"audit_retention_days", settings.AuditRetentionDays,
+				"usage_retention_days", settings.UsageRetentionDays)
+		}
+	}
+}
+
+/*
+seedSystemSettings 把启动参数里的接入地址拆成 IP + 两个端口写进设置表。
+
+拆开存而不是继续存两条 host:port：设置页要能分别改 IP 和端口，
+而且拆开之后"只允许 IPv4"这条约束是结构性的，不用再靠字符串校验去守。
+*/
+func seedSystemSettings(ctx context.Context, repository *store.Store, enrollAddress, controlAddress, releaseKey string) error {
+	settings := store.SystemSettings{
+		NodeReleaseKey: strings.TrimSpace(releaseKey),
+		// 默认保留期：审计留一年（出事之后要往回翻），流量明细留 90 天
+		// （对得上最长的那个统计周期，再久就没人看了）。
+		AuditRetentionDays: 365,
+		UsageRetentionDays: 90,
+	}
+	enrollIP, enrollPort := splitContactAddress(enrollAddress)
+	controlIP, controlPort := splitContactAddress(controlAddress)
+	ip := enrollIP
+	if ip == "" {
+		ip = controlIP
+	}
+	// 两条地址的 IP 不一致时不播种：这种组合在新模型里表达不出来，
+	// 与其挑一个猜错，不如让用户在面板上明确填一次。
+	if enrollIP != "" && controlIP != "" && enrollIP != controlIP {
+		ip = ""
+	}
+	if ip != "" {
+		if normalized, err := store.ValidateNodePublicIP(ip); err == nil {
+			settings.NodePublicIP = normalized
+			settings.NodeEnrollPort = enrollPort
+			settings.NodeControlPort = controlPort
+		}
+	}
+	return repository.SeedSystemSettings(ctx, settings)
+}
+
+func splitContactAddress(value string) (string, uint16) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", 0
+	}
+	host, port, err := net.SplitHostPort(value)
+	if err != nil {
+		return "", 0
+	}
+	parsed, err := strconv.ParseUint(port, 10, 16)
+	if err != nil {
+		return "", 0
+	}
+	return host, uint16(parsed)
+}
+
 func resolveNodeReleaseSigningPublicKey(identity securechannel.KeyPair, installerURL, releaseURL, configuredKey string) (string, error) {
 	configuredKey = strings.TrimSpace(configuredKey)
 	if strings.TrimSpace(installerURL) == "" && strings.TrimSpace(releaseURL) == "" && configuredKey == "" {

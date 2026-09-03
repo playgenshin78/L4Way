@@ -422,8 +422,18 @@ func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *h
 		writeError(writer, http.StatusBadRequest, "invalid_request", "ttl_seconds must be between 60 and 86400")
 		return
 	}
-	if !validBootstrapAddress(s.config.PublicEnrollmentAddress) || !validBootstrapAddress(s.config.PublicControlAddress) {
-		writeError(writer, http.StatusConflict, "node_install_not_configured", "public enrollment and control addresses must be configured on the Controller")
+	/*
+	 * 地址取自数据库而不是启动参数：面板上刚改完的地址必须立刻反映到
+	 * 下一条安装命令里，否则用户会拿到一条指向旧地址的命令，
+	 * 而那台新节点要等到连不上才暴露问题。
+	 */
+	settings, err := s.currentSettings(request.Context())
+	if err != nil {
+		s.internalError(writer, "read system settings", err)
+		return
+	}
+	if !settings.Configured() {
+		writeError(writer, http.StatusConflict, "node_install_not_configured", "请先在系统设置里填写节点接入 IP 和端口")
 		return
 	}
 	controllerPublicKey, err := securechannel.ParsePublicKey(s.config.ControllerPublicKey)
@@ -448,7 +458,7 @@ func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *h
 	}{
 		Version: 1, NodeID: input.NodeID, Token: token, ExpiresAt: expiresAt,
 		ControllerPublicKey: s.config.ControllerPublicKey, ControllerKeyFingerprint: securechannel.Fingerprint(controllerPublicKey),
-		EnrollmentAddress: s.config.PublicEnrollmentAddress, ControlAddress: s.config.PublicControlAddress,
+		EnrollmentAddress: settings.EnrollAddress(), ControlAddress: settings.ControlAddress(),
 	}
 	encoded, err := json.Marshal(bundle)
 	if err != nil {
@@ -458,10 +468,14 @@ func (s *Server) handleNodeInstallCommand(writer http.ResponseWriter, request *h
 	bundleBase64 := base64.RawURLEncoding.EncodeToString(encoded)
 	command := "sudo ./l4way-agent install --bundle-base64 '" + bundleBase64 + "' --enable-fabric"
 	prerequisite := "先把与节点架构匹配的 l4way-agent 程序复制到 Linux 主机，再执行命令"
-	if validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && s.config.NodeReleaseSigningPublicKey != "" {
+	signingKey := s.config.NodeReleaseSigningPublicKey
+	if settings.NodeReleaseKey != "" {
+		signingKey = settings.NodeReleaseKey
+	}
+	if validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && signingKey != "" {
 		command = "set -o pipefail; curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 '" +
 			s.config.NodeInstallerURL + "' | sudo bash -s -- agent --release-url '" +
-			s.config.NodeReleaseURL + "' --bundle-base64 '" + bundleBase64 + "' --release-signing-public-key '" + s.config.NodeReleaseSigningPublicKey + "' --enable-fabric"
+			s.config.NodeReleaseURL + "' --bundle-base64 '" + bundleBase64 + "' --release-signing-public-key '" + signingKey + "' --enable-fabric"
 		prerequisite = "在 Linux 节点终端执行；命令会下载并校验发行包，并固定后续网页升级的签名公钥"
 	}
 	session := sessionFromContext(request.Context())

@@ -211,16 +211,33 @@ func (f ForwardSpec) EffectiveLifecycle(now time.Time) Lifecycle {
 	return f.Lifecycle
 }
 
+// ControllerContact 是 Agent 应该用来连 Controller 的地址。
+//
+// 它跟着期望状态下发，而不是另开一条命令通道：期望状态本来就有 generation 和
+// ack，"哪台机器已经收到新地址"因此不需要另做一套记账；离线的机器重新连上时
+// 也会自然拿到最新一份，不用补发。
+type ControllerContact struct {
+	IP          string `json:"ip"`
+	EnrollPort  uint16 `json:"enroll_port"`
+	ControlPort uint16 `json:"control_port"`
+}
+
+func (c ControllerContact) Empty() bool {
+	return c.IP == "" || c.EnrollPort == 0 || c.ControlPort == 0
+}
+
 type DesiredState struct {
-	SchemaVersion    uint32               `json:"schema_version"`
-	NodeID           string               `json:"node_id"`
-	Generation       uint64               `json:"generation"`
-	ManagementDomain string               `json:"management_domain,omitempty"`
-	ServiceCIDRs     []netip.Prefix       `json:"service_cidrs,omitempty"`
-	FabricLinks      []FabricLinkSpec     `json:"fabric_links,omitempty"`
-	HealthChecks     []HealthCheckSpec    `json:"health_checks,omitempty"`
-	UserPolicies     []UserPolicySpec     `json:"user_policies,omitempty"`
-	ProtocolBlocks   *ProtocolBlockPolicy `json:"protocol_blocks,omitempty"`
-	CleanupTasks     []ForwardCleanupSpec `json:"cleanup_tasks,omitempty"`
-	Forwards         []ForwardSpec        `json:"forwards"`
+	SchemaVersion    uint32 `json:"schema_version"`
+	NodeID           string `json:"node_id"`
+	Generation       uint64 `json:"generation"`
+	ManagementDomain string `json:"management_domain,omitempty"`
+	// 省略时表示"这一版没有交代地址"，Agent 应当继续用它现在用的那个。
+	ControllerContact *ControllerContact   `json:"controller_contact,omitempty"`
+	ServiceCIDRs      []netip.Prefix       `json:"service_cidrs,omitempty"`
+	FabricLinks       []FabricLinkSpec     `json:"fabric_links,omitempty"`
+	HealthChecks      []HealthCheckSpec    `json:"health_checks,omitempty"`
+	UserPolicies      []UserPolicySpec     `json:"user_policies,omitempty"`
+	ProtocolBlocks    *ProtocolBlockPolicy `json:"protocol_blocks,omitempty"`
+	CleanupTasks      []ForwardCleanupSpec `json:"cleanup_tasks,omitempty"`
+	Forwards          []ForwardSpec        `json:"forwards"`
 }

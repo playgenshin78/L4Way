@@ -383,9 +383,11 @@ function fwd(
   partial: ForwardSeed,
 ): Forward {
   fwdSeq += 1;
-  const tenant = tenants.find((t) => t.id === partial.tenant_id)!;
+  // "owner" 是管理员自用的哨兵值：它不是一个真租户，也不受线路的租户授权约束
+  const isOwner = partial.tenant_id === "owner";
+  const tenant = isOwner ? null : tenants.find((t) => t.id === partial.tenant_id)!;
   const line = lines.find((item) =>
-    item.tenant_ids?.includes(partial.tenant_id!) &&
+    (isOwner || item.tenant_ids?.includes(partial.tenant_id!)) &&
     item.access_host === partial.listen.address &&
     partial.listen.port >= (item.port_start ?? 0) &&
     partial.listen.port <= (item.port_end ?? 0),
@@ -429,7 +431,7 @@ function fwd(
     listen: { address: line.bind_address ?? line.listen_address ?? "", port: requestedEndpoint.port },
     bind_endpoint: { address: line.bind_address ?? line.listen_address ?? "", port: requestedEndpoint.port },
     access_endpoint: { address: line.access_host, port: requestedEndpoint.port },
-    tenant_name: tenant.display_name,
+    tenant_name: tenant ? tenant.display_name : "管理员自用",
     line_id: line.id,
     line_name: line.name,
     ingress_node_name: ingress.id,
@@ -454,6 +456,9 @@ export const forwards: Forward[] = [
   fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40010 }, target: { address: "10.20.1.5", port: 8443 } }),
   fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "198.51.100.10", port: 40011 }, target: { address: "10.20.1.6", port: 8443 }, status: "paused", enabled: false }),
   fwd({ tenant_id: "t-orbital", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 40099 }, target: { address: "10.20.9.1", port: 9000 } }),
+  /* 管理员自用：转发页的二级分栏「管理员」读的就是这一类 */
+  fwd({ tenant_id: "owner", protocols: ["tcp"], listen: { address: "203.0.113.10", port: 20050 }, target: { address: "10.0.0.53", port: 5432 } }),
+  fwd({ tenant_id: "owner", protocols: ["tcp", "udp"], listen: { address: "203.0.113.11", port: 20250 }, target: { address: "10.0.0.54", port: 3000 } }),
 ];
 
 /* ---------------------------- 后台操作记录 ---------------------------- */

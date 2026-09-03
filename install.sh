@@ -42,6 +42,11 @@ RELEASE_SIGNING_PUBLIC_KEY="${L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY:-${L4WAY_REL
 
 PUBLIC_HOST=""
 PUBLIC_HOST_SET=0
+# 接入端口和控制端口都可自定义。8443/9443 只是默认值，不是协议要求：
+# 装在已经占用这两个端口的机器上时，改一下就行。
+PUBLIC_ENROLL_PORT="8443"
+PUBLIC_CONTROL_PORT="9443"
+PUBLIC_PORTS_SET=0
 MANAGEMENT_ACCESS="ssh"
 MANAGEMENT_ACCESS_SET=0
 MANAGEMENT_URL=""
@@ -105,7 +110,9 @@ L4Way 一键安装器
   --yes                   对恢复、清除等高风险操作跳过交互确认
 
 Controller 选项：
-  --public-host HOST      Agent 可访问的 Controller 域名或 IPv4；暂不接入节点时可留空
+  --public-host IP        Agent 可访问的 Controller IPv4；可留空，装完在面板里填
+  --enroll-port PORT      节点接入端口，默认 8443
+  --control-port PORT     节点控制端口，默认 9443
   --management-access M   面板访问方式：ssh（默认）或 https
   --management-url URL    https 方式下用户访问面板的 HTTPS 地址
   --owner-username NAME   管理员账号，默认 owner
@@ -232,28 +239,33 @@ select_mode() {
     REMAINING_ARGS=("$@")
     return
   fi
+  # 没有可交互终端才退回用法说明。管道执行（curl | sudo bash）时 stdin 是脚本
+  # 本身，但 /dev/tty 仍然是那个终端——菜单在这种最常见的用法下必须能出来。
   [[ -r /dev/tty ]] || {
     usage
     exit 2
   }
   cat >/dev/tty <<'EOF'
-请选择操作：
-  1) 安装或安全升级 Controller
-  2) 导出 Controller 备份
-  3) 恢复 Controller 备份
-  4) 安装 Agent
-  5) 检查运行环境
+
+L4Way 一键安装
+
+  1) 安装或安全升级 Controller（面板）
+  2) 安装 Agent（转发节点）
+  3) 检查运行环境
+  4) 导出 Controller 备份
+  5) 恢复 Controller 备份
   6) 卸载
+
 EOF
   local choice
   printf '输入序号：' >/dev/tty
   IFS= read -r choice </dev/tty
   case "${choice}" in
     1) MODE="controller" ;;
-    2) MODE="controller-backup" ;;
-    3) MODE="controller-restore" ;;
-    4) MODE="agent" ;;
-    5) MODE="doctor" ;;
+    2) MODE="agent" ;;
+    3) MODE="doctor" ;;
+    4) MODE="controller-backup" ;;
+    5) MODE="controller-restore" ;;
     6) MODE="uninstall" ;;
     *) die "无效选项" ;;
   esac
@@ -282,6 +294,8 @@ parse_args() {
       --public-interface) need_value "$@"; PUBLIC_INTERFACE="$2"; shift 2 ;;
       --allow-tc-root-replace) ALLOW_TC_ROOT_REPLACE=1; shift ;;
       --public-host) need_value "$@"; PUBLIC_HOST="$2"; PUBLIC_HOST_SET=1; shift 2 ;;
+      --enroll-port) need_value "$@"; PUBLIC_ENROLL_PORT="$2"; PUBLIC_PORTS_SET=1; shift 2 ;;
+      --control-port) need_value "$@"; PUBLIC_CONTROL_PORT="$2"; PUBLIC_PORTS_SET=1; shift 2 ;;
       --management-access) need_value "$@"; MANAGEMENT_ACCESS="$2"; MANAGEMENT_ACCESS_SET=1; shift 2 ;;
       --management-url) need_value "$@"; MANAGEMENT_URL="$2"; MANAGEMENT_URL_SET=1; shift 2 ;;
       --owner-username) need_value "$@"; OWNER_USERNAME="$2"; OWNER_USERNAME_SET=1; shift 2 ;;
@@ -339,6 +353,10 @@ validate_ipv4() {
   [[ "${value}" != "0.0.0.0" && "${value}" != "255.255.255.255" ]]
 }
 
+validate_port() {
+  [[ "$1" =~ ^[0-9]{1,5}$ ]] && ((10#$1 >= 1 && 10#$1 <= 65535))
+}
+
 release_version_at_least() {
   local current="${1#v}"
   local required="${2#v}"
@@ -373,7 +391,7 @@ install_packages() {
   local role="$1"
   [[ ${SKIP_PACKAGES} -eq 0 ]] || return 0
   if command -v apt-get >/dev/null 2>&1; then
-    local -a packages=(ca-certificates curl tar iproute2 openssl)
+    local -a packages=(ca-certificates curl tar iproute2 openssl util-linux coreutils)
     if [[ "${role}" == "agent" ]]; then
       packages+=(nftables conntrack wireguard-tools)
     fi
@@ -382,14 +400,14 @@ install_packages() {
     apt-get update
     apt-get install -y --no-install-recommends "${packages[@]}"
   elif command -v dnf >/dev/null 2>&1; then
-    local -a packages=(ca-certificates curl tar iproute openssl)
+    local -a packages=(ca-certificates curl tar iproute openssl util-linux coreutils)
     if [[ "${role}" == "agent" ]]; then
       packages+=(nftables conntrack-tools wireguard-tools)
     fi
     log "安装系统依赖"
     dnf install -y "${packages[@]}"
   elif command -v yum >/dev/null 2>&1; then
-    local -a packages=(ca-certificates curl tar iproute openssl)
+    local -a packages=(ca-certificates curl tar iproute openssl util-linux coreutils)
     if [[ "${role}" == "agent" ]]; then
       packages+=(nftables conntrack-tools wireguard-tools)
     fi
@@ -418,8 +436,8 @@ check_controller_ports() {
     service_pid="$(systemctl show --property MainPID --value l4way-controller.service 2>/dev/null || true)"
   fi
   local -a addresses=(
-    "$(controller_env_value L4WAY_ENROLL_ADDRESS ':8443')"
-    "$(controller_env_value L4WAY_CONTROL_ADDRESS ':9443')"
+    "$(controller_env_value L4WAY_ENROLL_ADDRESS ":${PUBLIC_ENROLL_PORT}")"
+    "$(controller_env_value L4WAY_CONTROL_ADDRESS ":${PUBLIC_CONTROL_PORT}")"
     "127.0.0.1:8080"
   )
   for address in "${addresses[@]}"; do
@@ -432,7 +450,7 @@ check_controller_ports() {
     fi
     die "Controller 端口 ${port} 已被其他进程占用；请先释放端口后重试"
   done
-  log "Controller 端口预检通过（8443/9443/8080 或现有自定义端口）"
+  log "Controller 端口预检通过（${PUBLIC_ENROLL_PORT}/${PUBLIC_CONTROL_PORT}/8080 或现有自定义端口）"
 }
 
 require_release_tools() {
@@ -682,11 +700,21 @@ install_controller_release_files() {
 
 configure_controller_inputs() {
   if [[ -z "${PUBLIC_HOST}" && ${NON_INTERACTIVE} -eq 0 ]]; then
-    PUBLIC_HOST="$(read_tty "Agent 可访问的 Controller 域名或 IPv4（暂不接入节点可留空）")"
+    PUBLIC_HOST="$(read_tty "Agent 可访问的 Controller IPv4（可留空，装完在面板里填）")"
   fi
   if [[ -n "${PUBLIC_HOST}" ]]; then
-    validate_hostname "${PUBLIC_HOST}" || die "--public-host 格式错误（当前版本接受域名或 IPv4）"
+    # 只收 IPv4 字面量。Agent 通道是 Noise/AES 的裸 TCP，不是 HTTP：
+    # 域名只是多一个能在最坏时刻失效的依赖，而经过 CDN 或反代之后这条连接
+    # 根本建不起来，那时候的报错还会指向完全无关的地方。
+    validate_ipv4 "${PUBLIC_HOST}" || die "--public-host 只接受 IPv4 地址，不支持域名或 URL"
+    if [[ ${PUBLIC_PORTS_SET} -eq 0 && ${NON_INTERACTIVE} -eq 0 ]]; then
+      PUBLIC_ENROLL_PORT="$(read_tty "节点接入端口" "${PUBLIC_ENROLL_PORT}")"
+      PUBLIC_CONTROL_PORT="$(read_tty "节点控制端口" "${PUBLIC_CONTROL_PORT}")"
+    fi
   fi
+  validate_port "${PUBLIC_ENROLL_PORT}" || die "--enroll-port 必须是 1–65535 的端口号"
+  validate_port "${PUBLIC_CONTROL_PORT}" || die "--control-port 必须是 1–65535 的端口号"
+  [[ "${PUBLIC_ENROLL_PORT}" != "${PUBLIC_CONTROL_PORT}" ]] || die "接入端口和控制端口不能相同"
 
   validate_identifier "${PLAN_ID}" || die "--plan-id 格式错误"
   validate_identifier "${OWNER_USERNAME}" || die "--owner-username 格式错误"
@@ -720,39 +748,37 @@ configure_controller_inputs() {
     *) die "--management-access 只能是 ssh 或 https" ;;
   esac
 
-  if [[ -n "${PUBLIC_HOST}" ]]; then
-    if [[ -z "${NODE_RELEASE_URL}" ]]; then
-      NODE_RELEASE_URL="${RELEASE_URL}"
-    fi
-    if [[ -z "${NODE_INSTALLER_URL}" && -n "${NODE_RELEASE_URL}" ]]; then
-      NODE_INSTALLER_URL="${NODE_RELEASE_URL%/*}/install.sh"
-    fi
-    validate_https_url "${NODE_INSTALLER_URL}" ||
-      die "接入 Agent 前请提供可公开下载的 --node-installer-url HTTPS 地址"
-    validate_https_url "${NODE_RELEASE_URL}" ||
-      die "接入 Agent 前请提供可公开下载的 --node-release-url HTTPS 地址"
-    [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]] ||
-      die "接入 Agent 前请提供 --release-signing-public-key（发行包签名公钥）"
-    [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
-      die "--release-signing-public-key 格式错误"
-  elif [[ -n "${NODE_INSTALLER_URL}" || -n "${NODE_RELEASE_URL}" ]]; then
-    die "设置节点下载地址时还需要 --public-host"
+  # 下载地址和接入地址是两件事：前者只是"去哪里取程序"，任何时候都能定下来。
+  # 原来把它绑在 PUBLIC_HOST 上，于是"先装 Controller、之后再在面板里填接入地址"
+  # 这条路走完之后，面板给出的是"请先自己把程序拷到机器上并 chmod"的命令。
+  if [[ -z "${NODE_RELEASE_URL}" ]]; then
+    NODE_RELEASE_URL="${RELEASE_URL}"
   fi
+  if [[ -z "${NODE_INSTALLER_URL}" && -n "${NODE_RELEASE_URL}" ]]; then
+    NODE_INSTALLER_URL="${NODE_RELEASE_URL%/*}/install.sh"
+  fi
+  validate_https_url "${NODE_INSTALLER_URL}" ||
+    die "节点下载地址必须是 HTTPS：--node-installer-url"
+  validate_https_url "${NODE_RELEASE_URL}" ||
+    die "节点下载地址必须是 HTTPS：--node-release-url"
+  [[ -n "${RELEASE_SIGNING_PUBLIC_KEY}" ]] ||
+    die "缺少发行包签名公钥 --release-signing-public-key"
+  [[ "${RELEASE_SIGNING_PUBLIC_KEY}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
+    die "--release-signing-public-key 格式错误"
 }
 
 write_controller_env() {
   local destination="/etc/l4way-controller/l4way-controller.env"
-  local node_release_signing_public_key=""
-  if [[ -n "${PUBLIC_HOST}" ]]; then
-    node_release_signing_public_key="${RELEASE_SIGNING_PUBLIC_KEY}"
-  fi
+  # 验签公钥必须一直写进去：它和接入地址无关，而缺了它 Controller 会拒绝
+  # 生成一键安装命令——那正是"装完之后才在面板里填地址"这条路会踩的坑。
+  local node_release_signing_public_key="${RELEASE_SIGNING_PUBLIC_KEY}"
   mkdir -p /etc/l4way-controller
   if [[ ! -f "${destination}" ]]; then
     cat >"${TEMP_DIR}/l4way-controller.env" <<EOF
-L4WAY_ENROLL_ADDRESS=:8443
-L4WAY_CONTROL_ADDRESS=:9443
-L4WAY_PUBLIC_ENROLL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:8443}
-L4WAY_PUBLIC_CONTROL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:9443}
+L4WAY_ENROLL_ADDRESS=:${PUBLIC_ENROLL_PORT}
+L4WAY_CONTROL_ADDRESS=:${PUBLIC_CONTROL_PORT}
+L4WAY_PUBLIC_ENROLL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:${PUBLIC_ENROLL_PORT}}
+L4WAY_PUBLIC_CONTROL_ADDRESS=${PUBLIC_HOST:+${PUBLIC_HOST}:${PUBLIC_CONTROL_PORT}}
 L4WAY_NODE_INSTALLER_URL=${NODE_INSTALLER_URL}
 L4WAY_NODE_RELEASE_URL=${NODE_RELEASE_URL}
 L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY=${node_release_signing_public_key}
@@ -767,8 +793,8 @@ L4WAY_HEARTBEAT_TIMEOUT=95s
 EOF
     install -m 0600 "${TEMP_DIR}/l4way-controller.env" "${destination}"
   else
-    set_env_value "${destination}" L4WAY_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:8443}"
-    set_env_value "${destination}" L4WAY_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:9443}"
+    set_env_value "${destination}" L4WAY_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:${PUBLIC_ENROLL_PORT}}"
+    set_env_value "${destination}" L4WAY_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST:+${PUBLIC_HOST}:${PUBLIC_CONTROL_PORT}}"
     set_env_value "${destination}" L4WAY_NODE_INSTALLER_URL "${NODE_INSTALLER_URL}"
     set_env_value "${destination}" L4WAY_NODE_RELEASE_URL "${NODE_RELEASE_URL}"
     set_env_value "${destination}" L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY "${node_release_signing_public_key}"
@@ -826,20 +852,17 @@ apply_upgrade_env_overrides() {
   existing_public_enroll="$(controller_env_value L4WAY_PUBLIC_ENROLL_ADDRESS '')"
   existing_public_control="$(controller_env_value L4WAY_PUBLIC_CONTROL_ADDRESS '')"
   if [[ ${PUBLIC_HOST_SET} -eq 1 ]]; then
-    validate_hostname "${PUBLIC_HOST}" || die "--public-host 格式错误（当前版本接受域名或 IPv4）"
-    set_env_value "${destination}" L4WAY_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST}:8443"
-    set_env_value "${destination}" L4WAY_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST}:9443"
-    existing_public_enroll="${PUBLIC_HOST}:8443"
-    existing_public_control="${PUBLIC_HOST}:9443"
+    validate_ipv4 "${PUBLIC_HOST}" || die "--public-host 只接受 IPv4 地址，不支持域名或 URL"
+    set_env_value "${destination}" L4WAY_PUBLIC_ENROLL_ADDRESS "${PUBLIC_HOST}:${PUBLIC_ENROLL_PORT}"
+    set_env_value "${destination}" L4WAY_PUBLIC_CONTROL_ADDRESS "${PUBLIC_HOST}:${PUBLIC_CONTROL_PORT}"
+    existing_public_enroll="${PUBLIC_HOST}:${PUBLIC_ENROLL_PORT}"
+    existing_public_control="${PUBLIC_HOST}:${PUBLIC_CONTROL_PORT}"
   fi
 
-  if [[ ${NODE_INSTALLER_URL_SET} -eq 1 || ${NODE_RELEASE_URL_SET} -eq 1 ]]; then
-    [[ -n "${existing_public_enroll}" && -n "${existing_public_control}" ]] ||
-      die "设置节点下载地址前必须先使用 --public-host 配置 Agent 可访问的 Controller 地址"
-  fi
-  if [[ ${PUBLIC_HOST_SET} -eq 1 || ${NODE_INSTALLER_URL_SET} -eq 1 || ${NODE_RELEASE_URL_SET} -eq 1 ]]; then
-    configure_node_distribution=1
-  fi
+  # 节点分发（下载地址 + 验签公钥）和接入地址解耦：升级时无条件补齐。
+  # 老部署如果是 Controller-only 装的，这一步会把它缺的那几项补上，
+  # 用户在面板里填完接入地址之后立刻就能拿到一键安装命令。
+  configure_node_distribution=1
 
   existing_release_url="$(controller_env_value L4WAY_NODE_RELEASE_URL '')"
   selected_release_url="${existing_release_url}"
@@ -874,9 +897,10 @@ apply_upgrade_env_overrides() {
   elif [[ ${configure_node_distribution} -eq 1 && -z "${selected_signing_key}" ]]; then
     selected_signing_key="${RELEASE_SIGNING_PUBLIC_KEY}"
   fi
-  if [[ -n "${existing_public_enroll}" && -n "${existing_public_control}" &&
-    ( ${RELEASE_SIGNING_PUBLIC_KEY_SET} -eq 1 ||
-      ( ${configure_node_distribution} -eq 1 && -z "${existing_signing_key}" ) ) ]]; then
+  # 和下载地址同理：验签公钥跟"接入地址配没配"没有关系。
+  # 原来绑在一起，于是 Controller-only 装出来的部署即便之后在面板里填了地址，
+  # 也仍然缺公钥——面板照样给不出一键安装命令。
+  if [[ ${RELEASE_SIGNING_PUBLIC_KEY_SET} -eq 1 || -z "${existing_signing_key}" ]]; then
     [[ "${selected_signing_key}" =~ ^[A-Za-z0-9+/]{43}={0,1}$ ]] ||
       die "--release-signing-public-key 格式错误"
     set_env_value "${destination}" L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY "${selected_signing_key}"
@@ -1123,9 +1147,11 @@ install_controller() {
     printf '面板地址：%s\n' "${MANAGEMENT_URL}"
   fi
   if [[ -n "${PUBLIC_HOST}" ]]; then
-    printf 'Agent 接入地址已配置。需要在云防火墙放行：TCP 8443、9443；使用跨节点连接时再放行 WireGuard UDP 端口。\n'
+    printf 'Agent 接入地址已配置。需要在云防火墙放行：TCP %s、%s；使用跨节点连接时再放行 WireGuard UDP 端口。
+' "${PUBLIC_ENROLL_PORT}" "${PUBLIC_CONTROL_PORT}"
   else
-    printf '当前是 Controller-only 安装。需要接入 Agent 时，重新执行 Controller 安装并提供 --public-host；现有数据库和账号会保留。\n'
+    printf '当前是 Controller-only 安装。需要接入 Agent 时，在面板的「系统设置 → 节点接入」里填 IP 和端口即可，不必重跑安装器。
+'
   fi
   if [[ -n "${INITIAL_NODE_ID}" ]]; then
     printf '已预置第一台节点：%s\n' "${INITIAL_NODE_ID}"

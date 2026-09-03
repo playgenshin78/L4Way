@@ -78,6 +78,9 @@ type Repository interface {
 	RevokeNode(context.Context, string, time.Time) error
 	ReadUsageSummary(context.Context, string, time.Time, time.Time) (store.UsageSummary, error)
 	ReadTenantQuotaUsage(context.Context, string, iam.TrafficQuotaMode, time.Time) (store.UsageQuota, error)
+	ReadSystemSettings(context.Context) (store.SystemSettings, error)
+	WriteSystemSettings(context.Context, store.SystemSettings) error
+	ListNodeContactAddresses(context.Context) (map[string]store.NodeContactAddress, error)
 }
 
 type NodeCommander interface {
@@ -259,6 +262,8 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/v1/nodes/{nodeID}/uninstall", s.authenticated(http.HandlerFunc(s.handleUninstallNode), true, true))
 	mux.Handle("GET /api/v1/usage", s.authenticated(http.HandlerFunc(s.handleUsage), false, false))
 	mux.Handle("GET /api/v1/system/status", s.authenticated(http.HandlerFunc(s.handleSystemStatus), true, false))
+	mux.Handle("GET /api/v1/system/settings", s.authenticated(http.HandlerFunc(s.handleGetSettings), true, false))
+	mux.Handle("PUT /api/v1/system/settings", s.authenticated(http.HandlerFunc(s.handleUpdateSettings), true, true))
 	mux.Handle("POST /api/v1/system/backup", s.authenticated(http.HandlerFunc(s.handleSystemBackup), true, true))
 	mux.Handle("POST /api/v1/system/backup/download", s.authenticated(http.HandlerFunc(s.handleSystemBackupDownload), true, true))
 	return securityHeaders(mux)

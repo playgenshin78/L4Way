@@ -154,22 +154,6 @@ export function TenantDetailPage() {
                   {tenant.active_sessions?.[0] ? <p className="technical-value mt-0.5 text-muted-foreground">{tenant.active_sessions[0].source_ip}</p> : null}
                 </div>
               </div>
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <Label htmlFor="tenant-enabled" className="text-body-sm font-medium">
-                    启用账号
-                  </Label>
-                  <p className="mt-0.5 text-body-sm text-muted-foreground">禁用后该租户无法登录；现有转发会自动暂停，机器同步后生效</p>
-                </div>
-                <Switch
-                  id="tenant-enabled"
-                  checked={tenant.status === "active"}
-                  disabled={updateTenant.isPending}
-                  onCheckedChange={(v) =>
-                    updateTenant.mutate({ status: v ? "active" : "disabled", resource_version: tenant.resource_version })
-                  }
-                />
-              </div>
               <div className="space-y-1.5">
                 <Label htmlFor="tenant-expires">账号有效期</Label>
                 <p className="text-body-sm text-muted-foreground">留空表示长期有效</p>
@@ -188,12 +172,51 @@ export function TenantDetailPage() {
                   />
                 </div>
               </div>
-              <div className="border-t pt-4">
-                <Button type="button" variant="outline" size="sm" onClick={() => setResetPasswordOpen(true)}>
-                  <KeyRound aria-hidden />
-                  重置登录密码
-                </Button>
-                <p className="mt-2 text-body-sm text-muted-foreground">新密码会立即生效，请通过安全渠道发送给租户。</p>
+            </CardContent>
+          </Card>
+
+          {/*
+           * 会影响线上业务的动作单独成区，和节点详情的「危险操作」同一种形态。
+           * 它们原来混在账号卡里：禁用账号是一个和"账号有效期"长得一模一样的
+           * 普通开关，可它一拨下去，这个租户的全部转发都会被暂停。
+           */}
+          <Card className="overflow-hidden border-danger-line">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-danger-ink">危险操作</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="flex flex-col gap-3 px-card py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-body font-medium">{tenant.status === "active" ? "禁用账号" : "启用账号"}</p>
+                  <p className="mt-0.5 text-body-sm text-muted-foreground">
+                    禁用后该租户无法登录；现有转发会自动暂停，机器同步后生效。
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <Switch
+                    id="tenant-enabled"
+                    aria-label={tenant.status === "active" ? "禁用账号" : "启用账号"}
+                    checked={tenant.status === "active"}
+                    disabled={updateTenant.isPending}
+                    onCheckedChange={(v) =>
+                      updateTenant.mutate({ status: v ? "active" : "disabled", resource_version: tenant.resource_version })
+                    }
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col gap-3 border-t border-danger-line/50 px-card py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-body font-medium">重置登录密码</p>
+                  <p className="mt-0.5 text-body-sm text-muted-foreground">
+                    新密码立即生效，该租户的现有会话会被退出。请通过安全渠道发送给他。
+                  </p>
+                </div>
+                <div className="shrink-0">
+                  <Button type="button" variant="outline" size="sm" onClick={() => setResetPasswordOpen(true)}>
+                    <KeyRound aria-hidden />
+                    重置密码
+                  </Button>
+                </div>
               </div>
             </CardContent>
           </Card>

@@ -56,6 +56,20 @@ func (s DesiredState) Validate() error {
 			issues = append(issues, "management_domain is invalid")
 		}
 	}
+	if s.ControllerContact != nil {
+		// 地址只认 IPv4 字面量，两个端口都要给。发一份半截的地址出去，
+		// Agent 会拿它去连一个不存在的端点，然后回落——问题被推迟到最难查的时候。
+		address, err := netip.ParseAddr(s.ControllerContact.IP)
+		if err != nil || !address.Unmap().Is4() || address.IsUnspecified() || address.IsMulticast() {
+			issues = append(issues, "controller_contact.ip must be an IPv4 literal")
+		}
+		if s.ControllerContact.EnrollPort == 0 || s.ControllerContact.ControlPort == 0 {
+			issues = append(issues, "controller_contact ports must be non-zero")
+		}
+		if s.ControllerContact.EnrollPort == s.ControllerContact.ControlPort {
+			issues = append(issues, "controller_contact ports must differ")
+		}
+	}
 	if len(s.Forwards) > MaxForwardsPerSnapshot {
 		issues = append(issues, fmt.Sprintf("forwards exceeds limit %d", MaxForwardsPerSnapshot))
 	}

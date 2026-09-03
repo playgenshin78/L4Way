@@ -41,7 +41,6 @@ command -v tar >/dev/null
 
 node -e 'const major=Number(process.versions.node.split(".")[0]); if (major < 20) { throw new Error("Node.js 20 or newer is required") }'
 
-mkdir -p "${stage}/bin" "${stage}/web" "${stage}/deploy" "${stage}/examples"
 
 cd "${root}"
 bash -n install.sh
@@ -69,10 +68,13 @@ cp -a dist/. "${stage}/web/"
 
 cd "${root}"
 cp -a deploy/. "${stage}/deploy/"
-cp -a examples/. "${stage}/examples/"
 install -m 0755 install.sh "${stage}/install.sh"
 install -m 0755 install.sh "${output_root}/install.sh"
-cp PROJECT.md "${stage}/PROJECT.md"
+# 发行包里带 README、更新记录和许可，不带内部决策记录：后者是维护者自己的流水账。
+# LICENSE 必须随发行包分发——Apache 2.0 第 4 条要求的就是这个。
+cp README.md "${stage}/README.md"
+cp CHANGELOG.md "${stage}/CHANGELOG.md"
+cp LICENSE "${stage}/LICENSE"
 printf '%s\n' "${version}" >"${stage}/VERSION"
 (
   cd "${stage}"

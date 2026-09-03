@@ -45,7 +45,8 @@ export function DescriptionItem({
 /** 左右对齐的行式键值对，用于窄抽屉里的摘要 */
 export function DescriptionRow({ term, children }: { term: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-4 text-body">
+    /* 值可能是圆点+文字或徽章，基线对齐会把它们拽到 term 的基线上 */
+    <div className="flex items-center justify-between gap-4 text-body">
       <dt className="shrink-0 text-muted-foreground">{term}</dt>
       <dd className="min-w-0 text-right">{children}</dd>
     </div>

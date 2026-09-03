@@ -354,8 +354,27 @@ func runService(args []string, stderr io.Writer) error {
 		return fmt.Errorf("recover last-known-good dataplane: %w", err)
 	}
 	logger.Info("last-known-good recovery complete", "generation", recovery.Generation, "changed", recovery.Changed)
+	/*
+	 * 优先用记住的地址，--controller 退化成出厂地址。
+	 *
+	 * 管理员在面板上改了接入地址之后，新值随期望状态下发并落到状态目录里；
+	 * 这里把它排在前面，出厂地址垫底当退路——新地址填错或者这台机器当时离线
+	 * 没收到，它都还能回到原处被重新通知一次。
+	 */
+	remembered, err := agent.LoadContact(*stateDirectory)
+	if err != nil {
+		logger.Warn("read remembered controller contact", "error", err)
+	}
+	targets := agent.ControlTargets(remembered, strings.TrimSpace(*controllerTarget))
+	if len(targets) == 0 {
+		return errors.New("controller address is not configured")
+	}
+	if targets[0] != strings.TrimSpace(*controllerTarget) {
+		logger.Info("using the controller address published by the Controller",
+			"target", targets[0], "factory_target", strings.TrimSpace(*controllerTarget))
+	}
 	runnerConfig := controlclient.Config{
-		Target: *controllerTarget, NodeID: *nodeID, AgentVersion: shared.AgentVersion,
+		Target: targets[0], FallbackTargets: targets[1:], NodeID: *nodeID, AgentVersion: shared.AgentVersion,
 		Capabilities: capabilities, WireGuardPublicKey: wireGuardPublicKey, ApplyTimeout: *applyTimeout,
 		PolicyInterval: *policyInterval, UsageInterval: *usageInterval, ReconcileInterval: *reconcileInterval,
 		HealthInterval: *healthInterval, HeartbeatInterval: *heartbeatInterval,

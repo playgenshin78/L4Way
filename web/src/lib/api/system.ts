@@ -6,6 +6,8 @@ import type {
   BackupResult,
   Paginated,
   PlatformSummary,
+  SystemSettings,
+  SystemSettingsInput,
   SystemStatus,
   UsageSummary,
 } from "./types";
@@ -62,6 +64,14 @@ export function getUsage(days: 7 | 30 | 90) {
 
 export function getSystemStatus() {
   return request<SystemStatus>("/system/status");
+}
+
+export function getSystemSettings() {
+  return request<SystemSettings>("/system/settings");
+}
+
+export function updateSystemSettings(input: SystemSettingsInput) {
+  return request<SystemSettings>("/system/settings", { method: "PUT", body: input });
 }
 
 export function getSummary() {

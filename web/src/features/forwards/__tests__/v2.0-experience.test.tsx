@@ -19,10 +19,14 @@ describe("v2.0 关键前端动线", () => {
     await loginAs("alice");
     renderApp(<ForwardsPage />);
 
-    expect(await screen.findByText("203.0.113.10:20001")).toBeInTheDocument();
+    /* 地址和端口现在是两个独立的可点目标：点 IP 只复制 IP，点端口只复制端口。
+       同一个 IP 会出现在多行上，所以用端口做唯一断言。 */
+    expect(await screen.findByRole("button", { name: "复制客户端访问地址的端口 20001" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "复制客户端访问地址的地址 203.0.113.10" }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/10\.0\.0\.10/)).not.toBeInTheDocument();
     expect(screen.queryByText(/节点在线|节点离线|节点进度/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "复制" }).length).toBeGreaterThan(0);
+    /* 表格里不再出现复制图标按钮 */
+    expect(screen.queryAllByRole("button", { name: "复制" })).toHaveLength(0);
   });
 
   it("编辑运行中转发时可以修改入口端口，并按请求提交语义反馈", async () => {

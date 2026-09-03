@@ -123,6 +123,14 @@
     --shadow-alpha-raised: 0.07;
     --shadow-alpha-overlay: 0.18;
 
+    /*
+     * 浮层背后的遮罩自己一套值，绝不能拿 --foreground 兑。
+     * 深色主题的前景色是近白的 210 40% 96%，bg-foreground/40 在深色下
+     * 就是一层 40% 白纱——那不是把界面压暗，是把界面洗白。
+     */
+    --scrim: 222 45% 11%;
+    --scrim-alpha: 0.55;
+
     --radius: 0.5rem;
 
     /* ── shadcn 兼容别名：既有组件仍按这些名字取色 ──────────────── */
@@ -189,6 +197,10 @@
     --shadow-color: 219 60% 2%;
     --shadow-alpha-raised: 0.45;
     --shadow-alpha-overlay: 0.65;
+
+    /* 深色下遮罩要比画布本身更暗，浮层才浮得起来 */
+    --scrim: 219 60% 3%;
+    --scrim-alpha: 0.72;
 
     --destructive: var(--p-danger);
     --destructive-foreground: var(--p-canvas);
@@ -285,6 +297,24 @@
 
   .advanced-panel {
     @apply rounded-xl border bg-muted/40 p-card transition-colors open:bg-card open:shadow-raised;
+  }
+
+  /*
+   * 浮层内部不再叠第二层高度。
+   * 抽屉自己已经是 shadow-overlay，里面每个 section 再来一层 shadow-raised，
+   * 几块投影互相压在一起，边界糊成一片——展开的和没展开的看起来还不是一套东西。
+   * 浮层里靠描边和底色分层就够了。
+   */
+  [role="dialog"] .form-section,
+  [role="dialog"] .surface-section,
+  [role="alertdialog"] .form-section,
+  [role="alertdialog"] .surface-section {
+    @apply shadow-none;
+  }
+
+  [role="dialog"] .advanced-panel[open],
+  [role="alertdialog"] .advanced-panel[open] {
+    @apply shadow-none;
   }
 
   /*

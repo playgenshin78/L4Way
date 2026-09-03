@@ -14,7 +14,7 @@ const SheetOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Overlay
     className={cn(
-      "fixed inset-0 z-50 bg-foreground/40 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
+      "fixed inset-0 z-50 bg-scrim backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
       className,
     )}
     {...props}
@@ -69,8 +69,24 @@ const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 );
 SheetHeader.displayName = "SheetHeader";
 
+/*
+ * 抽屉底部动作条：粘在底边，并且横向铺满整个抽屉。
+ *
+ * 调用方原来各自写 `sticky bottom-0 border-t bg-background/95`，
+ * 结果这条底衬只有正文那么宽——左右各露出 24px 让下面的内容穿过去，
+ * 加上底色和抽屉的 bg-popover 不是同一个，看上去就像两个按钮的四角被削掉了。
+ * 这里用 -mx-6 px-6 抵掉 SheetContent 的内边距，底衬和抽屉同宽同色。
+ */
 const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("mt-auto flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)} {...props} />
+  <div
+    className={cn(
+      // -bottom-6 而不是 bottom-0：sticky 的吸附框是容器的内容盒，
+      // bottom-0 会停在距底边 24px 的地方，下面那条缝里能看见内容滚过去
+      "sticky -bottom-6 z-10 -mx-6 -mb-6 mt-auto flex flex-col-reverse gap-2 border-t bg-popover px-6 py-4 sm:flex-row sm:justify-end",
+      className,
+    )}
+    {...props}
+  />
 );
 SheetFooter.displayName = "SheetFooter";
 

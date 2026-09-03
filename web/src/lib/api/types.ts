@@ -165,12 +165,46 @@ export interface ForwardMutationResult {
 
 export type ForwardDeleteMode = "drain" | "force";
 
+/** 管理员视角的二级分栏：自用的 / 租户的。租户视角看不到这个维度。 */
+export type ForwardTenantScope = "" | "owner" | "tenants";
+
+/** Controller 的运行期设置。接入地址只收 IPv4 字面量，端口自定义。 */
+export interface SystemSettings {
+  node_public_ip: string;
+  node_enroll_port: number;
+  node_control_port: number;
+  node_release_signing_public_key: string;
+  /** 0 表示永久保留 */
+  audit_retention_days: number;
+  usage_retention_days: number;
+  configured: boolean;
+  /** 改了地址之后还停在旧值上的节点。空数组表示全部跟上了。 */
+  pending_nodes: PendingContactNode[];
+}
+
+export interface PendingContactNode {
+  node_id: string;
+  acknowledged_ip?: string;
+  online: boolean;
+  never_acknowledged: boolean;
+}
+
+export interface SystemSettingsInput {
+  node_public_ip?: string;
+  node_enroll_port?: number;
+  node_control_port?: number;
+  node_release_signing_public_key?: string;
+  audit_retention_days?: number;
+  usage_retention_days?: number;
+}
+
 export interface ForwardListQuery {
   page?: number;
   page_size?: number;
   search?: string;
   status?: ForwardStatus | "";
   protocol?: Protocol | "";
+  tenant_scope?: ForwardTenantScope;
 }
 
 export interface ForwardTCPCheck {

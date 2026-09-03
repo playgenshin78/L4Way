@@ -96,7 +96,18 @@ func (s *Server) handleUpgradeNode(writer http.ResponseWriter, request *http.Req
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if !validHTTPSDownloadURL(s.config.NodeReleaseURL) || s.config.NodeReleaseSigningPublicKey == "" {
+	// 验签公钥优先取设置：它现在可以在面板上改，而网页升级正是最需要
+	// 用到新公钥的地方——继续读启动参数会让刚轮换过公钥的部署升不动。
+	settings, err := s.currentSettings(request.Context())
+	if err != nil {
+		s.internalError(writer, "read system settings", err)
+		return
+	}
+	signingKey := settings.NodeReleaseKey
+	if signingKey == "" {
+		signingKey = s.config.NodeReleaseSigningPublicKey
+	}
+	if !validHTTPSDownloadURL(s.config.NodeReleaseURL) || signingKey == "" {
 		writeError(writer, http.StatusConflict, "agent_upgrade_not_configured", "Controller 尚未配置已签名的 Agent 发行包")
 		return
 	}

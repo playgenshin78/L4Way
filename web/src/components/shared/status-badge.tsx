@@ -6,6 +6,20 @@ const tenantMap: Record<TenantStatus, { label: string; tone: "ok" | "warn" }> = 
   disabled: { label: "已禁用", tone: "warn" },
 };
 
+/** 行首的健康圆点：和转发、线路的第一列是同一个东西 */
+export function TenantStatusDot({ status }: { status: TenantStatus }) {
+  const m = tenantMap[status];
+  return (
+    <span
+      className="inline-flex size-4 items-center justify-center rounded-full"
+      aria-label={`状态：${m.label}`}
+      title={m.label}
+    >
+      <StatusDot tone={m.tone} className="size-2" />
+    </span>
+  );
+}
+
 /**
  * 圆点 + 文字，不用徽章。
  * 一个满是「正常」的列表如果每行都盖一枚色块，色块就不再代表「注意这里」；

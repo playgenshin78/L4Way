@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLines } from "@/features/tunnels/hooks";
 import { getSystemStatus } from "@/lib/api/system";
 import { useDebouncedValue } from "@/lib/hooks/use-debounce";
 import { FabricConnectionsCard } from "./fabric-connections-card";
@@ -29,6 +30,7 @@ export function NodesPage() {
   const nodes = useNodes({ page, page_size: pageSize });
   const nodeOptions = useNodeOptions();
   const system = useQuery({ queryKey: ["system", "status"], queryFn: getSystemStatus });
+  const lines = useLines();
   const [addOpen, setAddOpen] = useState(false);
 
   const all = nodes.data?.items ?? [];
@@ -40,6 +42,7 @@ export function NodesPage() {
     [all, debouncedSearch],
   );
   const needsUpgrade = all.filter((node) => node.operation_status === "upgrade_required").length;
+  const linesCount = lines.data?.length ?? 0;
   const installReady = system.data?.node_install_configured !== false;
 
   const addButton = (
@@ -146,11 +149,12 @@ export function NodesPage() {
         </summary>
         {/* details 自己已经是一个有边框的面板，里面再套一层卡就是两层框 */}
         <div className="mt-card">
-          <FabricConnectionsCard nodes={nodeOptions.data ?? all} className="mb-0 border-0 bg-transparent shadow-none" />
+          <FabricConnectionsCard nodes={nodeOptions.data ?? all} className="border-0 bg-transparent shadow-none" />
         </div>
       </details>
 
-      {all.some((node) => node.configured && node.node_status === "online") ? (
+      {/* 只有"机器好了但还没有线路"时才是下一步；线路建完这条就该消失 */}
+      {linesCount === 0 && all.some((node) => node.configured && node.node_status === "online") ? (
         <Callout
           tone="info"
           title="机器准备好了，下一步创建线路"

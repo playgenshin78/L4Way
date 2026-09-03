@@ -6,12 +6,12 @@ import { ClickableTableRow, DataTable, RowOpenButton } from "@/components/shared
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
-import { TenantStatusBadge } from "@/components/shared/status-badge";
+import { TenantStatusBadge, TenantStatusDot } from "@/components/shared/status-badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Tenant } from "@/lib/api/types";
 import { cn, daysUntil, formatBytes, formatDate, formatRelative } from "@/lib/utils";
-import { CreateTenantDialog } from "./create-tenant-dialog";
+import { CreateTenantSheet } from "./create-tenant-sheet";
 import { useTenants } from "./hooks";
 
 export function TenantsPage() {
@@ -75,16 +75,22 @@ export function TenantsPage() {
           />
         }
       >
-        <Table className="responsive-card-table">
+        {/*
+         * 列顺序和转发、线路一致：行首健康圆点 → 主标识 → 事实 → 状态收尾。
+         * 状态原来排在第二列，同一个字段在三张表里长在三个位置，
+         * 扫列表时眼睛要重新找一遍。
+         */}
+        <Table className="responsive-card-table min-w-[62rem] table-fixed">
           <TableHeader>
             <TableRow>
-              <TableHead>租户</TableHead>
-              <TableHead>状态</TableHead>
-              <TableHead className="text-right">转发数</TableHead>
-              <TableHead className="text-right">线路数</TableHead>
-              <TableHead>流量配额</TableHead>
-              <TableHead>最近登录</TableHead>
-              <TableHead>到期时间</TableHead>
+              <TableHead className="w-[3%]"><span className="sr-only">状态概览</span></TableHead>
+              <TableHead className="w-[22%]">租户</TableHead>
+              <TableHead className="w-[10%] text-right">转发数</TableHead>
+              <TableHead className="w-[10%] text-right">线路数</TableHead>
+              <TableHead className="w-[16%]">流量配额</TableHead>
+              <TableHead className="w-[15%]">最近登录</TableHead>
+              <TableHead className="w-[15%]">到期时间</TableHead>
+              <TableHead className="w-[9%]">状态</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -93,15 +99,15 @@ export function TenantsPage() {
               const expiringSoon = left !== null && left <= 7;
               return (
                 <ClickableTableRow key={tenant.id} onOpen={() => open(tenant)} label={`查看租户 ${tenant.display_name}`}>
-                  <TableCell data-label="租户" data-card-primary="true">
-                    <RowOpenButton onOpen={() => open(tenant)} label={`查看租户 ${tenant.display_name} 详情`}>
-                      {tenant.display_name}
-                    </RowOpenButton>
-                    <div className="text-label normal-case text-muted-foreground">@{tenant.username}</div>
+                  <TableCell data-label="状态" className="pr-0">
+                    <TenantStatusDot status={tenant.status} />
                   </TableCell>
 
-                  <TableCell data-label="状态">
-                    <TenantStatusBadge status={tenant.status} />
+                  <TableCell data-label="租户" data-card-primary="true">
+                    <RowOpenButton onOpen={() => open(tenant)} label={`查看租户 ${tenant.display_name} 详情`} className="block truncate">
+                      {tenant.display_name}
+                    </RowOpenButton>
+                    <div className="truncate text-label normal-case text-muted-foreground">@{tenant.username}</div>
                   </TableCell>
 
                   <TableCell data-label="转发数" className="text-right tabular-nums">
@@ -132,6 +138,10 @@ export function TenantsPage() {
                       <span className="text-body-sm text-muted-foreground">长期有效</span>
                     )}
                   </TableCell>
+
+                  <TableCell data-label="状态">
+                    <TenantStatusBadge status={tenant.status} />
+                  </TableCell>
                 </ClickableTableRow>
               );
             })}
@@ -139,7 +149,7 @@ export function TenantsPage() {
         </Table>
       </DataTable>
 
-      <CreateTenantDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <CreateTenantSheet open={createOpen} onOpenChange={setCreateOpen} />
     </PageBody>
   );
 }

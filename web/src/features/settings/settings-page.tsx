@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { createBackup, downloadBackup, getSystemStatus } from "@/lib/api/system";
 import { formatBytes, formatDateTime, formatDuration } from "@/lib/utils";
+import { NodeAccessCard } from "./node-access-card";
 
 /**
  * 状态条上的一格：一个标签、一行值。
@@ -127,6 +128,8 @@ export function SettingsPage() {
                 ) : null}
               </CardContent>
             </Card>
+
+            <NodeAccessCard />
 
             <Card>
               <CardHeader>

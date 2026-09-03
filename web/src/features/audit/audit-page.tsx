@@ -2,18 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { ScrollText } from "lucide-react";
 import { useMemo, useState } from "react";
 
+import { DataTable } from "@/components/shared/data-table";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
-import { EmptyState } from "@/components/shared/empty-state";
-import { ErrorState } from "@/components/shared/error-state";
 import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { StatusDot } from "@/components/shared/resource-state";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listAudit } from "@/lib/api/system";
 import type { AuditEvent, AuditResult } from "@/lib/api/types";
@@ -247,152 +244,152 @@ export function AuditPage() {
     <PageBody>
       <PageHeader title="审计" />
 
-      <Card>
-        <div className="flex flex-col gap-2 border-b p-3 sm:flex-row sm:items-center">
-          <Input
-            value={actor}
-            onChange={(e) => {
-              setActor(e.target.value);
-              setPage(1);
-            }}
-            placeholder="按操作者筛选…"
-            className="sm:max-w-xs"
-            aria-label="按操作者筛选"
-          />
-          <div className="flex gap-2">
-            <Select
-              value={action || "all"}
-              onValueChange={(value) => {
-                setAction(value === "all" ? "" : value);
+      {/*
+       * 走统一的 DataTable：加载骨架、错误、空态和分页都在那里定义一次。
+       * 这一页原来自己写了一遍，于是骨架是 h-10、间距是 p-4，
+       * 而转发和线路那边是 h-[4.5rem] 和 p-card——同一个加载态两种节奏。
+       */}
+      <DataTable
+        query={audit}
+        isEmpty={items.length === 0}
+        skeletonRows={6}
+        rowHeight="compact"
+        empty={{
+          icon: ScrollText,
+          title: "没有匹配的审计记录",
+          description: "尝试调整筛选条件。",
+          action: (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setActor("");
+                setAction("");
+                setResult("");
                 setPage(1);
               }}
             >
-              <SelectTrigger className="w-40" aria-label="按动作筛选">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部动作</SelectItem>
-                <SelectItem value="auth.">登录 / 登出</SelectItem>
-                <SelectItem value="forward.">转发操作</SelectItem>
-                <SelectItem value="line.">线路操作</SelectItem>
-                <SelectItem value="fabric.connection.">节点连接</SelectItem>
-                <SelectItem value="node.">节点操作</SelectItem>
-                <SelectItem value="tenant.">租户操作</SelectItem>
-                <SelectItem value="system.">系统操作</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={result || "all"}
-              onValueChange={(value) => {
-                setResult(value === "all" ? "" : (value as AuditResult));
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-28" aria-label="按结果筛选">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">全部结果</SelectItem>
-                <SelectItem value="success">成功</SelectItem>
-                <SelectItem value="failure">失败</SelectItem>
-                <SelectItem value="denied">拒绝</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        {audit.isPending ? (
-          <div className="space-y-2 p-4" aria-busy="true" aria-label="加载中">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <Skeleton key={i} className="h-10 w-full" />
-            ))}
-          </div>
-        ) : audit.isError ? (
-          <div className="p-4">
-            <ErrorState error={audit.error} onRetry={() => audit.refetch()} />
-          </div>
-        ) : items.length === 0 ? (
-          <div className="p-4">
-            <EmptyState
-              icon={ScrollText}
-              title="没有匹配的审计记录"
-              description="尝试调整筛选条件"
-              action={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setActor("");
-                    setAction("");
-                    setResult("");
+              清除筛选
+            </Button>
+          ),
+        }}
+        toolbar={
+          <>
+    <Input
+                value={actor}
+                onChange={(e) => {
+                  setActor(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="按操作者筛选…"
+                className="sm:max-w-xs"
+                aria-label="按操作者筛选"
+              />
+              <div className="flex gap-2">
+                <Select
+                  value={action || "all"}
+                  onValueChange={(value) => {
+                    setAction(value === "all" ? "" : value);
                     setPage(1);
                   }}
                 >
-                  清除筛选
-                </Button>
-              }
-            />
-          </div>
-        ) : (
-          <>
-            <Table className="responsive-card-table min-w-[760px]">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>时间</TableHead>
-                  <TableHead>操作者</TableHead>
-                  <TableHead>动作</TableHead>
-                  <TableHead>操作对象</TableHead>
-                  <TableHead>结果</TableHead>
-                  <TableHead>来源 IP</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {items.map((e) => (
-                  <TableRow
-                    key={e.id}
-                    className="cursor-pointer"
-                    onClick={() => setDetail(e)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === "Enter") setDetail(e);
-                    }}
-                    tabIndex={0}
-                    aria-label={`查看审计详情 ${actionLabel(e.action)}`}
-                  >
-                    <TableCell data-label="时间" className="whitespace-nowrap text-body-sm text-muted-foreground">
-                      {formatDateTime(e.created_at)}
-                    </TableCell>
-                    <TableCell data-label="操作者">
-                      <span className="font-medium">{actorName(e)}</span>
-                      {!isSystemActor(e) ? (
-                        <span className="ml-1 text-body-sm text-muted-foreground">（{actorRoleLabel(e)}）</span>
-                      ) : null}
-                    </TableCell>
-                    <TableCell data-label="动作" data-card-primary="true" className="text-body-sm font-medium">{actionLabel(e.action)}</TableCell>
-                    <TableCell data-label="操作对象" className="text-body-sm">{resourceName(e)}</TableCell>
-                    <TableCell data-label="结果">
-                      <AuditResultTag result={e.result} />
-                    </TableCell>
-                    <TableCell data-label="来源 IP" className="font-mono text-body-sm text-muted-foreground">{e.source_ip}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-            <div className="border-t px-3">
-              <DataTablePagination
-                page={audit.data.page}
-                pageSize={audit.data.page_size}
-                total={audit.data.total}
-                onPageChange={setPage}
-                pageSizeOptions={[10, 20, 50, 100]}
-                onPageSizeChange={(nextPageSize) => {
-                  setPageSize(nextPageSize);
-                  setPage(1);
-                }}
-              />
-            </div>
+                  <SelectTrigger className="w-40" aria-label="按动作筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部动作</SelectItem>
+                    <SelectItem value="auth.">登录 / 登出</SelectItem>
+                    <SelectItem value="forward.">转发操作</SelectItem>
+                    <SelectItem value="line.">线路操作</SelectItem>
+                    <SelectItem value="fabric.connection.">节点连接</SelectItem>
+                    <SelectItem value="node.">节点操作</SelectItem>
+                    <SelectItem value="tenant.">租户操作</SelectItem>
+                    <SelectItem value="system.">系统操作</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={result || "all"}
+                  onValueChange={(value) => {
+                    setResult(value === "all" ? "" : (value as AuditResult));
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-28" aria-label="按结果筛选">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部结果</SelectItem>
+                    <SelectItem value="success">成功</SelectItem>
+                    <SelectItem value="failure">失败</SelectItem>
+                    <SelectItem value="denied">拒绝</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
           </>
-        )}
-      </Card>
+        }
+        pagination={
+          audit.data ? (
+            <DataTablePagination
+              page={audit.data.page}
+              pageSize={audit.data.page_size}
+              total={audit.data.total}
+              onPageChange={setPage}
+              pageSizeOptions={[10, 20, 50, 100]}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize);
+                setPage(1);
+              }}
+            />
+          ) : null
+        }
+      >
+        <Table className="responsive-card-table min-w-[860px] table-fixed">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[17%]">时间</TableHead>
+              <TableHead className="w-[15%]">操作者</TableHead>
+              <TableHead className="w-[18%]">动作</TableHead>
+              <TableHead className="w-[26%]">操作对象</TableHead>
+              <TableHead className="w-[11%]">结果</TableHead>
+              <TableHead className="w-[13%]">来源 IP</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.map((e) => (
+              <TableRow
+                key={e.id}
+                className="cursor-pointer"
+                onClick={() => setDetail(e)}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter") setDetail(e);
+                }}
+                tabIndex={0}
+                aria-label={`查看审计详情 ${actionLabel(e.action)}`}
+              >
+                <TableCell data-label="时间" className="whitespace-nowrap text-body-sm text-muted-foreground">
+                  {formatDateTime(e.created_at)}
+                </TableCell>
+                <TableCell data-label="操作者" className="truncate">
+                  <span className="font-medium">{actorName(e)}</span>
+                  {!isSystemActor(e) ? (
+                    <span className="ml-1 text-body-sm text-muted-foreground">（{actorRoleLabel(e)}）</span>
+                  ) : null}
+                </TableCell>
+                <TableCell data-label="动作" data-card-primary="true" className="text-body-sm font-medium">
+                  <span className="block truncate" title={actionLabel(e.action)}>{actionLabel(e.action)}</span>
+                </TableCell>
+                <TableCell data-label="操作对象" className="text-body-sm">
+                  <span className="block truncate" title={resourceName(e)}>{resourceName(e)}</span>
+                </TableCell>
+                <TableCell data-label="结果">
+                  <AuditResultTag result={e.result} />
+                </TableCell>
+                <TableCell data-label="来源 IP" className="font-mono text-body-sm text-muted-foreground">{e.source_ip}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </DataTable>
 
       <Sheet open={detail !== null} onOpenChange={(o) => !o && setDetail(null)}>
         <SheetContent className="sm:max-w-md">

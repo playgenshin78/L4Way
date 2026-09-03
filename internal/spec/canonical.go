@@ -16,6 +16,14 @@ func (s DesiredState) Canonical() DesiredState {
 	} else {
 		result.ProtocolBlocks = nil
 	}
+	// 指针字段要复制一份：直接沿用同一个指针的话，调用方改动 Canonical() 的
+	// 返回值会顺着指针改到原始状态上，而 desired state 的校验和正是按它算的。
+	if s.ControllerContact != nil && !s.ControllerContact.Empty() {
+		contact := *s.ControllerContact
+		result.ControllerContact = &contact
+	} else {
+		result.ControllerContact = nil
+	}
 	result.ServiceCIDRs = append([]netip.Prefix(nil), s.ServiceCIDRs...)
 	for i := range result.ServiceCIDRs {
 		result.ServiceCIDRs[i] = canonicalPrefix(result.ServiceCIDRs[i])

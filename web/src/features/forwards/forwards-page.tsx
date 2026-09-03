@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { ActionGuard, GuardedMenuItemLabel, actionState } from "@/components/shared/action-guard";
 import { Callout } from "@/components/shared/callout";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { CopyButton } from "@/components/shared/copy-button";
+import { CopyEndpoint } from "@/components/shared/copy-text";
 import { DataTable } from "@/components/shared/data-table";
 import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { DescriptionItem, DescriptionList } from "@/components/shared/description-list";
@@ -22,6 +22,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMe } from "@/features/auth/hooks";
@@ -30,9 +31,9 @@ import { useAllTenants } from "@/features/tenants/hooks";
 import { useLines } from "@/features/tunnels/hooks";
 import { ApiError } from "@/lib/api/client";
 import { getSummary, getUsage } from "@/lib/api/system";
-import type { Forward, ForwardStatus, ForwardTCPCheck, Protocol } from "@/lib/api/types";
+import type { Forward, ForwardStatus, ForwardTCPCheck, ForwardTenantScope, Protocol } from "@/lib/api/types";
 import { useDebouncedValue } from "@/lib/hooks/use-debounce";
-import { formatBytes, formatDateTime } from "@/lib/utils";
+import { cn, formatBytes, formatDateTime } from "@/lib/utils";
 import { DeleteForwardDialog } from "./delete-forward-dialog";
 import { ForwardFormSheet } from "./forward-form-sheet";
 import { useCheckForwardTCP, useForwards, useSetForwardEnabled } from "./hooks";
@@ -156,10 +157,15 @@ export function ForwardsPage() {
   const [protocol, setProtocol] = useState<Protocol | "">("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  /*
+   * 管理员自己也要建转发，而它们和租户的混在同一张表里既数不清也筛不出来。
+   * 租户视角本来就只看得到自己的，这个维度对他们不存在，所以不出现这一栏。
+   */
+  const [scope, setScope] = useState<ForwardTenantScope>("");
   const debouncedSearch = useDebouncedValue(search, 300);
   const query = useMemo(
-    () => ({ page, page_size: pageSize, search: debouncedSearch, status, protocol }),
-    [debouncedSearch, page, pageSize, protocol, status],
+    () => ({ page, page_size: pageSize, search: debouncedSearch, status, protocol, tenant_scope: isOwner ? scope : "" }),
+    [debouncedSearch, isOwner, page, pageSize, protocol, scope, status],
   );
   const list = useForwards(query);
   const summary = useQuery({ queryKey: ["summary"], queryFn: getSummary });
@@ -177,6 +183,13 @@ export function ForwardsPage() {
 
   const items = list.data?.items ?? [];
   const hasFilter = Boolean(debouncedSearch || status || protocol);
+  /* 「管理员」栏里每行都是"管理员自用"，那一列写四个一样的字没有信息量 */
+  const showTenant = Boolean(isOwner) && scope !== "owner";
+  const scopeTabs: Array<{ value: ForwardTenantScope; label: string }> = [
+    { value: "", label: "全部" },
+    { value: "tenants", label: "租户" },
+    { value: "owner", label: "管理员" },
+  ];
   const cleanupOperations = operations.data?.filter((operation) => operation.kind === "forward_cleanup") ?? [];
   const activeCleanup = cleanupOperations.filter((operation) => !isOperationTerminal(operation.operation_status));
   const cleanupAttention = cleanupOperations.filter((operation) => ["failed", "upgrade_required"].includes(operation.operation_status));
@@ -190,6 +203,12 @@ export function ForwardsPage() {
     setSearch("");
     setStatus("");
     setProtocol("");
+    setPage(1);
+  }
+
+  /* 换栏等于换了一份列表，页码必须回到第一页，否则会停在一个不存在的页上 */
+  function changeScope(next: ForwardTenantScope) {
+    setScope(next);
     setPage(1);
   }
 
@@ -220,6 +239,18 @@ export function ForwardsPage() {
         actions={createButton}
       />
 
+      {isOwner ? (
+        <Tabs value={scope} onValueChange={(value) => changeScope(value as ForwardTenantScope)}>
+          <TabsList>
+            {scopeTabs.map((tab) => (
+              <TabsTrigger key={tab.value || "all"} value={tab.value}>
+                {tab.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      ) : null}
+
       {/* 只留一句话：多一行说明会把提示条撑高，也会把右边的按钮挤歪 */}
       {activeCleanup.length || cleanupAttention.length ? (
         <Callout
@@ -240,7 +271,7 @@ export function ForwardsPage() {
         isEmpty={items.length === 0}
         empty={{
           icon: ArrowLeftRight,
-          title: hasFilter ? "没有匹配的转发" : "还没有转发",
+          title: hasFilter ? "没有匹配的转发" : scope === "owner" ? "还没有管理员自用的转发" : scope === "tenants" ? "租户还没有转发" : "还没有转发",
           description: hasFilter ? "调整搜索或筛选条件。" : "选择一条可用线路并创建第一条业务规则。",
           action: hasFilter ? (
             <Button variant="outline" size="sm" onClick={resetFilters}>
@@ -323,16 +354,17 @@ export function ForwardsPage() {
           ) : null
         }
       >
-        <Table className="responsive-card-table min-w-[62rem] table-fixed">
+        {/* 少一列就少要一截宽度，否则「管理员」栏下会凭空多出一条横向滚动条 */}
+        <Table className={cn("responsive-card-table table-fixed", showTenant ? "min-w-[62rem]" : "min-w-[54rem]")}>
           <TableHeader>
             <TableRow>
               <TableHead className="w-[3%]"><span className="sr-only">状态概览</span></TableHead>
               <TableHead className="w-[21%]">客户端访问地址</TableHead>
               <TableHead className="w-[18%]">目标地址</TableHead>
               <TableHead className="w-[14%]">线路</TableHead>
-              {isOwner ? <TableHead className="w-[12%]">租户</TableHead> : null}
+              {showTenant ? <TableHead className="w-[12%]">租户</TableHead> : null}
               <TableHead className="w-[12%]">协议</TableHead>
-              <TableHead className={isOwner ? "w-[15%]" : "w-[27%]"}>状态</TableHead>
+              <TableHead className={showTenant ? "w-[15%]" : "w-[27%]"}>状态</TableHead>
               <TableHead className="w-[5%]">
                 <span className="sr-only">操作</span>
               </TableHead>
@@ -344,6 +376,7 @@ export function ForwardsPage() {
                 key={forward.id}
                 forward={forward}
                 isOwner={Boolean(isOwner)}
+                showTenant={showTenant}
                 check={checks[forward.id]}
                 checking={checkTCP.isPending && checkTCP.variables === forward.id}
                 onCheck={() => void runCheck(forward)}
@@ -413,6 +446,7 @@ export function ForwardsPage() {
 function ForwardRow({
   forward,
   isOwner,
+  showTenant,
   check,
   checking,
   onCheck,
@@ -423,6 +457,7 @@ function ForwardRow({
 }: {
   forward: Forward;
   isOwner: boolean;
+  showTenant: boolean;
   check?: ForwardTCPCheck;
   checking: boolean;
   onCheck: () => void;
@@ -448,22 +483,22 @@ function ForwardRow({
         <StatusDotSummary state={forward} showNodeStatus={isOwner} />
       </TableCell>
 
+      {/*
+       * 不再放复制图标：每行一个图标是整张表最重复、也最不重要的元素。
+       * 地址和端口各自是一个可点的目标——点 IP 只拿 IP，点端口只拿端口，
+       * 因为这两样在实际使用里从来不是一起被粘贴的。
+       */}
       <TableCell data-label="客户端访问地址" data-card-primary="true">
-        {/* 复制紧跟地址，不靠右浮动——浮到列尾会在中间留出一大块空隙 */}
-        <div className="flex min-w-0 items-center gap-1">
-          <code className="technical-value truncate font-medium" title={forward.id}>
-            {endpoint(forward.access_endpoint)}
-          </code>
-          <CopyButton text={endpoint(forward.access_endpoint)} label="复制" className="shrink-0" />
-        </div>
+        <CopyEndpoint
+          address={forward.access_endpoint.address}
+          port={forward.access_endpoint.port}
+          what="客户端访问地址"
+          className="font-medium"
+        />
       </TableCell>
 
       <TableCell data-label="目标地址">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="technical-value truncate">{endpoint(forward.target)}</span>
-          {/* 检查结果只在你主动查过之后出现，默认不占位，列不会参差 */}
-          {check ? <TCPCheckResult value={check} /> : null}
-        </div>
+        <CopyEndpoint address={forward.target.address} port={forward.target.port} what="目标地址" />
       </TableCell>
 
       <TableCell data-label="线路">
@@ -480,7 +515,7 @@ function ForwardRow({
       </TableCell>
 
       {/* Owner 管着多个租户，「这条是谁的」是高频信息，单独一列而不是塞成第二行 */}
-      {isOwner ? (
+      {showTenant ? (
         <TableCell data-label="租户" className="truncate text-body-sm text-muted-foreground">
           {forward.tenant_id === "owner" ? "管理员自用" : forward.tenant_name}
         </TableCell>
@@ -502,7 +537,12 @@ function ForwardRow({
        * 颜色由行首那个点承担，这里只出字，不再画第二个点、也不上徽章。
        */}
       <TableCell data-label="状态">
-        <StatusSummary state={forward} showNodeStatus={isOwner} plain />
+        {/*
+         * 检查结果放这一列，不放在目标地址后面。
+         * 它本来就是 reachability 那一根轴——和"设定状态、同步、节点"是同一类东西；
+         * 挤在目标地址旁边只会把端口号顶掉，一查完地址就变成 10.0.1.15:…
+         */}
+        {check ? <TCPCheckResult value={check} /> : <StatusSummary state={forward} showNodeStatus={isOwner} plain />}
       </TableCell>
 
       <TableCell data-card-actions="true">

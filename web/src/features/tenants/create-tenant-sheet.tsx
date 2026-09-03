@@ -4,14 +4,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -54,7 +47,7 @@ function defaultPolicy(): TenantPolicy {
   };
 }
 
-export function CreateTenantDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+export function CreateTenantSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const create = useCreateTenant();
   const [serverError, setServerError] = useState<string | null>(null);
 
@@ -85,22 +78,27 @@ export function CreateTenantDialog({ open, onOpenChange }: { open: boolean; onOp
   }
 
   return (
-    <Dialog
+    /*
+     * 新建资源全站一种形态：右侧抽屉。
+     * 这一个原来是居中弹窗，而新建转发、线路、配置节点都是抽屉——
+     * 同一件事（填一张表新建一个东西）不该有两种打开方式。
+     */
+    <Sheet
       open={open}
       onOpenChange={(o) => {
         if (!o) form.reset();
         onOpenChange(o);
       }}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>创建租户</DialogTitle>
-          <DialogDescription>
+      <SheetContent className="flex h-full flex-col overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>创建租户</SheetTitle>
+          <SheetDescription>
             创建后到“线路”分配可用线路；新租户默认只能访问公网目标，内网权限可在租户详情中开启。
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="mt-5 flex flex-1 flex-col gap-field" noValidate>
             {serverError ? (
               <p role="alert" className="rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">
                 {serverError}
@@ -194,17 +192,17 @@ export function CreateTenantDialog({ open, onOpenChange }: { open: boolean; onOp
                 )}
               />
             ) : <p className="text-body-sm text-muted-foreground">不限流量；仍会记录客户端→目标和目标→客户端两个方向。</p>}
-            <DialogFooter>
+            <SheetFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={create.isPending}>
                 取消
               </Button>
               <Button type="submit" disabled={create.isPending}>
                 {create.isPending ? "创建中…" : "创建租户"}
               </Button>
-            </DialogFooter>
+            </SheetFooter>
           </form>
         </Form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

@@ -43,6 +43,11 @@ func DefaultCapabilities() []*controlv1.Capability {
 		// can ask it to install a web-delivered upgrade. Older Agents only check
 		// a downloadable checksum and do not have a locally pinned signing key.
 		{Name: "agent.maintenance.signed-release", Version: 1},
+		// 只有声明了这一条的 Agent 才会收到 desired state 里的 controller_contact。
+		// 期望状态是用 DisallowUnknownFields 解码的：老 Agent 见到不认识的字段
+		// 会把整份快照判成无效，然后再也应用不了任何配置。所以新字段必须先
+		// 由 Agent 声明「我认识它」，Controller 才能发。
+		{Name: "agent.controller-contact", Version: 1},
 	}
 }
 

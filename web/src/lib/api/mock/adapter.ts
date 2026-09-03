@@ -17,6 +17,8 @@ import type {
   NodeStatus,
   Paginated,
   SessionPayload,
+  SystemSettings,
+  SystemSettingsInput,
   SystemStatus,
   Tenant,
   TenantCreateInput,
@@ -917,6 +919,7 @@ route("GET", "/forwards", "session", ({ account, params }) => {
     search: params.get("search") ?? "",
     status: (params.get("status") ?? "") as ForwardListQuery["status"],
     protocol: (params.get("protocol") ?? "") as ForwardListQuery["protocol"],
+    tenant_scope: (params.get("tenant_scope") ?? "") as ForwardListQuery["tenant_scope"],
   };
   let items = visibleForwards(account);
   if (q.search) {
@@ -928,6 +931,8 @@ route("GET", "/forwards", "session", ({ account, params }) => {
         .includes(s),
     );
   }
+  if (q.tenant_scope === "owner") items = items.filter((f) => f.tenant_id === "owner");
+  if (q.tenant_scope === "tenants") items = items.filter((f) => f.tenant_id !== "owner");
   if (q.status) items = items.filter((f) => f.status === q.status);
   if (q.protocol) items = items.filter((f) => f.protocols.includes(q.protocol as Forward["protocols"][number]));
   return ok(paginate(items.map((forward) => viewForward(forward, account)), params));
@@ -1526,6 +1531,62 @@ route("GET", "/system/status", "owner", () => {
     cleanup_tasks_pending: cleanupOperations.filter((operation) => !["completed", "abandoned"].includes(operation.operation_status)).length,
   };
   return ok(result);
+});
+
+/* Controller 设置：接入地址、发行公钥、保留期 */
+const mockSettings: SystemSettings = {
+  node_public_ip: "203.0.113.10",
+  node_enroll_port: 8443,
+  node_control_port: 9443,
+  node_release_signing_public_key: "vhD4NhiiZ8KFoiXlYLwvxKhGlliB70bUPCJ6UFDGX0U",
+  audit_retention_days: 365,
+  usage_retention_days: 90,
+  configured: true,
+  pending_nodes: [],
+};
+
+route("GET", "/system/settings", "owner", () => ok(mockSettings));
+
+route("PUT", "/system/settings", "owner", ({ body }) => {
+  const input = (body ?? {}) as SystemSettingsInput;
+  if (input.node_public_ip !== undefined) {
+    const value = input.node_public_ip.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(value) || value.split(".").some((part) => Number(part) > 255)) {
+      return err(400, "invalid_request", "节点接入地址必须是 IPv4 字面量，不支持域名");
+    }
+    if (value !== mockSettings.node_public_ip) {
+      // 地址变了：还没确认新地址的节点列出来，和真实后端一样
+      mockSettings.pending_nodes = nodes
+        .filter((node) => node.node_status !== "revoked")
+        .map((node) => ({
+          node_id: node.id,
+          acknowledged_ip: mockSettings.node_public_ip,
+          online: node.node_status === "online",
+          never_acknowledged: false,
+        }));
+    }
+    mockSettings.node_public_ip = value;
+  }
+  for (const key of ["node_enroll_port", "node_control_port"] as const) {
+    const value = input[key];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || value < 1 || value > 65535) return err(400, "invalid_request", "端口必须在 1–65535 之间");
+    mockSettings[key] = value;
+  }
+  if (mockSettings.node_enroll_port === mockSettings.node_control_port) {
+    return err(400, "invalid_request", "接入端口和控制端口不能相同");
+  }
+  if (input.node_release_signing_public_key !== undefined) {
+    mockSettings.node_release_signing_public_key = input.node_release_signing_public_key.trim();
+  }
+  for (const key of ["audit_retention_days", "usage_retention_days"] as const) {
+    const value = input[key];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || value < 0 || value > 3650) return err(400, "invalid_request", "保留天数必须在 0–3650 之间，0 表示永久保留");
+    mockSettings[key] = value;
+  }
+  mockSettings.configured = Boolean(mockSettings.node_public_ip && mockSettings.node_enroll_port && mockSettings.node_control_port);
+  return ok(mockSettings);
 });
 
 route("POST", "/system/backup", "owner", () => {

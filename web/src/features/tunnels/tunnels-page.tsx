@@ -1,6 +1,6 @@
 import { Cable, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { ActionGuard, GuardedMenuItemLabel, actionState } from "@/components/shared/action-guard";
@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ClickableTableRow, DataTable, RowOpenButton } from "@/components/shared/data-table";
 import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
-import { StatusSummary } from "@/components/shared/resource-state";
+import { StatusDotSummary, StatusSummary } from "@/components/shared/resource-state";
 import { StatBar, StatBarItem } from "@/components/shared/stat";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,9 +19,12 @@ import { useNodeOptions } from "@/features/nodes/hooks";
 import { useAllTenants } from "@/features/tenants/hooks";
 import { getSummary } from "@/lib/api/system";
 import type { Line, Tenant } from "@/lib/api/types";
-import { LineFormDialog } from "./tunnel-form-dialog";
+import { LineFormSheet } from "./line-form-sheet";
 import { LineDetailSheet } from "./line-detail-sheet";
 import { useDeleteLine, useLines } from "./hooks";
+
+/* 和 tailwind.config.ts 的 duration-base 对齐：抽屉退场动画的时长 */
+const SHEET_EXIT_MS = 180;
 
 export function LinesPage() {
   const lines = useLines();
@@ -36,6 +39,11 @@ export function LinesPage() {
   const [deleting, setDeleting] = useState<Line | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedLine = searchParams.get("line");
+  const detailCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (detailCloseTimer.current) clearTimeout(detailCloseTimer.current);
+  }, []);
 
   const items = lines.data ?? [];
   const tenantNames = useMemo(
@@ -68,10 +76,18 @@ export function LinesPage() {
     setFormOpen(true);
   }
 
+  /*
+   * 详情抽屉要先退场，表单抽屉才能进场。
+   * 原来两件事在同一个 tick 里做，详情的 180ms 退场动画和表单的进场重叠，
+   * 屏幕上同时有两块面板、两层遮罩叠着——看着就是点一下弹出了两个页面。
+   */
   function openEdit(line: Line) {
     setDetail(null);
-    setEditing(line);
-    setFormOpen(true);
+    if (detailCloseTimer.current) clearTimeout(detailCloseTimer.current);
+    detailCloseTimer.current = setTimeout(() => {
+      setEditing(line);
+      setFormOpen(true);
+    }, SHEET_EXIT_MS);
   }
 
   const createButton = (
@@ -121,15 +137,17 @@ export function LinesPage() {
           ),
         }}
       >
-        <Table className="responsive-card-table min-w-[58rem] table-fixed">
+        {/* 列顺序和转发表一致：行首健康圆点 → 主标识 → 事实 → 状态 → 操作 */}
+        <Table className="responsive-card-table min-w-[60rem] table-fixed">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[19%]">线路</TableHead>
-              <TableHead className="w-[17%]">客户端访问地址</TableHead>
-              <TableHead className="w-[17%]">节点接收地址</TableHead>
-              <TableHead className="w-[14%]">端口容量</TableHead>
-              <TableHead className="w-[14%]">租户授权</TableHead>
-              <TableHead className="w-[14%]">状态</TableHead>
+              <TableHead className="w-[3%]"><span className="sr-only">状态概览</span></TableHead>
+              <TableHead className="w-[18%]">线路</TableHead>
+              <TableHead className="w-[16%]">客户端访问地址</TableHead>
+              <TableHead className="w-[16%]">节点接收地址</TableHead>
+              <TableHead className="w-[13%]">端口容量</TableHead>
+              <TableHead className="w-[13%]">租户授权</TableHead>
+              <TableHead className="w-[16%]">状态</TableHead>
               <TableHead className="w-[5%]">
                 <span className="sr-only">操作</span>
               </TableHead>
@@ -161,7 +179,7 @@ export function LinesPage() {
           setDeleting(line);
         }}
       />
-      <LineFormDialog
+      <LineFormSheet
         open={formOpen}
         onOpenChange={setFormOpen}
         line={editing}
@@ -213,6 +231,11 @@ function LineRow({
 
   return (
     <ClickableTableRow onOpen={onOpen} label={`查看线路 ${line.name}`}>
+      {/* 健康状况用行首一个圆点表达，和转发表同一个组件 */}
+      <TableCell data-label="状态" className="pr-0">
+        <StatusDotSummary state={line} />
+      </TableCell>
+
       {/* 每个单元格只放一行：堆两个块元素照样会把行撑高，h-14 只是最小高度 */}
       <TableCell data-label="线路" data-card-primary="true">
         <div className="flex min-w-0 items-center gap-2">
@@ -247,12 +270,9 @@ function LineRow({
         )}
       </TableCell>
 
+      {/* 颜色由行首那个点承担，这一列只出字——和转发表逐字一致 */}
       <TableCell data-label="状态">
-        {/*
-         * 两行写法，和操作记录一致。原来用徽章，14% 的列装不下，
-         * 最后一行那枚红徽章被切成半个字加半个图标露在列外。
-         */}
-        <StatusSummary state={line} stacked />
+        <StatusSummary state={line} plain />
       </TableCell>
 
       <TableCell data-card-actions="true">

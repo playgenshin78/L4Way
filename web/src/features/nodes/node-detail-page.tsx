@@ -20,7 +20,7 @@ import type { L4WayNode } from "@/lib/api/types";
 import { formatDateTime, formatRelative } from "@/lib/utils";
 import { FabricConnectionsCard } from "./fabric-connections-card";
 import { useDeletePendingNode, useNodeOptions, useNodes, useRevokeNode, useUninstallNode, useUpgradeNode } from "./hooks";
-import { NodeConfigurationDialog } from "./node-configuration-dialog";
+import { NodeConfigurationSheet } from "./node-configuration-sheet";
 import { ProtocolPolicyEditor } from "./protocol-policy-editor";
 
 /** 危险操作：一行说明 + 一个按钮，说明讲清后果 */
@@ -34,7 +34,7 @@ function DangerRow({
   action: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-b border-danger-line/50 px-card py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 border-t border-danger-line/50 px-card py-3.5 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="text-body font-medium">{title}</p>
         <p className="mt-0.5 text-body-sm text-muted-foreground">{description}</p>
@@ -209,7 +209,8 @@ export function NodeDetailPage() {
                     {node.roles.map((role) => (role === "ingress" ? "接收流量" : "连接目标")).join("、") || "未配置"}
                   </DescriptionItem>
                   <DescriptionItem term="最大转发数" mono>{node.capacity.max_forwards || "未限制"}</DescriptionItem>
-                  <DescriptionItem term="故障域" mono>{node.failure_domain || "默认"}</DescriptionItem>
+                  {/* 有真值才走等宽；"默认"是中文，塞进 mono 里字形立刻散架 */}
+                  <DescriptionItem term="故障域" mono={Boolean(node.failure_domain)}>{node.failure_domain || "默认"}</DescriptionItem>
                 </DescriptionList>
               </CardContent>
             </Card>
@@ -240,7 +241,8 @@ export function NodeDetailPage() {
                 <CardTitle>维护操作</CardTitle>
               </CardHeader>
               <CardContent className="pt-0">
-                <div className="flex flex-col gap-3 rounded-lg border p-card sm:flex-row sm:items-center sm:justify-between">
+                {/* 卡里不再套第二个框：一张卡就一条内容，外面那圈边是多余的 */}
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="text-body font-medium">在线升级 Agent</p>
                     <p className="mt-0.5 text-body-sm text-muted-foreground">
@@ -257,8 +259,13 @@ export function NodeDetailPage() {
               </CardContent>
             </Card>
 
-            <Card className="border-danger-line">
-              <CardHeader>
+            {/*
+             * overflow-hidden：内容区是整宽的分隔行，不裁剪的话最后一行的
+             * 底色和分隔线会平着切过卡片的圆角，四个角看上去是被削掉的。
+             * pb-2 也去掉——行自己带 py，CardHeader 之外不再另加一截底部留白。
+             */}
+            <Card className="overflow-hidden border-danger-line">
+              <CardHeader className="pb-3">
                 <CardTitle className="text-danger-ink">危险操作</CardTitle>
               </CardHeader>
               <CardContent className="p-0">
@@ -310,13 +317,14 @@ export function NodeDetailPage() {
                 ) : null}
 
                 {!uninstallState.allowed && !revoked && !canDeletePending ? (
-                  <div className="px-card pb-4">
-                    <BlockedHint reason={uninstallState.reason} />
+                  /* 和 DangerRow 同一套 px/py；BlockedHint 自带 mt-1，这里不再叠 pb */
+                  <div className="border-t border-danger-line/50 px-card py-3.5">
+                    <BlockedHint reason={uninstallState.reason} className="mt-0" />
                   </div>
                 ) : null}
 
                 {revoked ? (
-                  <p className="px-card py-4 text-body-sm text-muted-foreground">
+                  <p className="px-card py-3.5 text-body-sm text-muted-foreground">
                     身份已吊销，这台机器不能再接入。它上面剩下的东西需要你自己上机清理。
                   </p>
                 ) : null}
@@ -326,7 +334,7 @@ export function NodeDetailPage() {
         </TabsContent>
       </Tabs>
 
-      <NodeConfigurationDialog node={node} open={configurationOpen} onOpenChange={setConfigurationOpen} />
+      <NodeConfigurationSheet node={node} open={configurationOpen} onOpenChange={setConfigurationOpen} />
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}

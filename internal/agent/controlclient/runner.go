@@ -51,7 +51,15 @@ type StateStore interface {
 }
 
 type Config struct {
-	Target             string
+	Target string
+	/*
+	 * FallbackTargets 是 Target 连不上时依次尝试的备用地址。
+	 *
+	 * 管理员改了接入地址之后，新地址通过期望状态下发；但当时离线的机器收不到，
+	 * 醒来还是往旧地址连。反过来，已经换到新地址的机器如果新地址被写错了，
+	 * 也需要一条退路。两边都留着，Agent 才不会因为一次改错就永久失联。
+	 */
+	FallbackTargets    []string
 	NodeID             string
 	AgentVersion       string
 	Credentials        credentials.TransportCredentials
@@ -162,18 +170,15 @@ func capabilitiesWithoutFabric(capabilities []*controlv1.Capability) []*controlv
 	return result
 }
 
+/*
+targetsBeforeRotation 是换用下一个地址前，在当前地址上允许连续失败的次数。
+
+3 次配合退避大约是半分钟：短到改错地址能自己回来，长到一次网络抖动不会
+让 Agent 在两个地址之间反复横跳。
+*/
+const targetsBeforeRotation = 3
+
 func (r *Runner) Run(ctx context.Context) error {
-	connection, err := grpc.NewClient(
-		r.config.Target,
-		grpc.WithTransportCredentials(r.config.Credentials.Clone()),
-		grpc.WithConnectParams(grpc.ConnectParams{Backoff: grpcbackoff.Config{BaseDelay: time.Second, Multiplier: 1.6, Jitter: .2, MaxDelay: 30 * time.Second}, MinConnectTimeout: 10 * time.Second}),
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(int(spec.MaxDesiredJSONBytes+1<<20))),
-	)
-	if err != nil {
-		return fmt.Errorf("create controller connection: %w", err)
-	}
-	defer connection.Close()
-	client := controlv1.NewAgentControlClient(connection)
 	maintenanceContext, stopMaintenance := context.WithCancel(ctx)
 	defer stopMaintenance()
 	localResults := make(chan agent.Result, 1)
@@ -181,20 +186,46 @@ func (r *Runner) Run(ctx context.Context) error {
 	healthReady := make(chan struct{}, 1)
 	commandResults := make(chan commandCompletion, 8)
 	go r.runLocalMaintenance(maintenanceContext, localResults, usageReady, healthReady)
+
+	targets := append([]string{r.config.Target}, r.config.FallbackTargets...)
+	index := 0
 	delay := time.Second
+	failures := 0
 	for {
+		target := targets[index%len(targets)]
+		connection, err := grpc.NewClient(
+			target,
+			grpc.WithTransportCredentials(r.config.Credentials.Clone()),
+			grpc.WithConnectParams(grpc.ConnectParams{Backoff: grpcbackoff.Config{BaseDelay: time.Second, Multiplier: 1.6, Jitter: .2, MaxDelay: 30 * time.Second}, MinConnectTimeout: 10 * time.Second}),
+			grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(int(spec.MaxDesiredJSONBytes+1<<20))),
+		)
+		if err != nil {
+			return fmt.Errorf("create controller connection: %w", err)
+		}
+		client := controlv1.NewAgentControlClient(connection)
 		startedAt := r.now()
-		err := r.runSession(ctx, client, localResults, usageReady, healthReady, commandResults)
+		err = r.runSession(ctx, client, localResults, usageReady, healthReady, commandResults)
+		connection.Close()
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		if fatalSessionError(err) {
 			return err
 		}
+		// 会话撑过一分钟就算这个地址是好的：退避和失败计数一起归零。
 		if r.now().Sub(startedAt) >= time.Minute {
 			delay = time.Second
+			failures = 0
+		} else {
+			failures++
 		}
-		r.logger.Warn("control stream disconnected; retaining last-known-good dataplane", "error", err, "retry_in", delay)
+		if failures >= targetsBeforeRotation && len(targets) > 1 {
+			index++
+			failures = 0
+			r.logger.Warn("controller address unreachable; trying the next known address",
+				"failed_target", target, "next_target", targets[index%len(targets)])
+		}
+		r.logger.Warn("control stream disconnected; retaining last-known-good dataplane", "error", err, "target", target, "retry_in", delay)
 		jitter := time.Duration(rand.Int64N(int64(delay/3 + 1)))
 		select {
 		case <-ctx.Done():
@@ -615,7 +646,38 @@ func (r *Runner) applySnapshot(parent context.Context, snapshot *controlv1.Desir
 	result.ErrorCode = controlv1.ApplyErrorCode_APPLY_ERROR_CODE_NONE
 	result.ErrorMessage = ""
 	result.ObservedAtUnix = r.now().Unix()
+	// 数据面已经落地之后才记地址：反过来的话，一次 apply 失败会留下一个
+	// 指向新地址、而数据面还停在旧配置上的 Agent。
+	r.rememberControllerContact(desired)
 	return result
+}
+
+/*
+rememberControllerContact 把这一版期望状态里的接入地址记到磁盘上。
+
+下次重连时它排在出厂地址前面。写失败只记日志：这一版的转发已经生效了，
+不该因为一个地址文件写不进去就把整次 apply 判成失败——真到了连不上的时候，
+出厂地址仍然是活的退路。
+*/
+func (r *Runner) rememberControllerContact(desired spec.DesiredState) {
+	contact := desired.ControllerContact
+	if contact == nil || contact.Empty() || strings.TrimSpace(r.config.StateDirectory) == "" {
+		return
+	}
+	current, err := agent.LoadContact(r.config.StateDirectory)
+	if err == nil && current.SameAs(*contact) {
+		return
+	}
+	record := agent.ContactRecord{
+		IP: contact.IP, EnrollPort: contact.EnrollPort, ControlPort: contact.ControlPort,
+		Generation: desired.Generation,
+	}
+	if err := agent.SaveContact(r.config.StateDirectory, record); err != nil {
+		r.logger.Warn("remember controller contact", "error", err)
+		return
+	}
+	r.logger.Info("controller contact updated; it will be used on the next reconnect",
+		"target", record.ControlTarget(), "generation", desired.Generation)
 }
 
 func (r *Runner) buildHello() (*controlv1.AgentHello, *controlv1.ApplyResult, error) {

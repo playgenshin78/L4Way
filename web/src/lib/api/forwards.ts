@@ -139,6 +139,7 @@ export async function listForwards(query: ForwardListQuery): Promise<Paginated<F
       search: query.search,
       status: query.status,
       protocol: query.protocol,
+      tenant_scope: query.tenant_scope,
     })}`,
   );
   return { items: raw.items.map(toForward), total: raw.total, page, page_size: pageSize };

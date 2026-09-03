@@ -77,6 +77,8 @@ export default {
           ink: "hsl(var(--status-info-ink))",
           line: "hsl(var(--status-info-line))",
         },
+        /* 浮层遮罩：深浅各有自己的值，不从 foreground 兑 */
+        scrim: "hsl(var(--scrim) / var(--scrim-alpha))",
         surface: {
           page: "hsl(var(--surface-page))",
           raised: "hsl(var(--surface-raised))",

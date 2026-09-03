@@ -43,7 +43,7 @@ describe("创建转发表单", () => {
     await loginAs("alice");
     const user = userEvent.setup();
     renderApp(<ForwardsPage />);
-    expect(await screen.findByText("203.0.113.10:20001")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "复制客户端访问地址的端口 20001" })).toBeInTheDocument();
 
     const dialog = await openCreateSheet(user);
     await selectAcmeLine(dialog);
@@ -114,18 +114,24 @@ describe("创建转发表单", () => {
     expect(within(dialog).getByLabelText("手动指定入口端口")).toBeInTheDocument();
   });
 
-  it("检查目标是按行触发的一次性诊断，默认不占位、结果留在行内", async () => {
+  it("检查目标是按行触发的一次性诊断，结果落在状态列而不是挤掉目标端口", async () => {
     await loginAs("alice");
     const user = userEvent.setup();
     renderApp(<ForwardsPage />);
-    await screen.findByText("203.0.113.10:20001");
+    await screen.findByRole("button", { name: "复制客户端访问地址的端口 20001" });
 
-    // 默认没有任何检查结果——否则目标地址列会一行有一行没有，参差不齐
+    // 默认没有任何检查结果
     expect(screen.queryByText(/12 ms|不可达/)).not.toBeInTheDocument();
 
     await user.click(screen.getAllByRole("button", { name: /管理转发/ })[0]);
     await user.click(await screen.findByRole("menuitem", { name: /检查目标是否可连接/ }));
 
-    expect(await screen.findByText("12 ms")).toBeInTheDocument();
+    const latency = await screen.findByText("12 ms");
+    // 结果落在这一行的状态列里，目标端口没有被它挤掉：仍然是完整、可单独复制的一段
+    // 结果落在这一行的状态列里；目标地址列不受影响，端口没有被挤成省略号
+    const row = latency.closest("tr") as HTMLElement;
+    expect(row).not.toBeNull();
+    const target = row.querySelector('[data-label="目标地址"]');
+    expect(target?.textContent).toBe("10.0.1.15:25565");
   });
 });

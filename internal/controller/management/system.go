@@ -57,6 +57,11 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 			lastBackup = createdAt
 		}
 	}
+	settings, err := s.currentSettings(request.Context())
+	if err != nil {
+		s.internalError(writer, "read system settings", err)
+		return
+	}
 	writeData(writer, http.StatusOK, map[string]any{
 		"controller_version": s.config.ControllerVersion,
 		"agent_min_version":  s.config.AgentMinVersion,
@@ -70,8 +75,8 @@ func (s *Server) handleSystemStatus(writer http.ResponseWriter, request *http.Re
 		"last_backup_at":            lastBackup,
 		"nodes_online":              online,
 		"nodes_total":               activeNodes,
-		"node_install_configured":   validBootstrapAddress(s.config.PublicEnrollmentAddress) && validBootstrapAddress(s.config.PublicControlAddress),
-		"signed_release_configured": validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && strings.TrimSpace(s.config.NodeReleaseSigningPublicKey) != "",
+		"node_install_configured":   settings.Configured(),
+		"signed_release_configured": validHTTPSDownloadURL(s.config.NodeInstallerURL) && validHTTPSDownloadURL(s.config.NodeReleaseURL) && (settings.NodeReleaseKey != "" || strings.TrimSpace(s.config.NodeReleaseSigningPublicKey) != ""),
 		"nodes_upgrade_required":    upgradeRequired,
 		"cleanup_tasks_pending":     cleanupPending,
 	})

@@ -51,7 +51,12 @@ export function Topbar({ account }: { account: Account }) {
   }
 
   return (
-    <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur-md">
+    /*
+     * 不画 border-b：这条线只覆盖内容列，左端在侧边栏边上凭空断掉，
+     * 而侧边栏本身是"靠阴影表达高度、不画线"的。两套语言混用才是那股怪劲。
+     * 顶栏与内容的分离交给背景模糊和下面这层极浅的投影。
+     */
+    <header className="sticky top-0 z-20 bg-background/85 shadow-[0_1px_0_0_hsl(var(--border)/0.6)] backdrop-blur-md">
       <div className="flex h-14 items-center gap-2 px-4 sm:px-6">
         <Button
           variant="ghost"

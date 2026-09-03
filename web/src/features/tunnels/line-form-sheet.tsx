@@ -19,7 +19,16 @@ import { useCreateLine, useUpdateLine } from "./hooks";
 
 const schema = z.object({
   name: z.string().trim().min(1, "请输入线路名称").max(128, "线路名称不能超过 128 个字符"),
-  access_host: z.string().trim().min(1, "请输入客户端访问地址").refine((value) => !value.includes("://") && !value.includes("/"), "只填写 IP 或域名，不要包含协议和路径"),
+  /*
+   * 这一项只是"告诉租户连哪里"，不参与绑定，所以除了 IP 和域名还收三个通配写法：
+   * * 任意入口、0.0.0.0 本机全部 IPv4、:: 本机全部地址。
+   * 部署在 NAT 或多入口后面时，要说的本来就是"你连哪个都行"。
+   */
+  access_host: z
+    .string()
+    .trim()
+    .min(1, "请输入客户端访问地址")
+    .refine((value) => !value.includes("://") && !value.includes("/"), "只填写 IP、域名或 * / 0.0.0.0 / ::，不要包含协议和路径"),
   type: z.enum(["direct", "relay"]),
   ingress_node_id: z.string().min(1, "请选择承载节点"),
   exit_node_id: z.string(),
@@ -50,7 +59,7 @@ function isConnected(connections: FabricConnection[], first: string, second: str
   return connections.some((connection) => (connection.first_node_id === first && connection.second_node_id === second) || (connection.first_node_id === second && connection.second_node_id === first));
 }
 
-export function LineFormDialog({ open, onOpenChange, line, nodes, tenants, connections }: Props) {
+export function LineFormSheet({ open, onOpenChange, line, nodes, tenants, connections }: Props) {
   const create = useCreateLine();
   const update = useUpdateLine();
   const [serverError, setServerError] = useState<string | null>(null);
@@ -138,7 +147,7 @@ export function LineFormDialog({ open, onOpenChange, line, nodes, tenants, conne
 
             <section className="form-section">
               <FormField control={form.control} name="name" render={({ field }) => <FormItem><FormLabel>线路名称</FormLabel><FormControl><Input placeholder="例如：香港公网入口" disabled={!canEdit || pending} {...field} /></FormControl><FormDescription>租户创建转发时会看到这个名称。</FormDescription><FormMessage /></FormItem>} />
-              <FormField control={form.control} name="access_host" render={({ field }) => <FormItem><FormLabel>客户端访问地址</FormLabel><FormControl><Input className="font-mono" placeholder="例如 edge.example.com 或 203.0.113.10" disabled={!canEdit || pending} {...field} /></FormControl><FormDescription>用户真正连接的公网 IP、域名、上游 nftables 或负载均衡入口；无需与节点接收地址相同。</FormDescription><FormMessage /></FormItem>} />
+              <FormField control={form.control} name="access_host" render={({ field }) => <FormItem><FormLabel>客户端访问地址</FormLabel><FormControl><Input className="font-mono" placeholder="例如 203.0.113.10、edge.example.com 或 *" disabled={!canEdit || pending} {...field} /></FormControl><FormDescription>用户真正连接的公网 IP、域名、上游 nftables 或负载均衡入口；无需与节点接收地址相同。任意入口可填 * 、0.0.0.0 或 ::。</FormDescription><FormMessage /></FormItem>} />
               <FormField control={form.control} name="allow_new_forwards" render={({ field }) => <FormItem className="flex items-center justify-between gap-4 rounded-lg border p-3"><div><FormLabel>允许创建新转发</FormLabel><FormDescription>关闭后只保留现有业务，不影响已经运行的转发。</FormDescription></div><FormControl><Switch checked={field.value} onCheckedChange={field.onChange} disabled={!canEdit || pending} /></FormControl></FormItem>} />
             </section>
 
@@ -161,7 +170,7 @@ export function LineFormDialog({ open, onOpenChange, line, nodes, tenants, conne
               <div className="grid gap-2 sm:grid-cols-2">{tenants.map((tenant) => <FormField key={tenant.id} control={form.control} name="tenant_ids" render={({ field }) => <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-body"><Checkbox checked={field.value.includes(tenant.id)} disabled={!canEdit || pending} onCheckedChange={(checked) => field.onChange(checked ? [...new Set([...field.value, tenant.id])] : field.value.filter((id) => id !== tenant.id))} /><span className="min-w-0 truncate">{tenant.display_name}</span></label>} />)}</div>
             </section>
 
-            <SheetFooter className="sticky bottom-0 mt-auto border-t bg-background/95 py-4 backdrop-blur">
+            <SheetFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>取消</Button>
               <Button type="submit" disabled={pending || !canEdit}>{pending ? "提交中…" : isEdit ? "保存线路" : "创建线路"}</Button>
             </SheetFooter>

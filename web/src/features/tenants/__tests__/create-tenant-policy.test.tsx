@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { CreateTenantDialog } from "@/features/tenants/create-tenant-dialog";
+import { CreateTenantSheet } from "@/features/tenants/create-tenant-sheet";
 import { loginAs, renderApp, resetTestState } from "@/test/utils";
 
 describe("创建租户的目标地址限制", () => {
@@ -17,7 +17,7 @@ describe("创建租户的目标地址限制", () => {
   it("默认不填写网段时允许创建租户", async () => {
     await loginAs("owner");
     const user = userEvent.setup();
-    renderApp(<CreateTenantDialog open onOpenChange={() => undefined} />);
+    renderApp(<CreateTenantSheet open onOpenChange={() => undefined} />);
 
     await fillRequiredFields(user);
     await user.click(screen.getByRole("button", { name: "创建租户" }));
@@ -27,7 +27,7 @@ describe("创建租户的目标地址限制", () => {
 
   it("创建时不再要求填写目标网段，限制在租户详情中统一管理", async () => {
     await loginAs("owner");
-    renderApp(<CreateTenantDialog open onOpenChange={() => undefined} />);
+    renderApp(<CreateTenantSheet open onOpenChange={() => undefined} />);
 
     expect(screen.queryByLabelText("允许的目标网段")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("禁止的目标网段")).not.toBeInTheDocument();

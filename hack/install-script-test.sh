@@ -58,8 +58,10 @@ set_env_value() {
   controller_env["$2"]="$3"
 }
 
-PUBLIC_HOST="controller.example.com"
+PUBLIC_HOST="203.0.113.10"
 PUBLIC_HOST_SET=1
+PUBLIC_ENROLL_PORT="8443"
+PUBLIC_CONTROL_PORT="9443"
 RELEASE_URL="https://downloads.example/l4way/l4way-linux.tar.gz"
 RELEASE_SIGNING_PUBLIC_KEY_SET=0
 NODE_INSTALLER_URL_SET=0
@@ -75,18 +77,26 @@ INITIAL_NODE_ID_SET=0
 INITIAL_NODE_IP_SET=0
 apply_upgrade_env_overrides
 
-[[ "${controller_env[L4WAY_PUBLIC_ENROLL_ADDRESS]}" == "controller.example.com:8443" ]]
-[[ "${controller_env[L4WAY_PUBLIC_CONTROL_ADDRESS]}" == "controller.example.com:9443" ]]
+[[ "${controller_env[L4WAY_PUBLIC_ENROLL_ADDRESS]}" == "203.0.113.10:8443" ]]
+[[ "${controller_env[L4WAY_PUBLIC_CONTROL_ADDRESS]}" == "203.0.113.10:9443" ]]
 [[ "${controller_env[L4WAY_NODE_RELEASE_URL]}" == "${RELEASE_URL}" ]]
 [[ "${controller_env[L4WAY_NODE_INSTALLER_URL]}" == "https://downloads.example/l4way/install.sh" ]]
 [[ "${controller_env[L4WAY_NODE_RELEASE_SIGNING_PUBLIC_KEY]}" == "${RELEASE_SIGNING_PUBLIC_KEY}" ]]
 
 controller_env[L4WAY_NODE_RELEASE_URL]="https://stable.example/l4way.tar.gz"
 controller_env[L4WAY_NODE_INSTALLER_URL]="https://stable.example/install.sh"
-PUBLIC_HOST="new-controller.example.com"
+PUBLIC_HOST="198.51.100.7"
 apply_upgrade_env_overrides
 [[ "${controller_env[L4WAY_NODE_RELEASE_URL]}" == "https://stable.example/l4way.tar.gz" ]]
 [[ "${controller_env[L4WAY_NODE_INSTALLER_URL]}" == "https://stable.example/install.sh" ]]
+
+# 端口可自定义：8443/9443 只是默认值
+PUBLIC_ENROLL_PORT="18443"
+PUBLIC_CONTROL_PORT="19443"
+PUBLIC_HOST="203.0.113.10"
+apply_upgrade_env_overrides
+[[ "${controller_env[L4WAY_PUBLIC_ENROLL_ADDRESS]}" == "203.0.113.10:18443" ]]
+[[ "${controller_env[L4WAY_PUBLIC_CONTROL_ADDRESS]}" == "203.0.113.10:19443" ]]
 
 for mode in controller-upgrade controller-backup controller-restore; do
   grep -q "${mode})" "${root}/install.sh"

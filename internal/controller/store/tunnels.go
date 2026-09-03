@@ -74,19 +74,30 @@ func (t TunnelTemplate) Canonical() (TunnelTemplate, error) {
 	if !t.ListenAddress.IsValid() || !t.ListenAddress.Is4() || t.ListenAddress.IsUnspecified() || t.ListenAddress.IsMulticast() {
 		return TunnelTemplate{}, errors.New("入口 IP 无效")
 	}
+	/*
+	 * 客户端访问地址只用于展示和审计名（转发列表里那一列、install 命令里的提示），
+	 * 它不参与任何绑定——真正监听哪里由 ListenAddress 决定。
+	 * 所以这里可以收下几个"通配"写法：部署在 NAT 或多入口后面时，
+	 * 运维想告诉租户的就是"你连哪个地址都行"，而不是某一个具体 IP。
+	 */
 	t.AccessHost = strings.TrimSpace(t.AccessHost)
-	if t.AccessHost == "" {
+	switch t.AccessHost {
+	case "":
 		t.AccessHost = t.ListenAddress.String()
-	} else if address, err := netip.ParseAddr(t.AccessHost); err == nil {
-		address = address.Unmap()
-		if !address.Is4() || address.IsUnspecified() || address.IsMulticast() {
-			return TunnelTemplate{}, errors.New("客户端访问地址必须是有效的 IPv4 地址或域名")
+	case "*", "0.0.0.0", "::":
+		// 原样保留，不做归一化：这三个写法各自有各自的含义，改写会让人以为填错了
+	default:
+		if address, err := netip.ParseAddr(t.AccessHost); err == nil {
+			address = address.Unmap()
+			if address.IsMulticast() {
+				return TunnelTemplate{}, errors.New("客户端访问地址必须是有效的 IP 地址或域名")
+			}
+			t.AccessHost = address.String()
+		} else if hostname, err := spec.NormalizeHostname(t.AccessHost); err != nil {
+			return TunnelTemplate{}, errors.New("客户端访问地址必须是有效的 IP 地址或域名")
+		} else {
+			t.AccessHost = hostname
 		}
-		t.AccessHost = address.String()
-	} else if hostname, err := spec.NormalizeHostname(t.AccessHost); err != nil {
-		return TunnelTemplate{}, errors.New("客户端访问地址必须是有效的 IPv4 地址或域名")
-	} else {
-		t.AccessHost = hostname
 	}
 	if t.PortStart == 0 || t.PortEnd == 0 || t.PortStart > t.PortEnd {
 		return TunnelTemplate{}, errors.New("自动端口范围无效")

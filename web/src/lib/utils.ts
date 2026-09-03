@@ -11,6 +11,16 @@ import { extendTailwindMerge } from "tailwind-merge";
  */
 const twMerge = extendTailwindMerge({
   extend: {
+    /*
+     * 间距刻度同理，而且这一条更隐蔽：tailwind-merge 不认识 card / field 这些名字，
+     * 就不会把 `p-card` 和基类里的 `pt-0` 判成同一组，两个类一起留在 class 上，
+     * 最后由样式表里的先后顺序决定——`pt-0` 排在后面，于是赢了。
+     * 具体踩过的坑：<CardContent className="p-card"> 合并出 "p-card pt-0 p-card"，
+     * 节点详情页「协议拦截策略」的标题因此贴着卡片上边缘，只剩 1px。
+     */
+    theme: {
+      spacing: ["section", "card", "field", "inline"],
+    },
     classGroups: {
       "font-size": [{ text: ["display", "metric", "title", "heading", "body", "body-sm", "label", "data"] }],
     },

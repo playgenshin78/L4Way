@@ -114,6 +114,9 @@ func (s *Server) handleListForwards(writer http.ResponseWriter, request *http.Re
 	protocol := strings.ToLower(strings.TrimSpace(request.URL.Query().Get("protocol")))
 	tenantFilter := strings.TrimSpace(request.URL.Query().Get("tenant_id"))
 	lineFilter := strings.TrimSpace(request.URL.Query().Get("line_id"))
+	// tenant_scope 把列表分成"管理员自用"和"租户的"两半。管理员两边都要管，
+	// 混在一张表里既数不清也筛不出来。tenant_id 只能点名一个租户，表达不了"除自用外全部"。
+	tenantScope := strings.TrimSpace(request.URL.Query().Get("tenant_scope"))
 	for index := range record.Plan.Forwards {
 		forward := record.Plan.Forwards[index]
 		if session.Account.Role == iam.RoleTenant && forward.UserID != session.Account.TenantID {
@@ -129,6 +132,12 @@ func (s *Server) handleListForwards(writer http.ResponseWriter, request *http.Re
 			continue
 		}
 		if tenantFilter != "" && view.TenantID != tenantFilter {
+			continue
+		}
+		if tenantScope == "owner" && view.TenantID != ownerTenantID {
+			continue
+		}
+		if tenantScope == "tenants" && view.TenantID == ownerTenantID {
 			continue
 		}
 		if lineFilter != "" && view.LineID != lineFilter {
@@ -168,6 +177,11 @@ func (s *Server) handleListForwards(writer http.ResponseWriter, request *http.Re
 	}
 	writeData(writer, http.StatusOK, payload)
 }
+
+// ownerTenantID 是管理员自用转发的租户哨兵值。它同时出现在归属判断、
+// 线路授权和视图渲染里，之前每处都写成裸字面量 "owner"，
+// 和 iam.RoleOwner 那个"角色"是两个概念，混在一起读很容易看错。
+const ownerTenantID = "owner"
 
 func forwardMatchesSearch(view forwardView, search string) bool {
 	values := []string{
@@ -879,12 +893,12 @@ func (s *Server) forwardTenantID(request *http.Request, session iam.Session, req
 		return session.Account.TenantID, nil
 	}
 	if requested == "" {
-		return "owner", nil
+		return ownerTenantID, nil
 	}
 	if err := iam.ValidateInternalID("tenant_id", requested); err != nil {
 		return "", err
 	}
-	if requested == "owner" {
+	if requested == ownerTenantID {
 		return requested, nil
 	}
 	tenant, err := s.repository.TenantByID(request.Context(), requested)
@@ -898,7 +912,7 @@ func (s *Server) forwardTenantID(request *http.Request, session iam.Session, req
 }
 
 func (s *Server) authorizeForward(request *http.Request, session iam.Session, forward cluster.Forward, target spec.Endpoint, currentCount uint32) error {
-	if session.Account.Role == iam.RoleOwner && forward.UserID == "owner" {
+	if session.Account.Role == iam.RoleOwner && forward.UserID == ownerTenantID {
 		return nil
 	}
 	if session.Account.Role == iam.RoleTenant && forward.UserID != session.Account.TenantID {
@@ -1249,7 +1263,7 @@ func (s *Server) decorateForwardView(request *http.Request, view forwardView, ru
 		view.BindEndpoint = nil
 		view.PlanRevision = 0
 	}
-	if view.TenantID == "owner" {
+	if view.TenantID == ownerTenantID {
 		view.TenantName = "Owner"
 		return view
 	}
@@ -1275,7 +1289,7 @@ func (s *Server) resolveTunnelForwardInput(ctx context.Context, session iam.Sess
 	if !template.Enabled {
 		return forwardInput{}, fmt.Errorf("%w: 这条线路暂不允许创建新转发，请选择其他线路", iam.ErrForbidden)
 	}
-	if tenantID != "owner" && !template.AllowsTenant(tenantID) {
+	if tenantID != ownerTenantID && !template.AllowsTenant(tenantID) {
 		return forwardInput{}, fmt.Errorf("%w: 这条线路未分配给当前租户，请选择其他线路", iam.ErrForbidden)
 	}
 	if err := s.validateTunnelTemplatePlan(ctx, plan, template, true); err != nil {
@@ -1549,7 +1563,7 @@ func validateManagementListenIP(plan cluster.Plan, forward cluster.Forward) erro
 }
 
 func (s *Server) syncManagedUserPolicy(request *http.Request, plan *cluster.Plan, tenantID string) error {
-	if tenantID == "owner" {
+	if tenantID == ownerTenantID {
 		return nil
 	}
 	policy, err := s.repository.TenantPolicy(request.Context(), tenantID)

@@ -3,8 +3,7 @@ import { useState } from "react";
 
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { cn } from "@/lib/utils";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { FabricConnection, L4WayNode } from "@/lib/api/types";
 import { FabricConnectionDialog } from "./fabric-connection-dialog";
@@ -25,13 +24,16 @@ export function FabricConnectionsCard({ nodes, className }: { nodes: L4WayNode[]
   const eligibleNodeCount = nodes.filter((node) => node.node_status === "online" && node.configured && node.allow_new_work).length;
 
   return (
-    <Card className={cn("mb-4", className)}>
+    /* mb-4 去掉：两个调用点外面都是发 gap 的容器，这里再加下边距就是双份 */
+    <Card className={className}>
       {/*
-       * 这张卡不写自己的标题和说明：两个调用点都紧挨着已经说过一遍——
-       * 节点页外面是 <details> 的「节点连接 / 只有中转线路需要」，
-       * 详情页上面是同一句话的 Callout。套一层再说一遍就是三遍。
+       * 左边必须有东西。原来这一行只有右端一个「连接节点」按钮，
+       * 卡片顶部整条是空的，看着像标题没加载出来。
+       * 完整的说明由调用点承担（节点页的 <details>、详情页的 Callout），
+       * 这里只给一个短标题把这一行坐实。
        */}
-      <CardHeader className="flex-row items-center justify-end space-y-0 pb-3">
+      <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+        <CardTitle className="text-body">已建立的连接</CardTitle>
         <Button size="sm" onClick={() => setCreateOpen(true)} disabled={eligibleNodeCount < 2}><Plus aria-hidden />连接节点</Button>
       </CardHeader>
       <CardContent>

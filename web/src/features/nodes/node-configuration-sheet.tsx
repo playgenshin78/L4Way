@@ -37,7 +37,7 @@ function parseLabels(value: string): Record<string, string> | string {
   return result;
 }
 
-export function NodeConfigurationDialog({ node, open, onOpenChange }: { node: L4WayNode | null; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function NodeConfigurationSheet({ node, open, onOpenChange }: { node: L4WayNode | null; open: boolean; onOpenChange: (open: boolean) => void }) {
   const update = useUpdateNodeConfiguration();
   const [allowNewWork, setAllowNewWork] = useState(true);
   const [selectedRoles, setSelectedRoles] = useState<NodeRole[]>(["ingress", "exit"]);
@@ -150,7 +150,7 @@ export function NodeConfigurationDialog({ node, open, onOpenChange }: { node: L4
             </div>
           </details>
         </div>
-        <SheetFooter className="sticky bottom-0 mt-5 border-t bg-background/95 py-4 backdrop-blur"><Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>取消</Button><Button onClick={save} disabled={update.isPending || !canConfigure}>{update.isPending ? "提交中…" : "保存节点配置"}</Button></SheetFooter>
+        <SheetFooter className="mt-5"><Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>取消</Button><Button onClick={save} disabled={update.isPending || !canConfigure}>{update.isPending ? "提交中…" : "保存节点配置"}</Button></SheetFooter>
       </SheetContent>
     </Sheet>
   );

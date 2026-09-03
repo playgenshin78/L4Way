@@ -666,6 +666,11 @@ func (s *Store) schedulePlanTx(ctx context.Context, tx *transaction, plan cluste
 	if err := loadForwardCleanupDesired(ctx, tx, plan.ID, compiled); err != nil {
 		return ClusterApplyResult{}, err
 	}
+	// 接入地址跟着期望状态走，编译完之后统一贴上：编译器管的是转发和拓扑，
+	// "去哪里找 Controller" 不属于它的输入。
+	if err := applyControllerContact(ctx, tx, compiled); err != nil {
+		return ClusterApplyResult{}, err
+	}
 	metadataChanged := force || action != "health_reconcile" || len(retired) != 0 || !placementsEqual(previous, placed.Placements)
 	result := ClusterApplyResult{PlanID: plan.ID, Revision: plan.Revision, Placements: placed.Placements, Alerts: placed.Alerts, PreviousRevision: previousRevision}
 	if err := syncClusterAlerts(ctx, tx, plan, actor, placed.Alerts); err != nil {
@@ -768,6 +773,95 @@ func (s *Store) schedulePlanTx(ctx context.Context, tx *transaction, plan cluste
 	result.RolloutID = rolloutID
 	result.Scheduled = true
 	return result, nil
+}
+
+/*
+applyControllerContact 把当前设置里的接入地址贴到期望状态上。
+
+只贴给声明了 agent.controller-contact 的节点。期望状态是用 DisallowUnknownFields
+解码的：老版本 Agent 看到不认识的字段会把整份快照判成 INVALID_SNAPSHOT，
+从此再也应用不了任何配置——升级 Controller 之后全场节点一起同步失败。
+所以这个字段必须由 Agent 先声明认识，才能发给它。
+
+设置没配全时什么都不做——那种情况下 Agent 现在用的地址一定比一份空值更对。
+*/
+func applyControllerContact(ctx context.Context, tx *transaction, desired map[string]spec.DesiredState) error {
+	rows, err := tx.Query(ctx, `SELECT key,value FROM system_settings WHERE key IN ($1,$2,$3)`,
+		SettingNodePublicIP, SettingNodeEnrollPort, SettingNodeControlPort)
+	if err != nil {
+		return fmt.Errorf("read controller contact settings: %w", err)
+	}
+	values := make(map[string]string)
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan controller contact setting: %w", err)
+		}
+		values[key] = value
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate controller contact settings: %w", err)
+	}
+	rows.Close()
+	contact := spec.ControllerContact{
+		IP:          values[SettingNodePublicIP],
+		EnrollPort:  parseUint16(values[SettingNodeEnrollPort]),
+		ControlPort: parseUint16(values[SettingNodeControlPort]),
+	}
+	if contact.Empty() {
+		return nil
+	}
+	supported, err := nodesSupportingControllerContact(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for nodeID, state := range desired {
+		if !supported[nodeID] {
+			continue
+		}
+		copied := contact
+		state.ControllerContact = &copied
+		desired[nodeID] = state
+	}
+	return nil
+}
+
+// nodesSupportingControllerContact 读出哪些节点声明了 agent.controller-contact。
+func nodesSupportingControllerContact(ctx context.Context, tx *transaction) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `SELECT id,capabilities FROM nodes`)
+	if err != nil {
+		return nil, fmt.Errorf("read node capabilities: %w", err)
+	}
+	defer rows.Close()
+	supported := make(map[string]bool)
+	for rows.Next() {
+		var nodeID string
+		var raw []byte
+		if err := rows.Scan(&nodeID, &raw); err != nil {
+			return nil, fmt.Errorf("scan node capabilities: %w", err)
+		}
+		var capabilities []struct {
+			Name    string `json:"name"`
+			Version uint32 `json:"version"`
+		}
+		if err := json.Unmarshal(raw, &capabilities); err != nil {
+			// 读不懂就当作不支持：漏发一次地址只是这台机器晚点切换，
+			// 错发一次却会让它彻底停止应用配置。
+			continue
+		}
+		for _, capability := range capabilities {
+			if capability.Name == "agent.controller-contact" && capability.Version >= 1 {
+				supported[nodeID] = true
+				break
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate node capabilities: %w", err)
+	}
+	return supported, nil
 }
 
 func changedDesiredStates(current, target map[string]spec.DesiredState) map[string]spec.DesiredState {

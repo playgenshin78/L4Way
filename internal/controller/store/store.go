@@ -168,6 +168,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 		"migrations/007_private_target_policy.sql",
 		"migrations/008_ux_state_model.sql",
 		"migrations/009_audit_resource_names.sql",
+		"migrations/010_system_settings.sql",
 	}
 	for version, path := range paths {
 		migrationVersion := int64(version + 1)

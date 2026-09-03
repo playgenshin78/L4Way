@@ -44,10 +44,15 @@ function MetricSegment({
       </span>
       <div className="min-w-0">
         <p className="text-label text-muted-foreground">{label}</p>
-        <p className="mt-0.5 flex items-baseline gap-2">
-          <span className="text-title tabular-nums">{value}</span>
+        {/*
+          * 整体按视觉中线对齐，不用 items-baseline。
+          * 基线对齐会把小字这一组按它自己的基线钉在 22px 数字的基线上，
+          * 那颗 6px 的圆点于是沉到数字底边，看着像掉下去了。
+          */}
+        <p className="mt-0.5 flex items-center gap-2">
+          <span className="text-title leading-none tabular-nums">{value}</span>
           {note ? (
-            <span className="flex min-w-0 items-center gap-1.5 text-body-sm text-muted-foreground">
+            <span className="flex min-w-0 items-center gap-1.5 text-body-sm leading-none text-muted-foreground">
               <StatusDot tone={tone ?? "neutral"} />
               <span className="truncate">{note}</span>
             </span>
@@ -64,7 +69,7 @@ export function OverviewPage() {
     queryFn: getSummary,
     refetchInterval: (query) => (isResourceBusy(query.state.data?.state) ? 1_500 : 30_000),
   });
-  const recent = useQuery({ queryKey: ["audit", "recent"], queryFn: () => listAudit({ page: 1, page_size: 5 }) });
+  const recent = useQuery({ queryKey: ["audit", "recent"], queryFn: () => listAudit({ page: 1, page_size: 8 }) });
 
   if (summary.isPending) {
     return (
@@ -148,7 +153,8 @@ export function OverviewPage() {
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle>需要处理</CardTitle>
             {data.attention.length ? (
-              <Button asChild variant="ghost" size="sm">
+              /* -mr-2 抵掉 ghost 按钮自己的 px-3：不这样按钮文字会比标题多缩 12px */
+              <Button asChild variant="ghost" size="sm" className="-mr-2">
                 <Link to="/operations">
                   <ListChecks aria-hidden />
                   后台任务
@@ -245,7 +251,7 @@ export function OverviewPage() {
       <Card>
         <CardHeader className="flex-row items-center justify-between">
           <CardTitle>最近活动</CardTitle>
-          <Button asChild variant="ghost" size="sm">
+          <Button asChild variant="ghost" size="sm" className="-mr-2">
             <Link to="/audit">
               查看审计
               <ChevronRight aria-hidden />
@@ -255,7 +261,7 @@ export function OverviewPage() {
         <CardContent className="pt-0">
           {recent.isPending ? (
             <div className="flex flex-col gap-2">
-              {Array.from({ length: 4 }).map((_, index) => (
+              {Array.from({ length: 6 }).map((_, index) => (
                 <Skeleton key={index} className="h-9" />
               ))}
             </div>

@@ -127,7 +127,7 @@ func TestManagementOwnerTenantAuthorizationAndCSRF(t *testing.T) {
 	commands := &fakeNodeCommander{}
 	server, err := New(repository, slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
 		SessionTTL: time.Hour, CookieSecure: false, ControllerPublicKey: securechannel.EncodePublicKey(controllerIdentity.Public),
-		PublicEnrollmentAddress: "controller.example:8443", PublicControlAddress: "controller.example:9443",
+		PublicEnrollmentAddress: "203.0.113.10:8443", PublicControlAddress: "203.0.113.10:9443",
 		NodeInstallerURL: "https://downloads.example/l4way/install.sh", NodeReleaseURL: "https://downloads.example/l4way/l4way-test.tar.gz", NodeReleaseSigningPublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 		NodeCommands: commands,
 	})
