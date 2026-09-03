@@ -1,0 +1,35 @@
+# 换行符。
+#
+# 这些文件最终都在 Linux 上被直接消费：install.sh 由 bash 执行，
+# systemd 单元和 env 由服务读取，nginx 配置由 nginx 读取。
+# 带上 CRLF 的话，`set -Eeuo pipefail\r` 会让 bash 报
+# "invalid option name"，env 里的值会多一个尾随 \r。
+#
+# 在 Windows 上检出时 core.autocrlf 会把仓库里的 LF 转成 CRLF，
+# 而 hack/build-release.sh 是直接从工作区拷文件进发行包的——
+# 于是在 Windows 上构建出来的包，一键安装脚本在 Linux 上第二行就挂。
+# 这里把它们钉成 LF，不管在什么系统上检出都一样。
+*.sh            text eol=lf
+*.service       text eol=lf
+*.example       text eol=lf
+*.conf          text eol=lf
+*.sql           text eol=lf
+*.yml           text eol=lf
+*.yaml          text eol=lf
+
+# 源码和文档同样统一成 LF，免得 diff 里出现整文件重写
+*.go            text eol=lf
+*.ts            text eol=lf
+*.tsx           text eol=lf
+*.css           text eol=lf
+*.json          text eol=lf
+*.md            text eol=lf
+LICENSE         text eol=lf
+Dockerfile      text eol=lf
+
+# 二进制与已生成产物不做任何转换
+*.png           binary
+*.tar.gz        binary
+*.sig           binary
+*.pb.go         -text
+pnpm-lock.yaml  -text
