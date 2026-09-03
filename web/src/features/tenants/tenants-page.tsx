@@ -139,8 +139,9 @@ export function TenantsPage() {
                     )}
                   </TableCell>
 
+                  {/* 颜色由行首那颗点承担，这一列只负责说出它叫什么 */}
                   <TableCell data-label="状态">
-                    <TenantStatusBadge status={tenant.status} />
+                    <TenantStatusBadge status={tenant.status} plain />
                   </TableCell>
                 </ClickableTableRow>
               );

@@ -34,10 +34,11 @@ type settingsView struct {
 }
 
 type pendingContactView struct {
-	NodeID            string `json:"node_id"`
-	AcknowledgedIP    string `json:"acknowledged_ip,omitempty"`
-	Online            bool   `json:"online"`
-	NeverAcknowledged bool   `json:"never_acknowledged"`
+	NodeID string `json:"node_id"`
+	// 这台机器现在实际在用的地址。空字符串表示它还没应用过任何带地址的配置，
+	// 也就是仍然在用安装时写进 systemd unit 的那个出厂地址。
+	CurrentAddress string `json:"current_address,omitempty"`
+	Online         bool   `json:"online"`
 }
 
 type settingsInput struct {
@@ -130,14 +131,10 @@ func (s *Server) settingsView(ctx context.Context, settings store.SystemSettings
 	if !settings.Configured() {
 		return view
 	}
-	acknowledged, err := s.repository.ListNodeContactAddresses(ctx)
-	if err != nil {
-		// 读不到确认状态不该让整个设置页打不开：地址本身仍然是准的，
-		// 少的只是"谁还没跟上"这一栏。
-		return view
-	}
 	nodes, err := s.repository.ListNodes(ctx, 500, 0)
 	if err != nil {
+		// 读不到节点列表不该让整个设置页打不开：地址本身仍然是准的，
+		// 少的只是"谁还没跟上"这一栏。
 		return view
 	}
 	now := s.config.Now().UTC()
@@ -145,16 +142,30 @@ func (s *Server) settingsView(ctx context.Context, settings store.SystemSettings
 		if node.RevokedAt != nil {
 			continue
 		}
-		record, seen := acknowledged[node.ID]
-		if seen && record.Matches(settings) {
+		/*
+		 * 「有没有确认」直接从这台机器已应用的那份期望状态里读，不另记一本账。
+		 *
+		 * 期望状态本来就带 generation 和 ack：它确认了第 N 代，就等于确认了
+		 * 第 N 代里的地址。之前用一张单独的表记这件事，而那张表的写入路径
+		 * 根本没接上——结果每台机器都永远显示"未确认"。
+		 */
+		applied, exists, err := s.repository.AppliedDesiredState(ctx, node.ID)
+		if err != nil {
 			continue
 		}
-		online := node.LastSeenAt != nil && now.Sub(node.LastSeenAt.UTC()) <= s.config.NodeOfflineAfter
+		current := ""
+		if exists && applied.ControllerContact != nil {
+			current = applied.ControllerContact.IP
+			if applied.ControllerContact.IP == settings.NodePublicIP &&
+				applied.ControllerContact.EnrollPort == settings.NodeEnrollPort &&
+				applied.ControllerContact.ControlPort == settings.NodeControlPort {
+				continue
+			}
+		}
 		view.PendingNodes = append(view.PendingNodes, pendingContactView{
-			NodeID:            node.ID,
-			AcknowledgedIP:    record.IP,
-			Online:            online,
-			NeverAcknowledged: !seen,
+			NodeID:         node.ID,
+			CurrentAddress: current,
+			Online:         node.LastSeenAt != nil && now.Sub(node.LastSeenAt.UTC()) <= s.config.NodeOfflineAfter,
 		})
 	}
 	return view

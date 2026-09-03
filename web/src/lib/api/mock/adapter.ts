@@ -1560,9 +1560,8 @@ route("PUT", "/system/settings", "owner", ({ body }) => {
         .filter((node) => node.node_status !== "revoked")
         .map((node) => ({
           node_id: node.id,
-          acknowledged_ip: mockSettings.node_public_ip,
+          current_address: mockSettings.node_public_ip,
           online: node.node_status === "online",
-          never_acknowledged: false,
         }));
     }
     mockSettings.node_public_ip = value;

@@ -210,13 +210,24 @@ export function NodeAccessCard() {
               <p className="text-body-sm font-medium text-warn-ink">
                 还有 {current.pending_nodes.length} 台机器没确认新地址
               </p>
-              <ul className="mt-2 flex flex-col gap-1">
+              {/*
+                * 必须写出它「现在在用哪个地址」。只说"未确认"等于把人晾在那儿：
+                * 那台机器到底还连不连得上、连的是哪儿，是决定敢不敢停旧监听的
+                * 唯一依据。
+                */}
+              <ul className="mt-2 flex flex-col gap-1.5">
                 {current.pending_nodes.map((node) => (
-                  <li key={node.node_id} className="flex items-center gap-2 text-body-sm">
+                  <li key={node.node_id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-body-sm">
                     <StatusDot tone={node.online ? "info" : "danger"} />
                     <span className="technical-value">{node.node_id}</span>
                     <span className="text-muted-foreground">
                       {node.online ? "在线，正在下发" : "离线，重新连上后才会收到"}
+                    </span>
+                    <span className="basis-full pl-4 text-label normal-case text-muted-foreground">
+                      当前使用：
+                      <span className="technical-value">
+                        {node.current_address ? node.current_address : "安装时写入的出厂地址"}
+                      </span>
                     </span>
                   </li>
                 ))}

@@ -80,7 +80,6 @@ type Repository interface {
 	ReadTenantQuotaUsage(context.Context, string, iam.TrafficQuotaMode, time.Time) (store.UsageQuota, error)
 	ReadSystemSettings(context.Context) (store.SystemSettings, error)
 	WriteSystemSettings(context.Context, store.SystemSettings) error
-	ListNodeContactAddresses(context.Context) (map[string]store.NodeContactAddress, error)
 }
 
 type NodeCommander interface {

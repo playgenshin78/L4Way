@@ -184,9 +184,9 @@ export interface SystemSettings {
 
 export interface PendingContactNode {
   node_id: string;
-  acknowledged_ip?: string;
+  /** 这台机器现在实际在用的地址；空表示它还在用安装时那个出厂地址 */
+  current_address?: string;
   online: boolean;
-  never_acknowledged: boolean;
 }
 
 export interface SystemSettingsInput {

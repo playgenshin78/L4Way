@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -208,67 +207,6 @@ func (s *Store) SeedSystemSettings(ctx context.Context, settings SystemSettings)
 		return fmt.Errorf("commit system settings seed: %w", err)
 	}
 	return nil
-}
-
-// NodeContactAddress 是某台节点已经确认收到的接入地址。
-type NodeContactAddress struct {
-	NodeID         string     `json:"node_id"`
-	IP             string     `json:"ip"`
-	EnrollPort     uint16     `json:"enroll_port"`
-	ControlPort    uint16     `json:"control_port"`
-	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
-}
-
-// Matches 判断这台节点确认的地址是不是当前设置。不匹配就说明它还停在旧地址上。
-func (a NodeContactAddress) Matches(settings SystemSettings) bool {
-	return a.IP == settings.NodePublicIP &&
-		a.EnrollPort == settings.NodeEnrollPort &&
-		a.ControlPort == settings.NodeControlPort
-}
-
-func (s *Store) RecordNodeContactAddress(ctx context.Context, nodeID string, settings SystemSettings, at time.Time) error {
-	if _, err := s.pool.Exec(ctx, `
-INSERT INTO node_contact_addresses(node_id,acknowledged_ip,acknowledged_enroll_port,acknowledged_control_port,acknowledged_at)
-VALUES ($1,$2,$3,$4,$5)
-ON CONFLICT(node_id) DO UPDATE SET
-  acknowledged_ip=excluded.acknowledged_ip,
-  acknowledged_enroll_port=excluded.acknowledged_enroll_port,
-  acknowledged_control_port=excluded.acknowledged_control_port,
-  acknowledged_at=excluded.acknowledged_at`,
-		nodeID, settings.NodePublicIP, settings.NodeEnrollPort, settings.NodeControlPort, at.UTC()); err != nil {
-		return fmt.Errorf("record node contact address: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) ListNodeContactAddresses(ctx context.Context) (map[string]NodeContactAddress, error) {
-	rows, err := s.pool.Query(ctx, `
-SELECT node_id,acknowledged_ip,acknowledged_enroll_port,acknowledged_control_port,acknowledged_at
-FROM node_contact_addresses`)
-	if err != nil {
-		return nil, fmt.Errorf("list node contact addresses: %w", err)
-	}
-	defer rows.Close()
-	result := make(map[string]NodeContactAddress)
-	for rows.Next() {
-		var item NodeContactAddress
-		var enroll, control int64
-		var acknowledged sql.NullTime
-		if err := rows.Scan(&item.NodeID, &item.IP, &enroll, &control, &acknowledged); err != nil {
-			return nil, fmt.Errorf("scan node contact address: %w", err)
-		}
-		item.EnrollPort = uint16(enroll)
-		item.ControlPort = uint16(control)
-		if acknowledged.Valid {
-			at := acknowledged.Time.UTC()
-			item.AcknowledgedAt = &at
-		}
-		result[item.NodeID] = item
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate node contact addresses: %w", err)
-	}
-	return result, nil
 }
 
 /*
