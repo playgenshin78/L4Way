@@ -100,7 +100,10 @@ jobs:
             printf '%s\n' "${output}" >&2
             exit 1
           }
-          printf '%s\n' "${output}" | grep -q -- '--public-host'
+          # 用 here-string 而不是管道：`... | grep -q` 里 grep 匹配到就退出、
+          # 关掉管道，左边可能收到 SIGPIPE，一旦哪天这个 step 加上 pipefail
+          # 就会变成假失败。这个坑刚在下面那个 job 里踩过一次。
+          grep -q -- '--public-host' <<<"${output}"
 
       # 真出过的事故：在 Windows 上构建时 core.autocrlf 把工作区转成 CRLF，
       # 而发行脚本直接从工作区拷文件，于是 `set -Eeuo pipefail\r` 让 bash 报
@@ -138,6 +141,14 @@ jobs:
           archive="dist/l4way-ci-dry-run.tar.gz"
           [[ -s "${archive}" ]]
           (cd dist && sha256sum --check l4way-ci-dry-run.tar.gz.sha256)
+
+          # 先把清单落到文件里再逐项比对，不要 `tar | grep -q`：
+          # grep -q 匹配到就立刻退出并关掉管道，tar 收到 SIGPIPE，
+          # 而 set -o pipefail 会把整条管道判成失败——于是第一个文件就被
+          # 误报成「缺少」，尽管它明明在包里。顺带也少跑十几次 tar。
+          listing="$(mktemp)"
+          tar -tzf "${archive}" > "${listing}"
+
           # 该在包里的东西一样都不能少
           for required in \
             l4way-ci-dry-run/install.sh \
@@ -151,13 +162,13 @@ jobs:
             l4way-ci-dry-run/bin/l4way-agent-linux-amd64 \
             l4way-ci-dry-run/bin/l4way-agent-linux-arm64 \
             l4way-ci-dry-run/web/index.html; do
-            tar -tzf "${archive}" | grep -qx "${required}" || {
+            grep -qx "${required}" "${listing}" || {
               echo "发行包缺少 ${required}" >&2
               exit 1
             }
           done
           # 内部决策记录不进发行包
-          if tar -tzf "${archive}" | grep -q 'PROJECT.md'; then
+          if grep -q 'PROJECT.md' "${listing}"; then
             echo "发行包不应包含内部文档 PROJECT.md" >&2
             exit 1
           fi
