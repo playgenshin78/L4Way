@@ -31,9 +31,11 @@ while IFS= read -r candidate; do
     echo "CRLF in release text file; Linux will not run it: ${candidate}" >&2
     found=1
   fi
-done < <(find "$@" -type f \
+done < <(find "$@" \
+  \( -name node_modules -o -name .git -o -name dist -o -name .cache \) -prune -o \
+  -type f \
   \( -name '*.sh' -o -name '*.service' -o -name '*.example' -o -name '*.conf' \
-     -o -name '*.md' -o -name 'VERSION' -o -name 'SHA256SUMS' \) 2>/dev/null)
+     -o -name '*.md' -o -name 'VERSION' -o -name 'SHA256SUMS' \) -print 2>/dev/null)
 
 if [[ "${found}" -ne 0 ]]; then
   echo "refusing to publish a release that cannot run on Linux" >&2

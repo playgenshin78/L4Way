@@ -9,7 +9,6 @@ stage="${output_root}/${release_name}"
 archive="${output_root}/${release_name}.tar.gz"
 checksum="${archive}.sha256"
 signature="${checksum}.sig"
-signing_public_key_file="${checksum}.pub"
 require_signature="${L4WAY_REQUIRE_RELEASE_SIGNATURE:-0}"
 
 if [[ ! "${version}" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -28,7 +27,7 @@ if [[ -n "${L4WAY_RELEASE_SIGNING_CONTROLLER_KEY:-}" && ! -f "${L4WAY_RELEASE_SI
   echo "L4WAY_RELEASE_SIGNING_CONTROLLER_KEY does not exist" >&2
   exit 2
 fi
-if [[ -e "${stage}" || -e "${archive}" || -e "${checksum}" || -e "${signature}" || -e "${signing_public_key_file}" ]]; then
+if [[ -e "${stage}" || -e "${archive}" || -e "${checksum}" || -e "${signature}" ]]; then
   echo "release output already exists: ${release_name}" >&2
   exit 2
 fi
@@ -108,11 +107,21 @@ if [[ -n "${L4WAY_RELEASE_SIGNING_CONTROLLER_KEY:-}" ]]; then
     echo "release signature was not created" >&2
     exit 1
   }
-  printf '%s\n' "${signing_public_key}" > "${signing_public_key_file}"
-  chmod 0644 "${checksum}" "${signature}" "${signing_public_key_file}"
+  # 不再产出 .pub 文件：安装器验签用的是 install.sh 里固定的那份公钥，从来不下载它；
+  # Release 页面本身也会显示每个资产的 SHA-256。这里只打印出来供人工核对。
+  chmod 0644 "${checksum}" "${signature}"
   echo "release signature: ${signature}"
-  echo "release signing public key file: ${signing_public_key_file}"
   echo "release signing public key: ${signing_public_key}"
+
+  # 签名公钥必须和 install.sh 里固定的那份一致。不一致时装出来的节点会全部
+  # 验签失败，而那要等到第一台节点接入才暴露——在这里当场拦住。
+  pinned_key="$(sed -nE 's/^DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="([^"]+)"$/\1/p' "${root}/install.sh")"
+  if [[ "${pinned_key}" != "${signing_public_key}" ]]; then
+    echo "signing key does not match DEFAULT_RELEASE_SIGNING_PUBLIC_KEY in install.sh" >&2
+    echo "  installer pins: ${pinned_key}" >&2
+    echo "  signed with:    ${signing_public_key}" >&2
+    exit 1
+  fi
 elif [[ "${require_signature}" == "1" ]]; then
   echo "release signature was required but not created" >&2
   exit 1

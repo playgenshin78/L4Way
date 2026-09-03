@@ -80,7 +80,6 @@ jobs:
             "${archive}" \
             "${archive}.sha256" \
             "${archive}.sha256.sig" \
-            "${archive}.sha256.pub" \
             "dist/install.sh"; do
             [[ -s "${asset}" ]] || {
               echo "Required release asset is missing or empty: ${asset}" >&2
@@ -88,11 +87,6 @@ jobs:
             }
           done
           (cd dist && sha256sum --check "l4way-${VERSION}.tar.gz.sha256")
-          actual_signing_public_key="$(tr -d '\r\n' < "${archive}.sha256.pub")"
-          [[ "${actual_signing_public_key}" == "${EXPECTED_SIGNING_PUBLIC_KEY}" ]] || {
-            echo "Release signing key does not match L4WAY_RELEASE_SIGNING_PUBLIC_KEY; refusing an implicit key rotation" >&2
-            exit 1
-          }
           installer_signing_public_key="$(sed -nE 's/^DEFAULT_RELEASE_SIGNING_PUBLIC_KEY="([^"]+)"$/\1/p' dist/install.sh)"
           [[ "${installer_signing_public_key}" == "${EXPECTED_SIGNING_PUBLIC_KEY}" ]] || {
             echo "Installer pinned key does not match L4WAY_RELEASE_SIGNING_PUBLIC_KEY" >&2
@@ -109,7 +103,6 @@ jobs:
           cp "${archive}" dist/l4way-linux.tar.gz
           (cd dist && sha256sum l4way-linux.tar.gz > l4way-linux.tar.gz.sha256)
           cp "${archive}.sha256.sig" dist/l4way-linux.tar.gz.sha256.sig
-          cp "${archive}.sha256.pub" dist/l4way-linux.tar.gz.sha256.pub
 
       - name: Create release draft and upload files
         env:
@@ -128,11 +121,9 @@ jobs:
             "dist/l4way-${VERSION}.tar.gz" \
             "dist/l4way-${VERSION}.tar.gz.sha256" \
             "dist/l4way-${VERSION}.tar.gz.sha256.sig" \
-            "dist/l4way-${VERSION}.tar.gz.sha256.pub" \
             "dist/l4way-linux.tar.gz" \
             "dist/l4way-linux.tar.gz.sha256" \
             "dist/l4way-linux.tar.gz.sha256.sig" \
-            "dist/l4way-linux.tar.gz.sha256.pub" \
             "dist/install.sh#install.sh" \
             --draft \
             --title "L4Way ${TAG}" \

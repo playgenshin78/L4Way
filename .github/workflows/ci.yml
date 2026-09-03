@@ -1,0 +1,163 @@
+name: CI
+
+# 每次推送和 PR 都跑。这里的每一项都对应一个真出过事、并且让线上装不上或
+# 用不了的问题——不是为了好看的绿勾，是为了让同一个坑不被踩第二次。
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Go
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l ./cmd ./internal)"
+          if [[ -n "${unformatted}" ]]; then
+            echo "these files are not gofmt-ed:" >&2
+            printf '  %s\n' ${unformatted} >&2
+            exit 1
+          fi
+
+      - run: go vet ./...
+      - run: go build ./...
+      - run: go test ./... -count=1
+
+      # 竞态检测单独跑：控制面是多 goroutine 的，数据竞争在功能测试里不一定复现
+      - run: go test -race ./... -count=1
+
+  frontend:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm exec tsc -b
+      - run: corepack pnpm test
+      - run: corepack pnpm build
+
+      # Mock 数据、演示账号和适配器绝不能进生产产物。这条在发行脚本里也有一份，
+      # 放在 CI 里是为了在合并前就拦住，而不是等到打包那一刻。
+      - name: production bundle must not contain mock data
+        run: |
+          if grep -R -I -l -E 'owner123|alice123|bob123|平台管理员|t-orbital|u-owner|mockFetch|mock/adapter' dist >/dev/null; then
+            echo "production web bundle contains development mock data" >&2
+            exit 1
+          fi
+
+  installer:
+    name: 安装器
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: 语法与单元测试
+        run: |
+          bash -n install.sh
+          bash install.sh --help >/dev/null
+          bash hack/install-script-test.sh
+
+      # 真出过的事故：install.sh 引用了 ${BASH_SOURCE[0]} 而没有默认值。
+      # 管道执行时 BASH_SOURCE 是空数组，set -u 下直接 unbound variable，
+      # 脚本在第二行就死——而 README 主推的正是 curl | sudo bash。
+      # 本地跑 `bash install.sh` 永远发现不了，必须真的从 stdin 喂进去。
+      - name: 管道执行（curl | bash 的等价形态）
+        run: |
+          output="$(cat install.sh | bash -s -- --help 2>&1)" || {
+            echo "install.sh 无法以管道方式执行：" >&2
+            printf '%s\n' "${output}" >&2
+            exit 1
+          }
+          printf '%s\n' "${output}" | grep -q -- '--public-host'
+
+      # 真出过的事故：在 Windows 上构建时 core.autocrlf 把工作区转成 CRLF，
+      # 而发行脚本直接从工作区拷文件，于是 `set -Eeuo pipefail\r` 让 bash 报
+      # "invalid option name"。.gitattributes 钉死了源头，这里再验一次。
+      - name: 随包分发的文本不能带 CRLF
+        run: bash hack/check-crlf.sh . deploy install.sh
+
+  release-dry-run:
+    name: 发行包试打（不签名）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    # 打包路径本身也会坏（少文件、CRLF、mock 数据混入、公钥对不上）。
+    # 与其等到要发版时才发现，不如每次改动都试打一次。不签名，产物丢弃。
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+
+      - name: build-release.sh
+        env:
+          CI: "true"
+        run: bash hack/build-release.sh ci-dry-run
+
+      - name: 发行包内容自检
+        run: |
+          set -euo pipefail
+          archive="dist/l4way-ci-dry-run.tar.gz"
+          [[ -s "${archive}" ]]
+          (cd dist && sha256sum --check l4way-ci-dry-run.tar.gz.sha256)
+          # 该在包里的东西一样都不能少
+          for required in \
+            l4way-ci-dry-run/install.sh \
+            l4way-ci-dry-run/LICENSE \
+            l4way-ci-dry-run/README.md \
+            l4way-ci-dry-run/CHANGELOG.md \
+            l4way-ci-dry-run/VERSION \
+            l4way-ci-dry-run/SHA256SUMS \
+            l4way-ci-dry-run/bin/l4way-controller-linux-amd64 \
+            l4way-ci-dry-run/bin/l4way-controller-linux-arm64 \
+            l4way-ci-dry-run/bin/l4way-agent-linux-amd64 \
+            l4way-ci-dry-run/bin/l4way-agent-linux-arm64 \
+            l4way-ci-dry-run/web/index.html; do
+            tar -tzf "${archive}" | grep -qx "${required}" || {
+              echo "发行包缺少 ${required}" >&2
+              exit 1
+            }
+          done
+          # 内部决策记录不进发行包
+          if tar -tzf "${archive}" | grep -q 'PROJECT.md'; then
+            echo "发行包不应包含内部文档 PROJECT.md" >&2
+            exit 1
+          fi

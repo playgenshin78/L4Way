@@ -142,6 +142,11 @@ bash hack/build-release.sh <版本号>
 2. Agent 版本号
 3. 面板「系统设置 → 平台状态」里展示的整行状态信息
 
+## 参与维护
+
+接手这个仓库前先读 [AGENTS.md](AGENTS.md)：那里写着不可动摇的设计约束、
+日常维护流程，以及你该把东西写到哪里
+
 ## 开源协议
 
 本项目采用 [Apache License 2.0](LICENSE) 开源
