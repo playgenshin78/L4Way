@@ -125,9 +125,10 @@ export function NodeConfigurationSheet({ node, open, onOpenChange }: { node: L4W
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex h-full flex-col overflow-y-auto sm:max-w-xl">
+      <SheetContent className="flex h-full flex-col overflow-hidden sm:max-w-xl">
         <SheetHeader><SheetTitle>{node.configured ? `配置节点 ${node.id}` : `完成节点 ${node.id} 的配置`}</SheetTitle><SheetDescription>普通配置只需选择 Agent 观测到的接收地址；角色、容量和故障域保留默认即可。</SheetDescription></SheetHeader>
-        <div className="mt-5 flex flex-1 flex-col gap-5">
+        {/* 正文自己滚，底栏留在滚动区外才能铺满两边 */}
+        <div className="mt-5 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
           {formError ? <p role="alert" className="form-error">{formError}</p> : null}
           {!canConfigure ? <p className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertCircle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden />{blockedReasonText(node)}</p> : null}
 
@@ -150,7 +151,7 @@ export function NodeConfigurationSheet({ node, open, onOpenChange }: { node: L4W
             </div>
           </details>
         </div>
-        <SheetFooter className="mt-5"><Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>取消</Button><Button onClick={save} disabled={update.isPending || !canConfigure}>{update.isPending ? "提交中…" : "保存节点配置"}</Button></SheetFooter>
+        <SheetFooter><Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>取消</Button><Button onClick={save} disabled={update.isPending || !canConfigure}>{update.isPending ? "提交中…" : "保存节点配置"}</Button></SheetFooter>
       </SheetContent>
     </Sheet>
   );

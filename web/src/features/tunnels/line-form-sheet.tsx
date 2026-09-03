@@ -135,12 +135,14 @@ export function LineFormSheet({ open, onOpenChange, line, nodes, tenants, connec
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex h-full flex-col overflow-y-auto sm:max-w-xl" aria-describedby={undefined}>
+      <SheetContent className="flex h-full flex-col overflow-hidden sm:max-w-xl" aria-describedby={undefined}>
         <SheetHeader>
           <SheetTitle>{isEdit ? `编辑线路「${line.name}」` : "创建线路"}</SheetTitle>
         </SheetHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(submit)} className="mt-5 flex flex-1 flex-col gap-5" noValidate>
+          <form onSubmit={form.handleSubmit(submit)} className="flex min-h-0 flex-1 flex-col" noValidate>
+            {/* 正文自己滚，底栏留在滚动区外才能铺满两边 */}
+            <div className="mt-5 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
             {serverError ? <p role="alert" className="form-error">{serverError}</p> : null}
             {line && !canEdit ? <div className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertTriangle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden />{blockedReasonText(line)}</div> : null}
             {topologyLocked && canEdit ? <div className="flex items-start gap-2 rounded-lg border border-warn-line bg-warn-surface p-3 text-body-sm"><AlertTriangle className="mt-1 size-4 shrink-0 text-warn-ink" aria-hidden /><span>这条线路当前承载 {line?.forwards_count ?? 0} 条转发。名称、访问地址、是否接收新转发和租户授权都还能改；机器、监听地址和端口范围已锁定。{line ? ` ${blockedReasonText(line)}` : ""}</span></div> : null}
@@ -169,6 +171,8 @@ export function LineFormSheet({ open, onOpenChange, line, nodes, tenants, connec
             <section className="form-section">
               <div className="grid gap-2 sm:grid-cols-2">{tenants.map((tenant) => <FormField key={tenant.id} control={form.control} name="tenant_ids" render={({ field }) => <label className="flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-body"><Checkbox checked={field.value.includes(tenant.id)} disabled={!canEdit || pending} onCheckedChange={(checked) => field.onChange(checked ? [...new Set([...field.value, tenant.id])] : field.value.filter((id) => id !== tenant.id))} /><span className="min-w-0 truncate">{tenant.display_name}</span></label>} />)}</div>
             </section>
+
+            </div>
 
             <SheetFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>取消</Button>

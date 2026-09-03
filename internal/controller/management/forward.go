@@ -286,6 +286,22 @@ func (s *Server) handleCreateForward(writer http.ResponseWriter, request *http.R
 		s.internalError(writer, "generate forward identity", err)
 		return
 	}
+	/*
+	 * 租户账号有到期时间时，转发也必须有一个不晚于它的到期时间（见
+	 * iam.Policy.AuthorizeForward）。表单里这一项默认留空，于是给一个有
+	 * 有效期的租户建转发必然失败，而报错说的是「到期时间不能晚于账号到期
+	 * 时间」——用户根本没填，那句话对不上他做的事。
+	 *
+	 * 留空就继承租户的到期时间：这是唯一合理的默认值，也让这条约束
+	 * 从「一道会拌倒人的坎」变成「你不管它它就是对的」。显式填了的仍然
+	 * 按填的走，超出账号有效期时照常拒绝。
+	 */
+	if input.ExpiresAt == nil && tenantID != ownerTenantID {
+		if tenant, tenantErr := s.repository.TenantByID(request.Context(), tenantID); tenantErr == nil && tenant.ExpiresAt != nil {
+			inherited := *tenant.ExpiresAt
+			input.ExpiresAt = &inherited
+		}
+	}
 	forward, pool, err := buildManagementForward(forwardID, tenantID, input, target, 1)
 	if err != nil {
 		writeError(writer, http.StatusBadRequest, "invalid_request", err.Error())

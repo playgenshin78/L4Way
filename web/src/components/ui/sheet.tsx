@@ -80,9 +80,11 @@ SheetHeader.displayName = "SheetHeader";
 const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      // -bottom-6 而不是 bottom-0：sticky 的吸附框是容器的内容盒，
-      // bottom-0 会停在距底边 24px 的地方，下面那条缝里能看见内容滚过去
-      "sticky -bottom-6 z-10 -mx-6 -mb-6 mt-auto flex flex-col-reverse gap-2 border-t bg-popover px-6 py-4 sm:flex-row sm:justify-end",
+      // 底栏不参与滚动：滚动放在正文自己的容器上，底栏留在它外面。
+      // 之前用 sticky 时滚动条长在 SheetContent 上，占掉右侧约 15px，
+      // -mx-6 只能铺到内边距边缘、铺不到滚动条底下，底栏右边永远缺一条，
+      // 内容就从那条缝里滚过去。现在它是普通的 flex 子元素，能真正铺满两边。
+      "-mx-6 -mb-6 mt-auto flex shrink-0 flex-col-reverse gap-2 border-t bg-popover px-6 py-4 sm:flex-row sm:justify-end",
       className,
     )}
     {...props}

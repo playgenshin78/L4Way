@@ -101,8 +101,14 @@ func (p Policy) AuthorizeForward(forward spec.ForwardSpec, currentForwardCount u
 		if !now.Before(*tenantExpiresAt) {
 			return violation("账号已到期")
 		}
-		if forward.ExpiresAt == nil || forward.ExpiresAt.After(*tenantExpiresAt) {
-			return violation("到期时间不能晚于账号到期时间")
+		// 分开说：没填和填晚了是两件事。
+		// 合成一句「不能晚于账号到期时间」时，用户明明留空了却被告知填得太晚，
+		// 那句话完全对不上他刚才做的事，只会让人反复去改一个本来就是空的字段。
+		if forward.ExpiresAt == nil {
+			return violation("该租户账号设置了到期时间，转发也必须设置到期时间")
+		}
+		if forward.ExpiresAt.After(*tenantExpiresAt) {
+			return violation("转发的到期时间不能晚于该租户账号的到期时间")
 		}
 	}
 	return nil

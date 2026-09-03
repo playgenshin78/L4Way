@@ -90,7 +90,7 @@ export function CreateTenantSheet({ open, onOpenChange }: { open: boolean; onOpe
         onOpenChange(o);
       }}
     >
-      <SheetContent className="flex h-full flex-col overflow-y-auto sm:max-w-xl">
+      <SheetContent className="flex h-full flex-col overflow-hidden sm:max-w-xl">
         <SheetHeader>
           <SheetTitle>创建租户</SheetTitle>
           <SheetDescription>
@@ -98,7 +98,9 @@ export function CreateTenantSheet({ open, onOpenChange }: { open: boolean; onOpe
           </SheetDescription>
         </SheetHeader>
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="mt-5 flex flex-1 flex-col gap-field" noValidate>
+          <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col" noValidate>
+            {/* 正文自己滚，底栏留在滚动区外才能铺满两边 */}
+            <div className="mt-5 flex min-h-0 flex-1 flex-col gap-field overflow-y-auto">
             {serverError ? (
               <p role="alert" className="rounded-lg border border-danger-line bg-danger-surface px-3 py-2 text-body text-danger-ink">
                 {serverError}
@@ -192,6 +194,8 @@ export function CreateTenantSheet({ open, onOpenChange }: { open: boolean; onOpe
                 )}
               />
             ) : <p className="text-body-sm text-muted-foreground">不限流量；仍会记录客户端→目标和目标→客户端两个方向。</p>}
+            </div>
+
             <SheetFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={create.isPending}>
                 取消

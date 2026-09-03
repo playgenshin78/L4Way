@@ -166,7 +166,7 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
     const endpoint = `${created.access_endpoint.address}:${created.access_endpoint.port}`;
     return (
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent className="flex h-full flex-col sm:max-w-md">
+        <SheetContent className="flex h-full flex-col overflow-y-auto sm:max-w-md">
           <SheetHeader>
             <SheetTitle>转发创建请求已提交</SheetTitle>
             <SheetDescription>请求已收到。是否真正生效，以下方状态为准。</SheetDescription>
@@ -198,7 +198,7 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
             </section>
           </PageBody>
 
-          <SheetFooter className="mt-auto border-t py-4">
+          <SheetFooter>
             <Button variant="outline" onClick={() => setCreated(null)}>
               再建一条
             </Button>
@@ -211,7 +211,7 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="flex h-full flex-col overflow-y-auto sm:max-w-xl">
+      <SheetContent className="flex h-full flex-col overflow-hidden sm:max-w-xl">
         <SheetHeader>
           <SheetTitle>{isEdit ? `编辑转发 ${forward.id}` : "新建转发"}</SheetTitle>
           <SheetDescription>
@@ -220,7 +220,9 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
         </SheetHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(submit)} className="mt-section flex flex-1 flex-col gap-section" noValidate>
+          <form onSubmit={form.handleSubmit(submit)} className="flex min-h-0 flex-1 flex-col" noValidate>
+            {/* 正文自己滚；底栏在滚动区之外，所以能铺满抽屉两边 */}
+            <div className="mt-section flex min-h-0 flex-1 flex-col gap-section overflow-y-auto">
             {serverError ? (
               <p role="alert" className="form-error">
                 {serverError}
@@ -484,7 +486,9 @@ export function ForwardFormSheet({ open, onOpenChange, forward, tenants, lines, 
               </details>
             ) : null}
 
-            <SheetFooter className="sticky bottom-0 mt-auto border-t bg-popover/95 py-4 backdrop-blur">
+            </div>
+
+            <SheetFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
                 取消
               </Button>
