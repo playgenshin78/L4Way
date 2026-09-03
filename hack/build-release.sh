@@ -76,6 +76,27 @@ cp README.md "${stage}/README.md"
 cp CHANGELOG.md "${stage}/CHANGELOG.md"
 cp LICENSE "${stage}/LICENSE"
 printf '%s\n' "${version}" >"${stage}/VERSION"
+
+# 发行包里的文本文件一律不能带 CRLF。
+#
+# 它们最终都在 Linux 上被直接消费：install.sh 由 bash 执行，systemd 单元和
+# env 由服务读取。带 CRLF 的话 set -Eeuo pipefail 后面跟一个回车符，bash 会
+# 报 "invalid option name" 并在第二行退出——一键安装当场全挂。
+#
+# 这不是假想：2.1.0 第一次就是在 Windows 上构建的，core.autocrlf 把工作区
+# 转成 CRLF，而这里是直接从工作区拷文件。.gitattributes 已经把源头钉死，
+# 这道闸门是防止换台机器、换个配置又漏出去。
+crlf_offenders="$(grep -Ilr --include='*.sh' --include='*.service' \
+  --include='*.example' --include='*.conf' --include='*.md' \
+  -e $'\r' "${stage}" || true)"
+if grep -Iq -e $'\r' "${output_root}/install.sh"; then
+  crlf_offenders="${crlf_offenders} ${output_root}/install.sh"
+fi
+if [[ -n "${crlf_offenders//[[:space:]]/}" ]]; then
+  echo "release contains CRLF text files; Linux will not run them:" >&2
+  printf '  %s\n' ${crlf_offenders} >&2
+  exit 1
+fi
 (
   cd "${stage}"
   find bin -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
