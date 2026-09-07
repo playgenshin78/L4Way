@@ -16,7 +16,16 @@ export function useForwards(query: ForwardListQuery) {
     queryKey: forwardKeys.list(query),
     queryFn: () => api.listForwards(query),
     placeholderData: (previous) => previous,
-    refetchInterval: (result) => result.state.data?.items.some(isResourceBusy) ? 1_500 : false,
+    refetchInterval: (result) => result.state.data?.items.some(isResourceBusy) ? 1_500 : 30_000,
+  });
+}
+
+export function useForward(id: string | null) {
+  return useQuery({
+    queryKey: [...forwardKeys.all, "detail", id],
+    queryFn: () => api.getForward(id!),
+    enabled: Boolean(id),
+    refetchInterval: (result) => isResourceBusy(result.state.data) ? 1_500 : 30_000,
   });
 }
 

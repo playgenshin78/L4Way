@@ -14,6 +14,7 @@ import { DescriptionItem, DescriptionList } from "@/components/shared/descriptio
 import { ErrorState } from "@/components/shared/error-state";
 import { PageBody, Section } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
+import { QueryFeedback } from "@/components/shared/query-feedback";
 import { ResourceStatePanel, StatusDotSummary, StatusSummary, isOperationTerminal } from "@/components/shared/resource-state";
 import { Stat } from "@/components/shared/stat";
 import { Badge } from "@/components/ui/badge";
@@ -36,7 +37,7 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounce";
 import { cn, formatBytes, formatDateTime } from "@/lib/utils";
 import { DeleteForwardDialog } from "./delete-forward-dialog";
 import { ForwardFormSheet } from "./forward-form-sheet";
-import { useCheckForwardTCP, useForwards, useSetForwardEnabled } from "./hooks";
+import { useCheckForwardTCP, useForward, useForwards, useSetForwardEnabled } from "./hooks";
 
 const DEFAULT_PAGE_SIZE = 10;
 type UsageDays = 7 | 30 | 90;
@@ -50,17 +51,19 @@ function latencyLabel(milliseconds: number) {
 }
 
 function ForwardUsageSheet({
-  forward,
+  forwardId,
   open,
   onOpenChange,
   isOwner,
 }: {
-  forward: Forward | null;
+  forwardId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isOwner: boolean;
 }) {
   const [days, setDays] = useState<UsageDays>(30);
+  const detail = useForward(open ? forwardId : null);
+  const forward = detail.data;
   const usage = useQuery({
     queryKey: ["usage", "forward", forward?.id, days],
     queryFn: () => getUsage(days),
@@ -75,8 +78,11 @@ function ForwardUsageSheet({
           <SheetTitle>转发详情与流量</SheetTitle>
         </SheetHeader>
 
-        {forward ? (
+        {detail.isPending ? <Skeleton className="mt-section h-64" /> : detail.isError && !forward ? (
+          <div className="mt-section"><ErrorState error={detail.error} onRetry={() => detail.refetch()} /></div>
+        ) : forward ? (
           <PageBody className="mt-section">
+            <QueryFeedback query={detail} />
             <ResourceStatePanel state={forward} showNodeStatus={isOwner} />
 
             <section className="surface-section">
@@ -176,8 +182,8 @@ export function ForwardsPage() {
   const [editing, setEditing] = useState<Forward | null>(null);
   const [deleting, setDeleting] = useState<Forward | null>(null);
   const [changingState, setChangingState] = useState<Forward | null>(null);
-  const [usageForward, setUsageForward] = useState<Forward | null>(null);
-  const [checks, setChecks] = useState<Record<string, ForwardTCPCheck>>({});
+  const [usageForwardId, setUsageForwardId] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Record<string, ForwardTCPCheck & { configuration: string }>>({});
   const setEnabled = useSetForwardEnabled();
   const checkTCP = useCheckForwardTCP();
 
@@ -215,7 +221,7 @@ export function ForwardsPage() {
   async function runCheck(forward: Forward) {
     try {
       const result = await checkTCP.mutateAsync(forward.id);
-      setChecks((current) => ({ ...current, [forward.id]: result }));
+      setChecks((current) => ({ ...current, [forward.id]: { ...result, configuration: checkConfiguration(forward) } }));
       if (result.reachable) toast.success(`目标可达，建连 ${latencyLabel(result.latency_ms)}`);
       else toast.error(result.message || "目标不可达");
     } catch {
@@ -314,7 +320,7 @@ export function ForwardsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">全部状态</SelectItem>
-                  <SelectItem value="active">运行中</SelectItem>
+                  <SelectItem value="active">设为启用</SelectItem>
                   <SelectItem value="paused">已暂停</SelectItem>
                   <SelectItem value="draining">平滑删除中</SelectItem>
                 </SelectContent>
@@ -365,7 +371,7 @@ export function ForwardsPage() {
               {showTenant ? <TableHead className="w-[12%]">租户</TableHead> : null}
               <TableHead className="w-[12%]">协议</TableHead>
               <TableHead className={showTenant ? "w-[15%]" : "w-[27%]"}>状态</TableHead>
-              <TableHead className="w-[5%]">
+              <TableHead className="w-20">
                 <span className="sr-only">操作</span>
               </TableHead>
             </TableRow>
@@ -377,7 +383,7 @@ export function ForwardsPage() {
                 forward={forward}
                 isOwner={Boolean(isOwner)}
                 showTenant={showTenant}
-                check={checks[forward.id]}
+                check={checks[forward.id]?.configuration === checkConfiguration(forward) && Date.now() - Date.parse(checks[forward.id].checked_at) < 300_000 ? checks[forward.id] : undefined}
                 checking={checkTCP.isPending && checkTCP.variables === forward.id}
                 onCheck={() => void runCheck(forward)}
                 onEdit={() => {
@@ -386,7 +392,7 @@ export function ForwardsPage() {
                 }}
                 onToggle={() => setChangingState(forward)}
                 onDelete={() => setDeleting(forward)}
-                onUsage={() => setUsageForward(forward)}
+                onUsage={() => setUsageForwardId(forward.id)}
               />
             ))}
           </TableBody>
@@ -434,13 +440,18 @@ export function ForwardsPage() {
         }}
       />
       <ForwardUsageSheet
-        forward={usageForward}
-        open={usageForward !== null}
-        onOpenChange={(open) => !open && setUsageForward(null)}
+        forwardId={usageForwardId}
+        open={usageForwardId !== null}
+        onOpenChange={(open) => !open && setUsageForwardId(null)}
         isOwner={Boolean(isOwner)}
       />
     </PageBody>
   );
+}
+
+// 一次 TCP 建连不能代表后来修改的目标，也不能覆盖配置同步或失联状态。
+function checkConfiguration(forward: Forward) {
+  return JSON.stringify([forward.resource_version, forward.target, forward.protocols, forward.node_status]);
 }
 
 function ForwardRow({
@@ -479,7 +490,7 @@ function ForwardRow({
   return (
     <TableRow>
       {/* 健康状况用行首一个圆点表达，不再占一个标签位置 */}
-      <TableCell data-label="状态" className="pr-0">
+      <TableCell data-label="状态" data-card-indicator="true" className="pr-0">
         <StatusDotSummary state={forward} showNodeStatus={isOwner} />
       </TableCell>
 
@@ -539,14 +550,24 @@ function ForwardRow({
       <TableCell data-label="状态">
         {/*
          * 检查结果放这一列，不放在目标地址后面。
-         * 它本来就是 reachability 那一根轴——和"设定状态、同步、节点"是同一类东西；
-         * 挤在目标地址旁边只会把端口号顶掉，一查完地址就变成 10.0.1.15:…
+         * 一次性诊断只作补充，不能盖住后端返回的设定状态和同步状态。
          */}
-        {check ? <TCPCheckResult value={check} /> : <StatusSummary state={forward} showNodeStatus={isOwner} plain />}
+        <StatusSummary state={forward} showNodeStatus={isOwner} plain />
+        {check ? (
+          <div className="mt-1 space-y-0.5" aria-label="最近一次目标检测">
+            <TCPCheckResult value={check} />
+            <p className="text-[0.6875rem] text-muted-foreground" title={formatDateTime(check.checked_at)}>
+              检测于 {new Date(check.checked_at).toLocaleTimeString("zh-CN", { hour12: false })}
+            </p>
+          </div>
+        ) : null}
       </TableCell>
 
       <TableCell data-card-actions="true">
         <div className="flex items-center justify-end">
+          <Button variant="ghost" size="icon" className="size-8" onClick={onUsage} aria-label={`查看转发 ${forward.id} 详情`}>
+            <BarChart3 className="size-4" aria-hidden />
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="size-8" aria-label={`管理转发 ${forward.id}`}>

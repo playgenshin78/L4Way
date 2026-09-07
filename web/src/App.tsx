@@ -6,6 +6,7 @@ import { ThemeProvider, useTheme } from "@/components/shared/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCsrfToken, setUnauthorizedHandler } from "@/lib/api/client";
 import { sessionKeys } from "@/features/auth/hooks";
+import { clearSessionData } from "@/features/auth/session-cache";
 
 function makeQueryClient() {
   return new QueryClient({
@@ -40,6 +41,7 @@ function UnauthorizedHandler() {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       setCsrfToken("");
+      clearSessionData(client);
       client.setQueryData(sessionKeys.me, null);
     });
     return () => setUnauthorizedHandler(null);

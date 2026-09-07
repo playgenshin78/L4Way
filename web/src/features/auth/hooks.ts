@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as authApi from "@/lib/api/auth";
 import { ApiError, setCsrfToken } from "@/lib/api/client";
+import { clearSessionData } from "./session-cache";
 
 export const sessionKeys = {
   me: ["auth", "me"] as const,
@@ -28,6 +29,7 @@ export function useLogin() {
   return useMutation({
     mutationFn: authApi.login,
     onSuccess: (data) => {
+      clearSessionData(qc);
       setCsrfToken(data.csrf_token);
       qc.setQueryData(sessionKeys.me, data);
     },

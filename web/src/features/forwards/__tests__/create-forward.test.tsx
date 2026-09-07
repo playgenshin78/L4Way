@@ -133,5 +133,11 @@ describe("创建转发表单", () => {
     expect(row).not.toBeNull();
     const target = row.querySelector('[data-label="目标地址"]');
     expect(target?.textContent).toBe("10.0.1.15:25565");
+    expect(row).toHaveTextContent("运行中");
+    expect(row).toHaveTextContent("检测于");
+    await user.click(screen.getByRole("menuitem", { name: "暂停转发" }));
+    await user.click(await screen.findByRole("button", { name: "提交暂停请求" }));
+    await waitFor(() => expect(row).toHaveTextContent("已暂停"));
+    expect(within(row).queryByText("12 ms")).not.toBeInTheDocument();
   });
 });

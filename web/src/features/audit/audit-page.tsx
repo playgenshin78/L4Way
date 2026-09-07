@@ -234,6 +234,7 @@ export function AuditPage() {
   const audit = useQuery({
     queryKey: ["audit", query],
     queryFn: () => listAudit(query),
+    refetchInterval: 30_000,
     placeholderData: (prev) => prev,
   });
 
@@ -258,20 +259,6 @@ export function AuditPage() {
           icon: ScrollText,
           title: "没有匹配的审计记录",
           description: "尝试调整筛选条件。",
-          action: (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setActor("");
-                setAction("");
-                setResult("");
-                setPage(1);
-              }}
-            >
-              清除筛选
-            </Button>
-          ),
         }}
         toolbar={
           <>
@@ -285,7 +272,7 @@ export function AuditPage() {
                 className="sm:max-w-xs"
                 aria-label="按操作者筛选"
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Select
                   value={action || "all"}
                   onValueChange={(value) => {
@@ -325,6 +312,7 @@ export function AuditPage() {
                   </SelectContent>
                 </Select>
               </div>
+              {actor || action || result ? <Button variant="ghost" size="sm" onClick={() => { setActor(""); setAction(""); setResult(""); setPage(1); }}>清除筛选</Button> : null}
           </>
         }
         pagination={

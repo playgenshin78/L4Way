@@ -8,7 +8,7 @@ import { PageBody } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/shared/password-input";
 import { useMe } from "@/features/auth/hooks";
 import { changePassword } from "@/lib/api/auth";
 import { ApiError, setCsrfToken } from "@/lib/api/client";
@@ -92,19 +92,19 @@ export function AccountPage() {
                 {error}
               </p>
             ) : null}
-            <label className="grid gap-2 text-body-sm font-medium">
-              当前密码
-              <Input type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
-            </label>
-            <label className="grid gap-2 text-body-sm font-medium">
-              新密码
-              <Input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={12} required />
-            </label>
-            <label className="grid gap-2 text-body-sm font-medium">
-              确认新密码
-              <Input type="password" autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} minLength={12} required />
-            </label>
-            <p className="text-body-sm text-muted-foreground">修改成功后会退出当前登录，以保护账号安全。</p>
+            <div className="grid gap-2 text-body-sm font-medium">
+              <label htmlFor="current-password">当前密码</label>
+              <PasswordInput id="current-password" disabled={submitting} autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} required />
+            </div>
+            <div className="grid gap-2 text-body-sm font-medium">
+              <label htmlFor="new-password">新密码</label>
+              <PasswordInput id="new-password" disabled={submitting} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} minLength={12} required />
+            </div>
+            <div className="grid gap-2 text-body-sm font-medium">
+              <label htmlFor="confirm-password">确认新密码</label>
+              <PasswordInput id="confirm-password" disabled={submitting} autoComplete="new-password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} minLength={12} required />
+            </div>
+            <p className="text-body-sm text-muted-foreground">新密码至少 12 位。修改成功后需使用新密码重新登录。</p>
             <Button type="submit" disabled={submitting}>
               {submitting ? "保存中…" : "更新密码"}
             </Button>

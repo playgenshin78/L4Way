@@ -78,14 +78,14 @@ export function SettingsPage() {
 
   return (
     <PageBody>
-      <PageHeader title="系统设置" />
+      <PageHeader title="系统设置" query={status} />
 
       {status.isPending ? (
         <div className="grid gap-4 lg:grid-cols-2">
           <Skeleton className="h-64 w-full" />
           <Skeleton className="h-64 w-full" />
         </div>
-      ) : status.isError ? (
+      ) : status.isError && !status.data ? (
         <ErrorState error={status.error} onRetry={() => status.refetch()} />
       ) : (
         <div className="space-y-5">

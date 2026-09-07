@@ -99,7 +99,7 @@ export function TenantsPage() {
               const expiringSoon = left !== null && left <= 7;
               return (
                 <ClickableTableRow key={tenant.id} onOpen={() => open(tenant)} label={`查看租户 ${tenant.display_name}`}>
-                  <TableCell data-label="状态" className="pr-0">
+                  <TableCell data-label="状态" data-card-indicator="true" className="pr-0">
                     <TenantStatusDot status={tenant.status} />
                   </TableCell>
 

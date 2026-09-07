@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { EmptyState } from "@/components/shared/empty-state";
 import { ErrorState } from "@/components/shared/error-state";
+import { QueryFeedback, type QueryFeedbackState } from "@/components/shared/query-feedback";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TableRow } from "@/components/ui/table";
@@ -14,12 +15,7 @@ const rowHeights = {
   default: "h-[4.5rem]",
 } as const;
 
-export interface DataTableQuery {
-  isPending: boolean;
-  isError: boolean;
-  error: unknown;
-  refetch: () => void;
-}
+export type DataTableQuery = QueryFeedbackState;
 
 /**
  * 列表页的「加载 / 错误 / 空 / 表格 / 分页」五分支合同。
@@ -58,17 +54,19 @@ export function DataTable({
             <Skeleton key={index} className={cn("w-full", rowHeights[rowHeight])} />
           ))}
         </div>
-      ) : query.isError ? (
+      ) : query.isError && !query.dataUpdatedAt ? (
         <div className="p-card">
           <ErrorState error={query.error} onRetry={query.refetch} />
         </div>
-      ) : isEmpty ? (
-        <div className="p-card">
-          <EmptyState icon={empty.icon} title={empty.title} description={empty.description} action={empty.action} />
-        </div>
       ) : (
         <>
-          {children}
+          <QueryFeedback query={query} className="border-b px-3 py-1.5" />
+          {isEmpty ? (
+            <div className="p-card">
+              <EmptyState icon={empty.icon} title={empty.title} description={empty.description} action={empty.action} />
+            </div>
+          ) : children}
+          {/* 删除最后一行后也要保留分页入口，否则用户会困在一个空页。 */}
           {pagination ? <div className="border-t px-3">{pagination}</div> : null}
         </>
       )}

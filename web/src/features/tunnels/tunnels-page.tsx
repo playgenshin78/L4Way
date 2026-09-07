@@ -63,8 +63,7 @@ export function LinesPage() {
     if (!requestedLine || !lines.data) return;
     const match = lines.data.find((line) => line.id === requestedLine);
     if (match) {
-      setEditing(match);
-      setFormOpen(true);
+      setDetail(match);
     }
     const next = new URLSearchParams(searchParams);
     next.delete("line");
@@ -116,10 +115,11 @@ export function LinesPage() {
 
       <DataTable
         query={{
+          ...lines,
           isPending: lines.isPending || nodes.isPending || tenants.isPending,
-          isError: lines.isError,
-          error: lines.error,
-          refetch: () => void lines.refetch(),
+          isError: lines.isError || nodes.isError || tenants.isError,
+          error: lines.error ?? nodes.error ?? tenants.error,
+          refetch: () => Promise.all([lines.refetch(), nodes.refetch(), tenants.refetch()]),
         }}
         isEmpty={items.length === 0}
         skeletonRows={4}
@@ -232,7 +232,7 @@ function LineRow({
   return (
     <ClickableTableRow onOpen={onOpen} label={`查看线路 ${line.name}`}>
       {/* 健康状况用行首一个圆点表达，和转发表同一个组件 */}
-      <TableCell data-label="状态" className="pr-0">
+      <TableCell data-label="状态" data-card-indicator="true" className="pr-0">
         <StatusDotSummary state={line} />
       </TableCell>
 
@@ -255,16 +255,15 @@ function LineRow({
       </TableCell>
 
       <TableCell data-label="端口容量" className="text-body-sm tabular-nums">
-        {line.forwards_count} 条转发
-        <span className="text-muted-foreground"> · {line.ports_available} 可用</span>
+        <span>{line.forwards_count} 条转发<span className="text-muted-foreground"> · {line.ports_available} 可用</span></span>
       </TableCell>
 
       <TableCell data-label="租户授权" className="text-body-sm">
         {assigned.length ? (
-          <>
+          <span>
             {assigned.slice(0, 2).map((id) => tenantNames.get(id) ?? id).join("、")}
             {assigned.length > 2 ? <span className="text-muted-foreground"> 等 {assigned.length} 个</span> : null}
-          </>
+          </span>
         ) : (
           <span className="text-muted-foreground">未分配</span>
         )}

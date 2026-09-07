@@ -187,15 +187,15 @@ export function TenantDetailPage() {
             <CardContent className="p-0">
               <div className="flex flex-col gap-3 px-card py-3.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
-                  <p className="text-body font-medium">{tenant.status === "active" ? "禁用账号" : "启用账号"}</p>
+                  <Label htmlFor="tenant-enabled" className="text-body font-medium">账号启用</Label>
                   <p className="mt-0.5 text-body-sm text-muted-foreground">
-                    禁用后该租户无法登录；现有转发会自动暂停，机器同步后生效。
+                    关闭后该租户无法登录；现有转发会自动暂停，机器同步后生效。
                   </p>
                 </div>
                 <div className="shrink-0">
                   <Switch
                     id="tenant-enabled"
-                    aria-label={tenant.status === "active" ? "禁用账号" : "启用账号"}
+                    aria-label="账号启用"
                     checked={tenant.status === "active"}
                     disabled={updateTenant.isPending}
                     onCheckedChange={(v) =>
@@ -405,7 +405,7 @@ export function TenantDetailPage() {
        * 否则不管怎么滚，最后一个字段永远有一截压在条下面。
        */}
       <div className="sticky bottom-4 mt-6 flex justify-end">
-        <div className="flex items-center gap-2 rounded-xl border bg-card p-2 shadow-overlay">
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-2 rounded-xl border bg-card p-2 shadow-overlay">
           {dirty ? <span className="px-2 text-body-sm text-muted-foreground">有未保存的修改</span> : null}
           <Button
             variant="outline"

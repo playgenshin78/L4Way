@@ -11,7 +11,7 @@ export function useOperations() {
   return useQuery({
     queryKey: operationKeys.all,
     queryFn: listOperations,
-    refetchInterval: (query) => query.state.data?.some((operation) => !isOperationTerminal(operation.operation_status)) ? 1_500 : false,
+    refetchInterval: (query) => query.state.data?.some((operation) => !isOperationTerminal(operation.operation_status)) ? 1_500 : 30_000,
   });
 }
 

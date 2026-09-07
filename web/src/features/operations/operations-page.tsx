@@ -6,12 +6,15 @@ import { actionState } from "@/components/shared/action-guard";
 import { Callout } from "@/components/shared/callout";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ClickableTableRow, DataTable, RowOpenButton } from "@/components/shared/data-table";
+import { DataTablePagination } from "@/components/shared/data-table-pagination";
 import { DescriptionItem, DescriptionList } from "@/components/shared/description-list";
 import { PageBody, Section } from "@/components/shared/layout";
 import { PageHeader } from "@/components/shared/page-header";
 import { ResourceStatePanel, StatusSummary } from "@/components/shared/resource-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useMe } from "@/features/auth/hooks";
@@ -197,8 +200,19 @@ export function OperationsPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("operation");
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const items = operations.data ?? [];
+  const filtered = items.filter((item) => {
+    const state = item.operation_status;
+    const matchesState = filter === "all" || (filter === "completed" ? state === "completed" : filter === "attention" ? ["failed", "abandoned", "upgrade_required"].includes(state) : !["completed", "failed", "abandoned", "upgrade_required"].includes(state));
+    return matchesState && `${item.id} ${operationName(item)} ${operationTargetName(item)}`.toLowerCase().includes(search.trim().toLowerCase());
+  });
+  const visiblePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const visibleItems = filtered.slice((visiblePage - 1) * pageSize, visiblePage * pageSize);
   const selected = useMemo(
     () => (selectedKey ? items.find((operation) => operationKey(operation) === selectedKey) ?? null : null),
     [items, selectedKey],
@@ -229,12 +243,26 @@ export function OperationsPage() {
 
       <DataTable
         query={operations}
-        isEmpty={items.length === 0}
+        isEmpty={filtered.length === 0}
+        toolbar={<>
+          <Input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} aria-label="搜索操作记录" placeholder="搜索操作编号或对象…" className="sm:max-w-xs" />
+          <Select value={filter} onValueChange={(value) => { setFilter(value); setPage(1); }}>
+            <SelectTrigger className="w-40" aria-label="按任务状态筛选"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部状态</SelectItem>
+              <SelectItem value="active">进行中</SelectItem>
+              <SelectItem value="attention">失败 / 需处理</SelectItem>
+              <SelectItem value="completed">已完成</SelectItem>
+            </SelectContent>
+          </Select>
+          {search || filter !== "all" ? <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setFilter("all"); setPage(1); }}>清除筛选</Button> : null}
+        </>}
+        pagination={<DataTablePagination page={visiblePage} pageSize={pageSize} total={filtered.length} onPageChange={setPage} pageSizeOptions={[10, 20, 50]} onPageSizeChange={(value) => { setPageSize(value); setPage(1); }} />}
         rowHeight="compact"
         empty={{
           icon: ListChecks,
-          title: "还没有后台任务",
-          description: "配置同步和删除清理任务会在这里保留可追踪记录。",
+          title: items.length ? "没有匹配的后台任务" : "还没有后台任务",
+          description: items.length ? "调整状态或搜索内容，即可查看其他记录。" : "配置同步和删除清理任务会在这里保留可追踪记录。",
         }}
       >
         <Table className="responsive-card-table min-w-[48rem]">
@@ -248,7 +276,7 @@ export function OperationsPage() {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {items.map((operation) => (
+            {visibleItems.map((operation) => (
               <ClickableTableRow key={`${operation.kind}-${operation.id}`} onOpen={() => setSelectedKey(operationKey(operation))} label={`查看操作 ${operation.id}`}>
                 <TableCell data-label="操作" data-card-primary="true">
                   {/* 任务编号不再占一行：cleanup-demo-pending 这种串对读的人没有意义，

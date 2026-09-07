@@ -108,6 +108,7 @@ export function UsagePage() {
   const usage = useQuery({
     queryKey: ["usage", days],
     queryFn: () => getUsage(days),
+    refetchInterval: 30_000,
   });
 
   const data = usage.data;
@@ -163,6 +164,8 @@ export function UsagePage() {
     <PageBody>
       <PageHeader
         title="流量"
+        query={usage}
+        description={selectedForwardID ? "上方总览统计整个账号；所选转发仅筛选下方的转发明细。" : "总览与分类明细按所选时间范围统计；账号额度单独显示。"}
         actions={
           <div className="flex gap-1" aria-label="统计时间范围">
             {([7, 30, 90] as RangeDays[]).map((value) => (
@@ -170,6 +173,7 @@ export function UsagePage() {
                 key={value}
                 size="sm"
                 variant={days === value ? "default" : "outline"}
+                aria-pressed={days === value}
                 onClick={() => {
                   setDays(value);
                   setBreakdownPage(1);
@@ -187,7 +191,7 @@ export function UsagePage() {
           <Skeleton className="h-56 w-full" />
           <Skeleton className="h-40 w-full" />
         </div>
-      ) : usage.isError ? (
+      ) : usage.isError && !data ? (
         <ErrorState error={usage.error} onRetry={() => usage.refetch()} />
       ) : data ? (
         <>

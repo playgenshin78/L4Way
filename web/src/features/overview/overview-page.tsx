@@ -69,12 +69,12 @@ export function OverviewPage() {
     queryFn: getSummary,
     refetchInterval: (query) => (isResourceBusy(query.state.data?.state) ? 1_500 : 30_000),
   });
-  const recent = useQuery({ queryKey: ["audit", "recent"], queryFn: () => listAudit({ page: 1, page_size: 8 }) });
+  const recent = useQuery({ queryKey: ["audit", "recent"], queryFn: () => listAudit({ page: 1, page_size: 8 }), refetchInterval: 30_000 });
 
   if (summary.isPending) {
     return (
       <PageBody>
-        <PageHeader title="概览" />
+        <PageHeader title="概览" query={summary} />
         <Skeleton className="h-20" />
         <div className="grid gap-card lg:grid-cols-2">
           <Skeleton className="h-64" />
@@ -84,16 +84,16 @@ export function OverviewPage() {
     );
   }
 
-  if (summary.isError) {
+  if (summary.isError && !summary.data) {
     return (
       <PageBody>
-        <PageHeader title="概览" />
+        <PageHeader title="概览" query={summary} />
         <ErrorState error={summary.error} onRetry={() => summary.refetch()} />
       </PageBody>
     );
   }
 
-  const data = summary.data;
+  const data = summary.data!;
   const counts = data.counts;
   const nodesTotal = counts.nodes_total ?? 0;
   const nodesOnline = counts.nodes_online ?? 0;
@@ -124,7 +124,7 @@ export function OverviewPage() {
 
   return (
     <PageBody>
-      <PageHeader title="概览" />
+      <PageHeader title="概览" query={summary} />
 
       {/* 指标压成一条横带：四张大卡片占掉半屏高度，读到的信息还不如这一行多 */}
       <div className="flex flex-col divide-y rounded-xl border bg-card shadow-raised sm:flex-row sm:divide-x sm:divide-y-0">
@@ -265,6 +265,8 @@ export function OverviewPage() {
                 <Skeleton key={index} className="h-9" />
               ))}
             </div>
+          ) : recent.isError ? (
+            <ErrorState title="无法读取最近活动" error={recent.error} onRetry={() => recent.refetch()} />
           ) : events.length ? (
             <Table className="responsive-card-table">
               <TableHeader>

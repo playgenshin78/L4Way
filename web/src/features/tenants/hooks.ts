@@ -16,7 +16,7 @@ const tenantKeys = {
 export function useTenants(enabled = true, query: api.TenantListQuery = {}) {
   const page = query.page ?? 1;
   const pageSize = query.page_size ?? 20;
-  return useQuery({ queryKey: tenantKeys.list(page, pageSize), queryFn: () => api.listTenants({ page, page_size: pageSize }), enabled });
+  return useQuery({ queryKey: tenantKeys.list(page, pageSize), queryFn: () => api.listTenants({ page, page_size: pageSize }), enabled, refetchInterval: 30_000 });
 }
 
 export function useAllTenants(enabled = true) {

@@ -1,19 +1,20 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { LoginPage } from "@/features/auth/login-page";
 import { renderApp, resetTestState } from "@/test/utils";
 
-function renderLogin() {
+function renderLogin(from?: string) {
   return renderApp(
     <Routes>
+      <Route path="/start" element={<Navigate to="/login" state={{ from }} replace />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/overview" element={<div>概览页内容</div>} />
       <Route path="/forwards" element={<div>转发页内容</div>} />
     </Routes>,
-    { route: "/login" },
+    { route: from ? "/start" : "/login" },
   );
 }
 
@@ -74,5 +75,14 @@ describe("登录页", () => {
     await user.click(screen.getByRole("button", { name: "登录" }));
 
     await waitFor(() => expect(screen.getByText("转发页内容")).toBeInTheDocument());
+  });
+
+  it("从管理员页面过期后改用租户登录，返回可访问的首页", async () => {
+    renderLogin("/settings");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("用户名"), "alice");
+    await user.type(screen.getByLabelText("密码"), "alice123");
+    await user.click(screen.getByRole("button", { name: "登录" }));
+    expect(await screen.findByText("转发页内容")).toBeInTheDocument();
   });
 });

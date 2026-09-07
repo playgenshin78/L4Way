@@ -15,7 +15,7 @@ export function useLines(enabled = true) {
     queryKey: lineKeys.all,
     queryFn: api.listLines,
     enabled,
-    refetchInterval: (result) => result.state.data?.some(isResourceBusy) ? 1_500 : false,
+    refetchInterval: (result) => result.state.data?.some(isResourceBusy) ? 1_500 : 30_000,
   });
 }
 

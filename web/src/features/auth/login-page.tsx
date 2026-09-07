@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/shared/password-input";
+import { navForRole } from "@/components/layout/nav-config";
 import { ApiError } from "@/lib/api/client";
 import { useLogin, useMe } from "./hooks";
 
@@ -17,6 +19,13 @@ type LoginValues = z.infer<typeof loginSchema>;
 
 function homeForRole(role: "owner" | "tenant"): string {
   return role === "owner" ? "/overview" : "/forwards";
+}
+
+function returnAfterLogin(role: "owner" | "tenant", from?: string): string {
+  const path = from?.split(/[?#]/)[0];
+  // 身份切换后，管理员原先打开的页面未必属于当前租户；复用导航的角色范围。
+  const allowed = path && (path === "/account" || navForRole(role).some((item) => path === item.to || path.startsWith(`${item.to}/`)));
+  return allowed && from ? from : homeForRole(role);
 }
 
 export function LoginPage() {
@@ -29,7 +38,7 @@ export function LoginPage() {
   const form = useForm<LoginValues>({ resolver: zodResolver(loginSchema), defaultValues: { username: "", password: "" } });
 
   useEffect(() => {
-    if (data?.account) navigate(from ?? homeForRole(data.account.role), { replace: true });
+    if (data?.account) navigate(returnAfterLogin(data.account.role, from), { replace: true });
   }, [data, navigate, from]);
   useEffect(() => {
     if (login.isError) errorRef.current?.focus();
@@ -38,7 +47,7 @@ export function LoginPage() {
   async function onSubmit(values: LoginValues) {
     try {
       const response = await login.mutateAsync(values);
-      navigate(from ?? homeForRole(response.account.role), { replace: true });
+      navigate(returnAfterLogin(response.account.role, from), { replace: true });
     } catch {
       // The accessible inline error below owns the feedback.
     }
@@ -101,7 +110,7 @@ export function LoginPage() {
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
                   {errorMessage ? <p ref={errorRef} tabIndex={-1} role="alert" className="form-error focus-visible:outline-none">{errorMessage}</p> : null}
                   <FormField control={form.control} name="username" render={({ field }) => <FormItem><FormLabel>用户名</FormLabel><FormControl><Input autoComplete="username" autoFocus placeholder="输入用户名" aria-invalid={Boolean(form.formState.errors.username)} {...field} /></FormControl><FormMessage /></FormItem>} />
-                  <FormField control={form.control} name="password" render={({ field }) => <FormItem><FormLabel>密码</FormLabel><FormControl><Input type="password" autoComplete="current-password" placeholder="输入密码" aria-invalid={Boolean(form.formState.errors.password)} {...field} /></FormControl><FormMessage /></FormItem>} />
+                  <FormField control={form.control} name="password" render={({ field }) => <FormItem><FormLabel>密码</FormLabel><FormControl><PasswordInput autoComplete="current-password" placeholder="输入密码" aria-invalid={Boolean(form.formState.errors.password)} {...field} /></FormControl><FormMessage /></FormItem>} />
                   <Button type="submit" className="w-full" disabled={login.isPending} aria-busy={login.isPending}>{login.isPending ? "正在登录…" : "登录"}</Button>
                 </form>
               </Form>

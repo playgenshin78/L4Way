@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Navigate, Outlet, useLocation } from "react-router";
 
 import { ForbiddenPage } from "@/components/shared/forbidden";
+import { ErrorState } from "@/components/shared/error-state";
+import { ApiError } from "@/lib/api/client";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMe } from "./hooks";
 
@@ -23,12 +25,15 @@ function FullPageLoading() {
  * 登录守卫：仅改善体验。真正的权限校验永远在后端。
  */
 export function RequireAuth({ children }: { children?: ReactNode }) {
-  const { data, isPending, isError } = useMe();
+  const { data, isPending, isError, error, refetch } = useMe();
   const location = useLocation();
 
   if (isPending) return <FullPageLoading />;
+  if (isError && !(error instanceof ApiError && error.isUnauthorized)) {
+    return <div className="mx-auto max-w-xl px-4 py-16"><ErrorState title="暂时无法确认登录状态" error={error} onRetry={() => refetch()} /></div>;
+  }
   if (isError || !data) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    return <Navigate to="/login" state={{ from: location.pathname + location.search }} replace />;
   }
   return children ? <>{children}</> : <Outlet />;
 }

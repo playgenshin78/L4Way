@@ -435,7 +435,12 @@
       border-bottom: 0;
     }
 
-    /* 空单元格在卡片模式下不要留一行标签：健康的行状态列本来就是空的 */
+    /* 卡片已有完整状态文字，桌面行首的圆点不再单独占一整行。 */
+    table.responsive-card-table tbody td[data-card-indicator="true"] {
+      display: none;
+    }
+
+    /* 空单元格在卡片模式下不要留一行标签。 */
     table.responsive-card-table tbody td:empty {
       display: none;
     }
@@ -499,6 +504,9 @@
         justify-content: flex-end;
         border-top: 1px solid hsl(var(--border));
         padding-top: 0.625rem;
+      }
+      table.responsive-card-table tbody td[data-card-indicator="true"] {
+        display: none;
       }
     }
   }

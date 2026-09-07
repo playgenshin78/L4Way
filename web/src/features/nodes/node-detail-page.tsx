@@ -76,7 +76,7 @@ export function NodeDetailPage() {
       </PageBody>
     );
   }
-  if (nodes.isError) {
+  if (nodes.isError && !nodes.data) {
     return (
       <PageBody>
         <ErrorState error={nodes.error} onRetry={() => nodes.refetch()} />
@@ -109,6 +109,7 @@ export function NodeDetailPage() {
     <PageBody>
       <PageHeader
         title={node.id}
+        query={nodes}
         actions={
           <span className="flex items-center gap-2 text-body-sm text-muted-foreground">
             <StatusDot tone={toneFor(node.node_status)} />

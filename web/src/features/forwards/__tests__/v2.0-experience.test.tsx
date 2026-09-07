@@ -64,12 +64,15 @@ describe("v2.0 关键前端动线", () => {
     expect((await listForwards({ page: 1, page_size: 100 })).items.some((item) => item.id === forward.id)).toBe(false);
   });
 
-  it("线路深链直接定位编辑对象，并同时展示客户端访问地址与节点接收地址", async () => {
+  it("线路深链先查看详情，主动编辑后同时展示客户端访问地址与节点接收地址", async () => {
     await loginAs("owner");
     renderApp(<LinesPage />, { route: "/lines?line=line-acme-eu" });
 
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/编辑线路/)).toBeInTheDocument();
+    const detail = await screen.findByRole("dialog");
+    expect(within(detail).getByText("203.0.113.10")).toBeInTheDocument();
+    expect(within(detail).queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.setup().click(within(detail).getByRole("button", { name: /编辑线路/ }));
+    const dialog = await screen.findByRole("dialog", { name: /编辑线路/ });
     expect(within(dialog).getByLabelText("客户端访问地址")).toHaveValue("203.0.113.10");
     expect(within(dialog).getByRole("combobox", { name: "节点接收地址" })).toHaveTextContent("10.0.0.10");
   });

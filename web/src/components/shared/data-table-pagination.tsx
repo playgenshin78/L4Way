@@ -26,7 +26,7 @@ export function DataTablePagination({
     <div className="flex flex-col items-center justify-between gap-2 px-1 py-3 sm:flex-row">
       <div className="flex flex-wrap items-center justify-center gap-3 sm:justify-start">
         <p className="text-body-sm text-muted-foreground" aria-live="polite">
-          共 {total} 条，第 {start}–{end} 条
+          {start > total && total > 0 ? `共 ${total} 条，当前页已无记录，请返回上一页` : `共 ${total} 条，第 ${start}–${end} 条`}
         </p>
         {pageSizeOptions && onPageSizeChange ? (
           <Select value={String(pageSize)} onValueChange={(value) => onPageSizeChange(Number(value))}>
